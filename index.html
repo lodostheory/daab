@@ -235,7 +235,17 @@ const UNIT_TOTAL = 10000;     // 1회당 금액
 const UNIT_PERSONAL = 4000;   // 1회당 개인부담
 const UNIT_SUPPORT = 6000;    // 1회당 지원
 const MIN_NAME_ROWS = 10;     // PDF 서식과 동일한 기본 빈 행 수
+const DELETE_PASSWORD = "5676"; // 삭제·초기화 시 요구하는 비밀번호
 const DOW_KO = ["일","월","화","수","목","금","토"];
+
+// 삭제/초기화 전 비밀번호 확인. 맞으면 true.
+function checkPassword() {
+  const input = prompt("비밀번호를 입력하세요");
+  if (input === null) return false;           // 취소
+  if (input === DELETE_PASSWORD) return true;
+  alert("비밀번호가 일치하지 않습니다.");
+  return false;
+}
 
 // 방학 기간(2026-07-20 ~ 2026-08-14)의 평일 목록 생성
 const DATES = (() => {
@@ -339,6 +349,7 @@ document.getElementById("mainTable").addEventListener("click", e => {
   const name = namesOf(key)[idx];
   if (name === undefined) return;
   if (confirm(`${key.replace("-", "월 ")}일의 "${name}"을(를) 삭제할까요?`)) {
+    if (!checkPassword()) return;
     data[key].splice(idx, 1);
     if (data[key].length === 0) delete data[key];
     saveData();
@@ -456,6 +467,7 @@ document.getElementById("quickAddBtn").addEventListener("click", () => {
 
 document.getElementById("resetBtn").addEventListener("click", () => {
   if (confirm("저장된 모든 데이터를 삭제할까요? 이 작업은 되돌릴 수 없습니다.")) {
+    if (!checkPassword()) return;
     data = {};
     saveData();
     renderAll();
