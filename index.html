@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>2026학년도 여름방학 출석부 - 다압초등학교</title>
+<title>2026학년도 여름방학 교직원 출석부 - 다압초등학교</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -70,7 +70,44 @@
   .btn-primary { background: #2c6bd6; color: #fff; }
   .btn-excel  { background: #1d7044; color: #fff; margin-left: auto; }
   .btn-danger { background: #fff; color: #c0392b; border: 1px solid #e4b6b0; }
+  .btn-small { padding: 6px 12px; font-size: 13px; }
   .hint { font-size: 12.5px; color: #667; width: 100%; }
+
+  /* ── 자주 입력하는 교직원 버튼 ── */
+  .quick-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    width: 100%;
+    padding-top: 10px;
+    margin-top: 4px;
+    border-top: 1px dashed #d5dbe1;
+  }
+  .quick-label { font-size: 13.5px; font-weight: 700; color: #445; }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    background: #eef3fc;
+    border: 1px solid #b9cdf0;
+    color: #1a3b73;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .chip:hover { background: #dbe7fa; }
+  .chip .x {
+    font-weight: 700;
+    color: #98a4b5;
+    padding: 0 2px;
+    line-height: 1;
+  }
+  .chip .x:hover { color: #c0392b; }
+  .quick-empty { font-size: 13px; color: #99a; }
 
   /* ── 탭 ── */
   .tabs { display: flex; gap: 4px; margin-bottom: 0; }
@@ -157,12 +194,18 @@
   <div class="input-bar">
     <label for="dateSelect">날짜</label>
     <select id="dateSelect"></select>
-    <label for="nameInput">이름</label>
-    <input type="text" id="nameInput" placeholder="이름을 입력하세요" autocomplete="off">
+    <label for="nameInput">교직원 이름</label>
+    <input type="text" id="nameInput" placeholder="교직원 이름을 입력하세요" autocomplete="off">
     <button class="btn btn-primary" id="addBtn">추가</button>
     <button class="btn btn-danger" id="resetBtn">전체 초기화</button>
     <button class="btn btn-excel" id="excelBtn">📥 엑셀 다운로드</button>
     <div class="hint">※ 이름 입력 후 Enter 또는 [추가]를 누르면 선택한 날짜 아래에 순서대로 채워집니다. 표에 입력된 이름을 클릭하면 삭제됩니다.</div>
+    <div class="quick-bar">
+      <span class="quick-label">자주 입력하는 교직원</span>
+      <span id="quickChips"></span>
+      <span class="quick-empty" id="quickEmpty">등록된 교직원이 없습니다. 이름을 입력하고 [버튼 등록]을 누르세요.</span>
+      <button class="btn btn-primary btn-small" id="quickAddBtn">+ 버튼 등록</button>
+    </div>
   </div>
 
   <div class="tabs">
@@ -347,19 +390,69 @@ function renderAll() { renderMain(); renderAgg(); }
 
 // ───────────────── 이름 추가 / 초기화 ─────────────────
 const nameInput = document.getElementById("nameInput");
-function addName() {
-  const name = nameInput.value.trim();
-  if (!name) { nameInput.focus(); return; }
+function addNameDirect(name) {
   const key = dateSelect.value;
   if (!data[key]) data[key] = [];
   data[key].push(name);
   saveData();
+  renderAll();
+}
+function addName() {
+  const name = nameInput.value.trim();
+  if (!name) { nameInput.focus(); return; }
+  addNameDirect(name);
   nameInput.value = "";
   nameInput.focus();
-  renderAll();
 }
 document.getElementById("addBtn").addEventListener("click", addName);
 nameInput.addEventListener("keydown", e => { if (e.key === "Enter") addName(); });
+
+// ───────────────── 자주 입력하는 교직원 버튼 ─────────────────
+const QUICK_KEY = "daab-2026-summer-quicknames";
+function loadQuick() {
+  try {
+    const arr = JSON.parse(localStorage.getItem(QUICK_KEY) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+let quickNames = loadQuick();
+function saveQuick() { localStorage.setItem(QUICK_KEY, JSON.stringify(quickNames)); }
+
+function renderQuick() {
+  const box = document.getElementById("quickChips");
+  document.getElementById("quickEmpty").style.display = quickNames.length ? "none" : "";
+  box.innerHTML = quickNames.map((n, i) =>
+    `<span class="chip" data-idx="${i}" title="클릭하면 선택한 날짜에 추가됩니다">${escapeHtml(n)}<span class="x" title="버튼 삭제">×</span></span>`
+  ).join(" ");
+}
+
+document.getElementById("quickChips").addEventListener("click", e => {
+  const chip = e.target.closest(".chip");
+  if (!chip) return;
+  const idx = Number(chip.dataset.idx);
+  const name = quickNames[idx];
+  if (name === undefined) return;
+  if (e.target.classList.contains("x")) {
+    if (confirm(`"${name}" 버튼을 삭제할까요? (기록된 출석 데이터는 유지됩니다)`)) {
+      quickNames.splice(idx, 1);
+      saveQuick();
+      renderQuick();
+    }
+  } else {
+    addNameDirect(name); // 버튼 클릭 한 번으로 선택한 날짜에 바로 추가
+  }
+});
+
+document.getElementById("quickAddBtn").addEventListener("click", () => {
+  let name = nameInput.value.trim();
+  if (!name) name = (prompt("버튼으로 등록할 교직원 이름을 입력하세요") || "").trim();
+  if (!name) return;
+  if (quickNames.includes(name)) { alert("이미 등록된 이름입니다."); return; }
+  quickNames.push(name);
+  saveQuick();
+  nameInput.value = "";
+  renderQuick();
+});
 
 document.getElementById("resetBtn").addEventListener("click", () => {
   if (confirm("저장된 모든 데이터를 삭제할까요? 이 작업은 되돌릴 수 없습니다.")) {
@@ -523,7 +616,7 @@ document.getElementById("excelBtn").addEventListener("click", () => {
   const blob = buildWorkbook();
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "2026_여름방학_출석부.xlsx";
+  a.download = "2026_여름방학_교직원_출석부.xlsx";
   document.body.appendChild(a);
   a.click();
   URL.revokeObjectURL(a.href);
@@ -532,6 +625,7 @@ document.getElementById("excelBtn").addEventListener("click", () => {
 
 // ───────────────── 시작 ─────────────────
 initDateSelect();
+renderQuick();
 renderAll();
 </script>
 </body>
