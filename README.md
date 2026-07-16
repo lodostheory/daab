@@ -32,7 +32,12 @@
 > 참고: 데이터는 사용 중인 브라우저에만 저장됩니다. 다른 기기·브라우저와 공유되지 않으므로
 > 집계가 끝나면 엑셀 파일로 내려받아 보관하세요.
 
-## 배포
+## 배포 (GitHub Pages)
 
-`.github/workflows/deploy-pages.yml` 워크플로가 기본 브랜치에 푸시될 때마다
-GitHub Pages로 자동 배포합니다.
+저장소 **Settings → Pages → Build and deployment**에서
+- **Source**: `Deploy from a branch`
+- **Branch**: `claude/name-tracking-webpage-dhyzcn` / `(root)`
+
+를 선택하고 저장하면 https://lodostheory.github.io/daab/ 에 배포됩니다.
+정적 파일(index.html) 하나로 동작하므로 별도의 빌드 과정은 필요하지 않습니다.
+이후 이 브랜치에 푸시하면 자동으로 반영됩니다.
