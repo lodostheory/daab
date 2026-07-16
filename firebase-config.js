@@ -10,10 +10,11 @@
 //    실제 접근 제어는 Firestore 보안 규칙으로 합니다. (README 참고)
 
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT.appspot.com",
-  messagingSenderId: "YOUR_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyCKjCecK0DiDlZxi6LKJuznnG2whbUo7_Q",
+  authDomain: "daab-546d7.firebaseapp.com",
+  projectId: "daab-546d7",
+  storageBucket: "daab-546d7.firebasestorage.app",
+  messagingSenderId: "328961417690",
+  appId: "1:328961417690:web:2fadbe92b9293beec860e3",
+  measurementId: "G-86QD513YRP"
 };
