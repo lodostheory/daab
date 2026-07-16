@@ -246,7 +246,7 @@
   </div>
 
   <div class="panel hidden" id="panel-agg">
-    <div class="agg-note">개인부담 = 횟수 × 4,000원 &nbsp;/&nbsp; 지원 = 횟수 × 6,000원 &nbsp;/&nbsp; 합계 = 횟수 × 10,000원</div>
+    <div class="agg-note">개인부담 = 횟수 × 4,000원 &nbsp;/&nbsp; 지원 = 횟수 × 5,000원 &nbsp;/&nbsp; 합계 = 횟수 × 9,000원</div>
     <div id="aggContainer"></div>
   </div>
 
@@ -256,9 +256,9 @@
 import { firebaseConfig } from "./firebase-config.js";
 
 // ───────────────── 기본 설정 ─────────────────
-const UNIT_TOTAL = 10000;     // 1회당 금액
+const UNIT_TOTAL = 9000;      // 1회당 금액
 const UNIT_PERSONAL = 4000;   // 1회당 개인부담
-const UNIT_SUPPORT = 6000;    // 1회당 지원
+const UNIT_SUPPORT = 5000;    // 1회당 지원
 const MIN_NAME_ROWS = 10;     // PDF 서식과 동일한 기본 빈 행 수
 const DELETE_PASSWORD = "5676"; // 삭제·초기화 시 요구하는 비밀번호
 const DOW_KO = ["일","월","화","수","목","금","토"];
