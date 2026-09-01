@@ -15,6 +15,9 @@
     --radius:12px;
   }
   *{margin:0;padding:0;box-sizing:border-box}
+  /* display 를 지정한 요소에 hidden 을 걸어도 먹도록. 작성자 스타일이
+     브라우저 기본 [hidden]{display:none} 을 이기기 때문에 필요하다. */
+  [hidden]{display:none !important}
   body{
     font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
     background:var(--bg); color:var(--ink); font-size:14px; line-height:1.55;
@@ -32,6 +35,26 @@
   .badge.demo{background:#fde8c8;color:#8a5a10}
   .badge.real{background:#cdf0dd;color:#12603c}
   .badge.mixed{background:#dfe6ff;color:#2b3f8f}
+
+  /* ── 구글 로그인 ── */
+  .auth{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .auth-btn{
+    display:inline-flex;align-items:center;gap:7px;font-family:inherit;
+    font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:999px;
+    border:1px solid rgba(255,255,255,.35);background:#fff;color:#3c4043;cursor:pointer;
+    white-space:nowrap;
+  }
+  .auth-btn:hover{background:#f1f3f4}
+  .auth-btn.ghost{background:transparent;color:#e7ecf7;border-color:rgba(255,255,255,.3)}
+  .auth-btn.ghost:hover{background:rgba(255,255,255,.12)}
+  .auth-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .auth-btn:disabled{opacity:.55;cursor:not-allowed}
+  .auth-user{display:flex;align-items:center;gap:9px}
+  .auth-user img{width:28px;height:28px;border-radius:50%;background:#5a6b8c;object-fit:cover}
+  .auth-meta{display:flex;flex-direction:column;line-height:1.3}
+  .auth-meta span{font-size:12px;font-weight:600}
+  .auth-sync{font-size:11px;font-weight:500;opacity:.78}
+  .auth-sync.err{color:#ffc9c4;opacity:1}
 
   /* ── 탭 ── */
   nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
@@ -171,7 +194,21 @@
         <div class="sub">새넌의 도깨비(Shannon's Demon) · 한국 개별종목 변동성 수확 백테스트 &amp; 리밸런싱 알림</div>
       </div>
       <div class="spacer"></div>
-      <span id="dataBadge" class="badge demo">데이터 확인 중…</span>
+      <div class="auth">
+        <span id="dataBadge" class="badge demo">데이터 확인 중…</span>
+        <button class="auth-btn" id="signInBtn" hidden>
+          <svg viewBox="0 0 48 48" width="15" height="15" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.7-2 5-4.4 6.6v5.5h7.1c4.1-3.8 6.6-9.4 6.6-16.1z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.4l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.6-3.9-12.3-9.1H4.3v5.7C7.9 41 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.7 28.1c-.4-1.3-.7-2.7-.7-4.1s.2-2.8.7-4.1v-5.7H4.3C2.8 17.1 2 20.4 2 24s.8 6.9 2.3 9.8l7.4-5.7z"/><path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.4 2 7.9 7 4.3 14.2l7.4 5.7c1.7-5.2 6.6-9.1 12.3-9.1z"/></svg>
+          Google로 로그인
+        </button>
+        <div class="auth-user" id="authUser" hidden>
+          <img id="authPhoto" alt="" referrerpolicy="no-referrer">
+          <div class="auth-meta">
+            <span id="authName"></span>
+            <span id="syncState" class="auth-sync">동기화 대기</span>
+          </div>
+          <button class="auth-btn ghost" id="signOutBtn">로그아웃</button>
+        </div>
+      </div>
     </div>
   </div>
 </header>
@@ -1896,10 +1933,189 @@ const store = {
   },
 };
 
+/* ══════════ firebase-config.js ══════════ */
+// ─────────────────────────────────────────────────────────────
+// Firebase 설정 (도깨비 리밸런서)
+// ─────────────────────────────────────────────────────────────
+// 저장소 루트의 firebase-config.js 와 같은 프로젝트를 씁니다.
+// 배포되는 사이트의 자산 루트가 dokkaebi/ 폴더라, 루트 파일을 상대경로로
+// 참조할 수 없어 이 폴더에도 두었습니다. 값을 바꾼다면 두 파일을 함께 고치세요.
+//
+// ※ apiKey 등은 비밀 값이 아니며 웹앱에 공개되어도 정상입니다.
+//    실제 접근 제어는 Firestore 보안 규칙으로 합니다. (README 참고)
+//    도깨비는 로그인한 본인만 자기 문서를 읽고 쓸 수 있게 규칙을 걸어야 합니다.
+const firebaseConfig = {
+  apiKey: "AIzaSyCKjCecK0DiDlZxi6LKJuznnG2whbUo7_Q",
+  authDomain: "daab-546d7.firebaseapp.com",
+  projectId: "daab-546d7",
+  storageBucket: "daab-546d7.firebasestorage.app",
+  messagingSenderId: "328961417690",
+  appId: "1:328961417690:web:2fadbe92b9293beec860e3",
+  measurementId: "G-86QD513YRP"
+};
+
+/** Firestore 컬렉션. 문서 ID = 로그인 사용자의 uid */
+const USER_COLLECTION = "dokkaebi_users";
+
+/** Firebase SDK 버전 (루트 앱과 동일하게 유지) */
+const FS_VER = "10.12.2";
+
+/**
+ * Firebase SDK 모듈을 받아오는 위치.
+ * 사내망처럼 gstatic 이 막힌 환경이라면 SDK 를 직접 받아 두고
+ * 이 값을 "./vendor/firebase/" 같은 로컬 경로로 바꾸면 됩니다.
+ */
+const FS_BASE = `https://www.gstatic.com/firebasejs/${FS_VER}/`;
+
+/* ══════════ auth.js ══════════ */
+/*
+ * auth.js — 구글 로그인 + 개인 설정 클라우드 동기화
+ *
+ * 로그인하지 않으면 앱은 지금까지처럼 localStorage 만 씁니다(오프라인 동작).
+ * 로그인하면 그 위에 Firestore 문서 하나(dokkaebi_users/{uid})가 얹혀,
+ * 같은 계정으로 접속한 다른 기기에서도 같은 포트폴리오를 보게 됩니다.
+ *
+ * ⚠ 보안: 이 문서에는 보유 종목·수량·현금 같은 개인 재무정보가 들어갑니다.
+ *   Firestore 보안 규칙으로 "본인 문서만" 접근하도록 반드시 막아야 합니다.
+ *   규칙을 걸지 않으면 주소를 아는 누구나 남의 포트폴리오를 읽을 수 있습니다.
+ *
+ *     match /dokkaebi_users/{uid} {
+ *       allow read, write: if request.auth != null && request.auth.uid == uid;
+ *     }
+ *
+ * Firebase SDK 는 필요할 때(로그인 버튼을 누르거나 이전 세션이 남아 있을 때)만
+ * 불러옵니다. 네트워크가 막혀 있어도 앱 본체는 그대로 동작해야 하므로,
+ * 모든 실패는 삼켜서 '로컬 전용' 상태로 떨어뜨립니다.
+ */
+
+const CDN = (m) => `${FS_BASE}firebase-${m}.js`;
+
+let mods = null;      // { app, auth, store }
+let app = null;
+let auth = null;
+let db = null;
+let loadError = null;
+
+/** SDK 를 한 번만 불러온다. 실패하면 null 을 돌려주고 이유를 남긴다. */
+async function ensureSdk() {
+  if (mods) return mods;
+  if (loadError) return null;
+  try {
+    const [a, u, s] = await Promise.all([
+      import(CDN('app')), import(CDN('auth')), import(CDN('firestore')),
+    ]);
+    mods = { app: a, auth: u, store: s };
+    app = a.initializeApp(firebaseConfig);
+    auth = u.getAuth(app);
+    db = s.getFirestore(app);
+    return mods;
+  } catch (e) {
+    loadError = e;
+    console.warn('[auth] Firebase SDK 로드 실패 — 로컬 전용으로 동작합니다.', e);
+    return null;
+  }
+}
+const cloud = {
+  user: null,
+  ready: false,
+  error: null,
+
+  /**
+   * 로그인 상태 변화를 구독한다. 페이지를 열 때 이전 세션이 남아 있으면
+   * 자동으로 복구된다.
+   * @param {(user: {uid,email,displayName,photoURL}|null) => void} cb
+   */
+  async watch(cb) {
+    const m = await ensureSdk();
+    if (!m) {
+      this.ready = true;
+      this.error = '로그인 기능을 불러오지 못했습니다 (네트워크 또는 설정 문제).';
+      cb(null);
+      return;
+    }
+    m.auth.onAuthStateChanged(auth, (u) => {
+      this.user = u ? {
+        uid: u.uid, email: u.email,
+        displayName: u.displayName, photoURL: u.photoURL,
+      } : null;
+      this.ready = true;
+      cb(this.user);
+    });
+  },
+
+  /** 구글 팝업 로그인 */
+  async signIn() {
+    const m = await ensureSdk();
+    if (!m) throw new Error(this.error || '로그인 기능을 사용할 수 없습니다.');
+    const provider = new m.auth.GoogleAuthProvider();
+    try {
+      await m.auth.signInWithPopup(auth, provider);
+    } catch (e) {
+      // 사용자가 팝업을 닫은 건 오류가 아니다
+      if (e && /popup-closed-by-user|cancelled-popup-request/.test(e.code || '')) return;
+      if (e && /unauthorized-domain/.test(e.code || '')) {
+        throw new Error(
+          '이 도메인이 Firebase에 등록되어 있지 않습니다. ' +
+          'Firebase 콘솔 → Authentication → Settings → 승인된 도메인에 현재 주소를 추가하세요.'
+        );
+      }
+      if (e && /operation-not-allowed/.test(e.code || '')) {
+        throw new Error(
+          'Google 로그인 제공업체가 꺼져 있습니다. ' +
+          'Firebase 콘솔 → Authentication → Sign-in method 에서 Google 을 사용 설정하세요.'
+        );
+      }
+      throw e;
+    }
+  },
+
+  async signOut() {
+    const m = await ensureSdk();
+    if (!m) return;
+    await m.auth.signOut(auth);
+  },
+
+  /** 내 문서 읽기. 없으면 null */
+  async load() {
+    const m = await ensureSdk();
+    if (!m || !this.user) return null;
+    const snap = await m.store.getDoc(m.store.doc(db, USER_COLLECTION, this.user.uid));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    return { state: d.state || null, updatedAt: d.updatedAt || null };
+  },
+
+  /** 내 문서 쓰기 */
+  async save(state) {
+    const m = await ensureSdk();
+    if (!m || !this.user) return false;
+    await m.store.setDoc(
+      m.store.doc(db, USER_COLLECTION, this.user.uid),
+      {
+        state,
+        email: this.user.email || null,
+        updatedAt: m.store.serverTimestamp(),
+        client: new Date().toISOString(),
+      },
+      { merge: true }
+    );
+    return true;
+  },
+
+  /** 내 문서 삭제 (클라우드 기록만 지운다. 이 기기 설정은 그대로) */
+  async remove() {
+    const m = await ensureSdk();
+    if (!m || !this.user) return false;
+    await m.store.deleteDoc(m.store.doc(db, USER_COLLECTION, this.user.uid));
+    return true;
+  },
+};
+
 /* ══════════ app.js ══════════ */
 /*
  * app.js — 화면 로직
  */
+
 
 
 
@@ -1955,6 +2171,7 @@ const state = {
 
 function saveState() {
   try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
+  scheduleCloudSave();
 }
 
 function loadState() {
@@ -1971,6 +2188,186 @@ function loadState() {
 }
 
 let lastResult = null; // 마지막 백테스트 결과 (리사이즈 시 재그리기)
+
+/* ──────────────────── 구글 로그인 · 클라우드 동기화 ──────────────────── */
+/*
+ * 로그인은 어디까지나 덤이다. 로그인하지 않아도 앱은 지금까지처럼 localStorage
+ * 만으로 완전히 동작하고, 로그인하면 그 위에 기기 간 동기화가 얹힌다.
+ * 네트워크나 Firebase 설정이 잘못돼 있어도 앱 본체는 멈추지 않아야 한다.
+ */
+
+let cloudTimer = null;
+let cloudLoading = false;   // 클라우드에서 불러오는 중에는 되쓰기를 막는다
+
+function setSync(text, isError = false) {
+  const el = $('syncState');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('err', isError);
+}
+
+/** 앱 설정만 추려낸다. 클라우드에 올릴 대상 */
+function syncPayload() {
+  return {
+    holdings: state.holdings,
+    cashWeight: state.cashWeight,
+    capital: state.capital,
+    integerShares: state.integerShares,
+    rule: state.rule,
+    costs: state.costs,
+    cashYieldPct: state.cashYieldPct,
+    startDate: state.startDate,
+    endDate: state.endDate,
+    live: state.live,
+    autoCheck: state.autoCheck,
+    kelly: state.kelly,
+  };
+}
+
+/** 입력할 때마다 쓰지 않도록 묶어서 저장 */
+function scheduleCloudSave() {
+  if (!cloud.user || cloudLoading) return;
+  clearTimeout(cloudTimer);
+  setSync('저장 중…');
+  cloudTimer = setTimeout(async () => {
+    try {
+      await cloud.save(syncPayload());
+      setSync(`동기화됨 · ${new Date().toLocaleTimeString('ko-KR')}`);
+    } catch (e) {
+      setSync('저장 실패 — 이 기기에만 저장됨', true);
+      console.warn('[sync] 저장 실패', e);
+    }
+  }, 1200);
+}
+
+/** 클라우드 설정을 현재 상태에 반영 */
+function adoptState(incoming) {
+  cloudLoading = true;
+  Object.assign(state, incoming, {
+    rule: { ...state.rule, ...(incoming.rule || {}) },
+    costs: { ...state.costs, ...(incoming.costs || {}) },
+    live: { ...state.live, ...(incoming.live || {}) },
+    kelly: { ...state.kelly, ...(incoming.kelly || {}) },
+  });
+  try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
+  applyStateToInputs();
+  renderPort();
+  updatePeriodBounds();
+  cloudLoading = false;
+}
+
+function describeState(st) {
+  const n = (st.holdings || []).length;
+  if (!n) return '종목 없음';
+  const names = (st.holdings || []).slice(0, 3).map((h) => store.meta(h.code).name).join(', ');
+  return `${n}종목 (${names}${n > 3 ? ' 외' : ''})`;
+}
+
+/** 로그인 직후: 클라우드와 이 기기 설정을 맞춘다 */
+async function reconcileOnSignIn() {
+  setSync('불러오는 중…');
+  let remote = null;
+  try {
+    remote = await cloud.load();
+  } catch (e) {
+    setSync('불러오기 실패 — 이 기기 설정을 씁니다', true);
+    console.warn('[sync] 불러오기 실패', e);
+    return;
+  }
+
+  const localHas = state.holdings.length > 0;
+  const remoteHas = remote && remote.state && (remote.state.holdings || []).length > 0;
+
+  if (!remoteHas) {
+    // 클라우드가 비어 있으면 이 기기 설정을 올린다
+    try {
+      await cloud.save(syncPayload());
+      setSync(localHas ? '이 기기 설정을 클라우드에 올렸습니다' : '동기화 준비됨');
+    } catch (e) {
+      setSync('저장 실패', true);
+    }
+    return;
+  }
+
+  if (!localHas) {
+    adoptState(remote.state);
+    setSync('클라우드에서 불러왔습니다');
+    return;
+  }
+
+  // 양쪽 다 내용이 있으면 함부로 덮어쓰지 않고 물어본다.
+  // 재무 데이터라 조용히 한쪽을 날리면 안 된다.
+  const same = JSON.stringify(remote.state.holdings) === JSON.stringify(state.holdings)
+    && remote.state.cashWeight === state.cashWeight;
+  if (same) {
+    setSync('동기화됨');
+    return;
+  }
+
+  const useCloud = confirm(
+    '이 기기와 클라우드의 포트폴리오가 다릅니다.\n\n' +
+    `클라우드: ${describeState(remote.state)}\n` +
+    `이 기기: ${describeState(state)}\n\n` +
+    '[확인] 클라우드 것으로 불러오기\n' +
+    '[취소] 이 기기 것으로 클라우드를 덮어쓰기'
+  );
+  if (useCloud) {
+    adoptState(remote.state);
+    setSync('클라우드에서 불러왔습니다');
+  } else {
+    try {
+      await cloud.save(syncPayload());
+      setSync('이 기기 설정으로 덮어썼습니다');
+    } catch { setSync('저장 실패', true); }
+  }
+}
+
+function renderAuth(user) {
+  const inBtn = $('signInBtn');
+  const box = $('authUser');
+  if (!inBtn || !box) return;
+
+  if (user) {
+    inBtn.hidden = true;
+    box.hidden = false;
+    $('authName').textContent = user.displayName || user.email || '로그인됨';
+    const photo = $('authPhoto');
+    if (user.photoURL) { photo.src = user.photoURL; photo.hidden = false; }
+    else photo.hidden = true;
+  } else {
+    box.hidden = true;
+    inBtn.hidden = false;
+    if (cloud.error) {
+      inBtn.disabled = true;
+      inBtn.title = cloud.error;
+    }
+  }
+}
+
+async function setupAuth() {
+  $('signInBtn').addEventListener('click', async () => {
+    const b = $('signInBtn');
+    b.disabled = true;
+    try {
+      await cloud.signIn();
+    } catch (e) {
+      alert('로그인하지 못했습니다.\n\n' + (e.message || e));
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  $('signOutBtn').addEventListener('click', async () => {
+    clearTimeout(cloudTimer);
+    try { await cloud.signOut(); } catch { /* noop */ }
+    // 로그아웃해도 이 기기 설정은 그대로 남는다
+  });
+
+  await cloud.watch(async (user) => {
+    renderAuth(user);
+    if (user) await reconcileOnSignIn();
+  });
+}
 
 /* ────────────────────────────── 탭 ────────────────────────────── */
 
@@ -2714,6 +3111,7 @@ async function init() {
   notifyState();
   if (state.autoCheck) setAutoCheck(true);
   updatePeriodBounds();
+  setupAuth();
 
   $('addStock').addEventListener('click', () => {
     const code = resolveInput($('stockPick').value);

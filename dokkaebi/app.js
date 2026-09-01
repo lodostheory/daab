@@ -9,6 +9,7 @@ import {
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
+import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
 const LS_STATE = 'dokkaebi.state.v1';
@@ -62,6 +63,7 @@ const state = {
 
 function saveState() {
   try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
+  scheduleCloudSave();
 }
 
 function loadState() {
@@ -78,6 +80,186 @@ function loadState() {
 }
 
 let lastResult = null; // 마지막 백테스트 결과 (리사이즈 시 재그리기)
+
+/* ──────────────────── 구글 로그인 · 클라우드 동기화 ──────────────────── */
+/*
+ * 로그인은 어디까지나 덤이다. 로그인하지 않아도 앱은 지금까지처럼 localStorage
+ * 만으로 완전히 동작하고, 로그인하면 그 위에 기기 간 동기화가 얹힌다.
+ * 네트워크나 Firebase 설정이 잘못돼 있어도 앱 본체는 멈추지 않아야 한다.
+ */
+
+let cloudTimer = null;
+let cloudLoading = false;   // 클라우드에서 불러오는 중에는 되쓰기를 막는다
+
+function setSync(text, isError = false) {
+  const el = $('syncState');
+  if (!el) return;
+  el.textContent = text;
+  el.classList.toggle('err', isError);
+}
+
+/** 앱 설정만 추려낸다. 클라우드에 올릴 대상 */
+function syncPayload() {
+  return {
+    holdings: state.holdings,
+    cashWeight: state.cashWeight,
+    capital: state.capital,
+    integerShares: state.integerShares,
+    rule: state.rule,
+    costs: state.costs,
+    cashYieldPct: state.cashYieldPct,
+    startDate: state.startDate,
+    endDate: state.endDate,
+    live: state.live,
+    autoCheck: state.autoCheck,
+    kelly: state.kelly,
+  };
+}
+
+/** 입력할 때마다 쓰지 않도록 묶어서 저장 */
+function scheduleCloudSave() {
+  if (!cloud.user || cloudLoading) return;
+  clearTimeout(cloudTimer);
+  setSync('저장 중…');
+  cloudTimer = setTimeout(async () => {
+    try {
+      await cloud.save(syncPayload());
+      setSync(`동기화됨 · ${new Date().toLocaleTimeString('ko-KR')}`);
+    } catch (e) {
+      setSync('저장 실패 — 이 기기에만 저장됨', true);
+      console.warn('[sync] 저장 실패', e);
+    }
+  }, 1200);
+}
+
+/** 클라우드 설정을 현재 상태에 반영 */
+function adoptState(incoming) {
+  cloudLoading = true;
+  Object.assign(state, incoming, {
+    rule: { ...state.rule, ...(incoming.rule || {}) },
+    costs: { ...state.costs, ...(incoming.costs || {}) },
+    live: { ...state.live, ...(incoming.live || {}) },
+    kelly: { ...state.kelly, ...(incoming.kelly || {}) },
+  });
+  try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
+  applyStateToInputs();
+  renderPort();
+  updatePeriodBounds();
+  cloudLoading = false;
+}
+
+function describeState(st) {
+  const n = (st.holdings || []).length;
+  if (!n) return '종목 없음';
+  const names = (st.holdings || []).slice(0, 3).map((h) => store.meta(h.code).name).join(', ');
+  return `${n}종목 (${names}${n > 3 ? ' 외' : ''})`;
+}
+
+/** 로그인 직후: 클라우드와 이 기기 설정을 맞춘다 */
+async function reconcileOnSignIn() {
+  setSync('불러오는 중…');
+  let remote = null;
+  try {
+    remote = await cloud.load();
+  } catch (e) {
+    setSync('불러오기 실패 — 이 기기 설정을 씁니다', true);
+    console.warn('[sync] 불러오기 실패', e);
+    return;
+  }
+
+  const localHas = state.holdings.length > 0;
+  const remoteHas = remote && remote.state && (remote.state.holdings || []).length > 0;
+
+  if (!remoteHas) {
+    // 클라우드가 비어 있으면 이 기기 설정을 올린다
+    try {
+      await cloud.save(syncPayload());
+      setSync(localHas ? '이 기기 설정을 클라우드에 올렸습니다' : '동기화 준비됨');
+    } catch (e) {
+      setSync('저장 실패', true);
+    }
+    return;
+  }
+
+  if (!localHas) {
+    adoptState(remote.state);
+    setSync('클라우드에서 불러왔습니다');
+    return;
+  }
+
+  // 양쪽 다 내용이 있으면 함부로 덮어쓰지 않고 물어본다.
+  // 재무 데이터라 조용히 한쪽을 날리면 안 된다.
+  const same = JSON.stringify(remote.state.holdings) === JSON.stringify(state.holdings)
+    && remote.state.cashWeight === state.cashWeight;
+  if (same) {
+    setSync('동기화됨');
+    return;
+  }
+
+  const useCloud = confirm(
+    '이 기기와 클라우드의 포트폴리오가 다릅니다.\n\n' +
+    `클라우드: ${describeState(remote.state)}\n` +
+    `이 기기: ${describeState(state)}\n\n` +
+    '[확인] 클라우드 것으로 불러오기\n' +
+    '[취소] 이 기기 것으로 클라우드를 덮어쓰기'
+  );
+  if (useCloud) {
+    adoptState(remote.state);
+    setSync('클라우드에서 불러왔습니다');
+  } else {
+    try {
+      await cloud.save(syncPayload());
+      setSync('이 기기 설정으로 덮어썼습니다');
+    } catch { setSync('저장 실패', true); }
+  }
+}
+
+function renderAuth(user) {
+  const inBtn = $('signInBtn');
+  const box = $('authUser');
+  if (!inBtn || !box) return;
+
+  if (user) {
+    inBtn.hidden = true;
+    box.hidden = false;
+    $('authName').textContent = user.displayName || user.email || '로그인됨';
+    const photo = $('authPhoto');
+    if (user.photoURL) { photo.src = user.photoURL; photo.hidden = false; }
+    else photo.hidden = true;
+  } else {
+    box.hidden = true;
+    inBtn.hidden = false;
+    if (cloud.error) {
+      inBtn.disabled = true;
+      inBtn.title = cloud.error;
+    }
+  }
+}
+
+async function setupAuth() {
+  $('signInBtn').addEventListener('click', async () => {
+    const b = $('signInBtn');
+    b.disabled = true;
+    try {
+      await cloud.signIn();
+    } catch (e) {
+      alert('로그인하지 못했습니다.\n\n' + (e.message || e));
+    } finally {
+      b.disabled = false;
+    }
+  });
+
+  $('signOutBtn').addEventListener('click', async () => {
+    clearTimeout(cloudTimer);
+    try { await cloud.signOut(); } catch { /* noop */ }
+    // 로그아웃해도 이 기기 설정은 그대로 남는다
+  });
+
+  await cloud.watch(async (user) => {
+    renderAuth(user);
+    if (user) await reconcileOnSignIn();
+  });
+}
 
 /* ────────────────────────────── 탭 ────────────────────────────── */
 
@@ -821,6 +1003,7 @@ async function init() {
   notifyState();
   if (state.autoCheck) setAutoCheck(true);
   updatePeriodBounds();
+  setupAuth();
 
   $('addStock').addEventListener('click', () => {
     const code = resolveInput($('stockPick').value);
