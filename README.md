@@ -91,11 +91,25 @@ service cloud.firestore {
 
 | 경로 | 내용 |
 |---|---|
-| [`/`](https://dokkaebi.lodostheory.workers.dev/) | 도깨비 리밸런서 |
+| [`/`](https://dokkaebi.lodostheory.workers.dev/) | **도깨비 리밸런서** (메인) |
+| [`/attendance/`](https://dokkaebi.lodostheory.workers.dev/attendance/) | 교직원 출석부 (헤더 우측 `📋 출석부` 링크로 이동) |
 | [`/standalone.html`](https://dokkaebi.lodostheory.workers.dev/standalone.html) | 단일 파일 버전 |
 
 대시보드에서 GitHub 저장소를 연결해 두었으므로, 연결된 브랜치에 푸시하면 자동으로 재배포됩니다.
-출석부 앱은 이 워커에 올라가지 않습니다 — GitHub Pages(https://lodostheory.github.io/daab/)에 따로 배포되어 있습니다.
+
+### 출석부는 왜 복사본인가
+
+워커의 자산 루트가 `dokkaebi/` 라서, 출석부를 같은 사이트에 두려면 그 안에 파일이 있어야 합니다.
+**원본은 저장소 루트의 `index.html`·`firebase-config.js` 하나뿐이고**,
+`dokkaebi/attendance/` 는 아래 스크립트가 만드는 복사본입니다(돌아가기 링크만 얹습니다).
+
+```bash
+node scripts/sync-attendance.mjs
+```
+
+출석부 원본을 고쳤다면 이 스크립트를 다시 돌려 결과물을 커밋하세요.
+저장소 루트는 그대로 두었으므로 GitHub Pages(https://lodostheory.github.io/daab/)와
+Firebase Hosting 배포는 영향받지 않습니다.
 
 ## 설정 파일 — 건드릴 때 주의
 
