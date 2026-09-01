@@ -33,7 +33,7 @@ Cloudflare Workers에 GitHub 저장소가 연결되어 있어, 푸시하면 자�
 웹서버 없이 브라우저로 바로 열 수 있고, 그대로 어디에 올려도 동작합니다.
 
 ```bash
-node scripts/build-standalone.mjs   # index.html + 모듈 4개 → standalone.html
+node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalone.html
 ```
 
 정적 호스팅에 얹으면 `./data/` 실시세를 그대로 쓰고, 파일 하나만 단독으로 열면
@@ -178,9 +178,9 @@ dokkaebi/
   data.js      시세 로딩 · 데모 데이터 생성 · CSV 파싱
   chart.js     의존성 없는 SVG 차트 (선/누적영역/막대)
   app.js       화면 로직
-  data/        universe.json, index.json, prices/*.json
-  auth.js          구글 로그인 · Firestore 개인 설정 동기화
+  auth.js      구글 로그인 · Firestore 개인 설정 동기화
   firebase-config.js  Firebase 프로젝트 설정 (루트 파일과 같은 프로젝트)
+  data/        universe.json, index.json, prices/*.json
   standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
   _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
   .assetsignore    배포 제외 목록
@@ -193,9 +193,6 @@ scripts/
 배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
 여기 있는 파일이 곧 사이트 내용입니다. 이 워커에는 리밸런서만 올라갑니다.
 
-```
-```
-
 ## 테스트
 
 ```bash
@@ -203,7 +200,8 @@ node scripts/test-engine.mjs
 ```
 
 섀넌 사고실험의 이론값(1.125ⁿ) 일치, 회계 항등식(평가금액 = 현금 + 주식), 현금 음수 방지,
-거래비용 반영, 밴드 판정, 주문 계산 후 비중 수렴 등 24개 항목을 검증합니다.
+거래비용 반영, 밴드 판정, 주문 계산 후 비중 수렴, 켈리 공식과 하프 켈리 항등식
+(초과성장 3/4·변동성 1/2)까지 **47개 항목**을 검증합니다.
 
 ## ⚠️ 개별종목 적용 시 유의사항
 
