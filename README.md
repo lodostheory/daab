@@ -100,23 +100,26 @@ Cloudflare 대시보드에서 이 GitHub 저장소를 연결해 두었으므로,
 
 ## 설정 파일
 
-빌드 과정이 없는 순수 정적 사이트라 워커 스크립트 없이 자산만 올립니다.
+**`wrangler.toml` 은 일부러 두지 않습니다.**
 
-- `wrangler.toml` — 워커 이름(`dokkaebi`)과 자산 루트(`.`)
+대시보드 Git 연결 방식에서는 Cloudflare가 저장소를 보고 알아서 정적 자산을 올립니다.
+여기에 유효한 `wrangler.toml` 을 추가하면 wrangler가 배포를 넘겨받으면서
+대시보드 설정과 다른 결과물이 나와 사이트가 깨질 수 있습니다
+(실제로 한 번 그렇게 깨졌습니다). 대시보드 연결을 쓰는 동안은 두지 마세요.
+
 - `_headers` — 보안 헤더, 시세 데이터 캐시 정책 (Workers 정적 자산이 그대로 적용)
-- `.assetsignore` — 스크립트·문서 등 업로드 제외 목록
 
-> 주소를 `https://dokkaebi.lodostheory.workers.dev/` (경로 없이)로 만들고 싶다면
-> `wrangler.toml` 의 `directory = "."` 를 `directory = "./dokkaebi"` 로 바꾸면 됩니다.
-> 그러면 도깨비 앱이 최상위로 올라오고, 출석부는 이 주소에서 빠집니다
-> (출석부는 GitHub Pages에 따로 배포되어 있습니다).
+배포 동작을 바꾸고 싶다면 파일이 아니라
+**대시보드 → Workers & Pages → `dokkaebi` → Settings → Build** 에서 조정하세요.
 
 ## 수동 배포가 필요할 때
 
+대시보드 Git 연결을 끊고 CLI로만 배포할 때에 한해 `wrangler.toml` 을 만들어 쓰세요.
+두 방식을 같이 쓰면 서로 충돌합니다.
+
 ```bash
 npx wrangler login
-npx wrangler deploy          # 저장소 루트에서
-npx wrangler dev             # 로컬 미리보기
+npx wrangler deploy --assets=.    # 저장소 루트를 자산으로 올림
 ```
 
 CI에서 토큰으로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 을 쓰면 됩니다.
