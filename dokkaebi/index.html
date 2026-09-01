@@ -14,6 +14,9 @@
     --radius:12px;
   }
   *{margin:0;padding:0;box-sizing:border-box}
+  /* display 를 지정한 요소에 hidden 을 걸어도 먹도록. 작성자 스타일이
+     브라우저 기본 [hidden]{display:none} 을 이기기 때문에 필요하다. */
+  [hidden]{display:none !important}
   body{
     font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",system-ui,sans-serif;
     background:var(--bg); color:var(--ink); font-size:14px; line-height:1.55;
@@ -31,6 +34,26 @@
   .badge.demo{background:#fde8c8;color:#8a5a10}
   .badge.real{background:#cdf0dd;color:#12603c}
   .badge.mixed{background:#dfe6ff;color:#2b3f8f}
+
+  /* ── 구글 로그인 ── */
+  .auth{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .auth-btn{
+    display:inline-flex;align-items:center;gap:7px;font-family:inherit;
+    font-size:12.5px;font-weight:650;padding:6px 12px;border-radius:999px;
+    border:1px solid rgba(255,255,255,.35);background:#fff;color:#3c4043;cursor:pointer;
+    white-space:nowrap;
+  }
+  .auth-btn:hover{background:#f1f3f4}
+  .auth-btn.ghost{background:transparent;color:#e7ecf7;border-color:rgba(255,255,255,.3)}
+  .auth-btn.ghost:hover{background:rgba(255,255,255,.12)}
+  .auth-btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+  .auth-btn:disabled{opacity:.55;cursor:not-allowed}
+  .auth-user{display:flex;align-items:center;gap:9px}
+  .auth-user img{width:28px;height:28px;border-radius:50%;background:#5a6b8c;object-fit:cover}
+  .auth-meta{display:flex;flex-direction:column;line-height:1.3}
+  .auth-meta span{font-size:12px;font-weight:600}
+  .auth-sync{font-size:11px;font-weight:500;opacity:.78}
+  .auth-sync.err{color:#ffc9c4;opacity:1}
 
   /* ── 탭 ── */
   nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
@@ -170,7 +193,21 @@
         <div class="sub">새넌의 도깨비(Shannon's Demon) · 한국 개별종목 변동성 수확 백테스트 &amp; 리밸런싱 알림</div>
       </div>
       <div class="spacer"></div>
-      <span id="dataBadge" class="badge demo">데이터 확인 중…</span>
+      <div class="auth">
+        <span id="dataBadge" class="badge demo">데이터 확인 중…</span>
+        <button class="auth-btn" id="signInBtn" hidden>
+          <svg viewBox="0 0 48 48" width="15" height="15" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.7-2 5-4.4 6.6v5.5h7.1c4.1-3.8 6.6-9.4 6.6-16.1z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.4l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.6-3.9-12.3-9.1H4.3v5.7C7.9 41 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.7 28.1c-.4-1.3-.7-2.7-.7-4.1s.2-2.8.7-4.1v-5.7H4.3C2.8 17.1 2 20.4 2 24s.8 6.9 2.3 9.8l7.4-5.7z"/><path fill="#EA4335" d="M24 10.8c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.4 2 7.9 7 4.3 14.2l7.4 5.7c1.7-5.2 6.6-9.1 12.3-9.1z"/></svg>
+          Google로 로그인
+        </button>
+        <div class="auth-user" id="authUser" hidden>
+          <img id="authPhoto" alt="" referrerpolicy="no-referrer">
+          <div class="auth-meta">
+            <span id="authName"></span>
+            <span id="syncState" class="auth-sync">동기화 대기</span>
+          </div>
+          <button class="auth-btn ghost" id="signOutBtn">로그아웃</button>
+        </div>
+      </div>
     </div>
   </div>
 </header>

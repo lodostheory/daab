@@ -33,7 +33,7 @@ Cloudflare Workers에 GitHub 저장소가 연결되어 있어, 푸시하면 자�
 웹서버 없이 브라우저로 바로 열 수 있고, 그대로 어디에 올려도 동작합니다.
 
 ```bash
-node scripts/build-standalone.mjs   # index.html + 모듈 4개 → standalone.html
+node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalone.html
 ```
 
 정적 호스팅에 얹으면 `./data/` 실시세를 그대로 쓰고, 파일 하나만 단독으로 열면
@@ -80,6 +80,56 @@ c=0.5는 **성장의 75%를 지키면서 변동성을 절반으로** 낮춥니�
 
 > ⚠️ **상한에 걸리면 위 항등식은 성립하지 않습니다.** 화면의 유지율 칸은 이론값이 아니라
 > 실제 계산값을 표시하며, 둘이 다르면 `*` 로 표시하고 해석문에도 명시합니다.
+
+## 구글 로그인 · 개인 데이터 동기화
+
+로그인하지 않아도 앱은 **지금까지처럼 localStorage 만으로 완전히 동작**합니다.
+로그인하면 그 위에 기기 간 동기화가 얹혀, 같은 계정으로 접속한 다른 기기에서도
+같은 포트폴리오를 보게 됩니다.
+
+- 저장 위치: Firestore `dokkaebi_users/{uid}` 문서 하나 (uid = 로그인 계정)
+- 저장 대상: 목표비중·리밸런싱 규칙·거래비용·켈리 설정, 그리고 **③ 탭의 실제 보유 수량과 현금**
+- 설정을 바꾸면 1.2초 뒤 자동 저장되고, 헤더에 동기화 상태가 표시됩니다
+- 로그아웃해도 이 기기 설정은 남습니다
+
+**양쪽이 다를 때는 덮어쓰지 않고 물어봅니다.** 재무 데이터라 조용히 한쪽을 날리면
+안 되기 때문입니다. 로그인 시 클라우드와 이 기기 포트폴리오가 다르면 어느 쪽을
+쓸지 선택하는 창이 뜹니다.
+
+### 🔒 반드시 해야 하는 설정 3가지
+
+이 세 가지를 하지 않으면 로그인이 안 되거나, **더 나쁘게는 남이 내 포트폴리오를 볼 수 있습니다.**
+
+**1) Firestore 보안 규칙 — 이걸 빼먹으면 안 됩니다**
+
+Firebase 콘솔 → Firestore Database → 규칙에 아래를 **추가**하세요.
+(출석부용 기존 규칙은 그대로 두고 블록만 더합니다.)
+
+```
+match /dokkaebi_users/{uid} {
+  allow read, write: if request.auth != null && request.auth.uid == uid;
+}
+```
+
+> ⚠️ 출석부가 쓰는 `allow read, write: if true` 를 이 컬렉션에 그대로 적용하면
+> **주소를 아는 누구나 남의 보유 종목·수량·현금을 읽고 고칠 수 있습니다.**
+> 위 규칙은 로그인한 본인의 문서만 접근하도록 막습니다.
+
+**2) Google 로그인 사용 설정**
+
+Firebase 콘솔 → Authentication → Sign-in method → **Google** 사용 설정.
+
+**3) 승인된 도메인 등록**
+
+Firebase 콘솔 → Authentication → Settings → 승인된 도메인에
+`dokkaebi.lodostheory.workers.dev` 추가. (로컬 테스트용 `localhost` 는 기본 포함)
+
+빠뜨린 설정이 있으면 로그인 실패 시 어느 설정인지 짚어 주는 메시지가 뜹니다.
+
+### 사내망 등에서 gstatic 이 막혀 있다면
+
+`firebase-config.js` 의 `FS_BASE` 를 SDK 를 직접 받아둔 경로로 바꾸면 됩니다.
+SDK 를 아예 불러오지 못하면 로그인 버튼이 비활성화되고, 앱은 로컬 전용으로 계속 동작합니다.
 
 ## 한국 시장 특성 반영
 
@@ -128,6 +178,8 @@ dokkaebi/
   data.js      시세 로딩 · 데모 데이터 생성 · CSV 파싱
   chart.js     의존성 없는 SVG 차트 (선/누적영역/막대)
   app.js       화면 로직
+  auth.js      구글 로그인 · Firestore 개인 설정 동기화
+  firebase-config.js  Firebase 프로젝트 설정 (루트 파일과 같은 프로젝트)
   data/        universe.json, index.json, prices/*.json
   standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
   _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
@@ -141,9 +193,6 @@ scripts/
 배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
 여기 있는 파일이 곧 사이트 내용입니다. 이 워커에는 리밸런서만 올라갑니다.
 
-```
-```
-
 ## 테스트
 
 ```bash
@@ -151,7 +200,8 @@ node scripts/test-engine.mjs
 ```
 
 섀넌 사고실험의 이론값(1.125ⁿ) 일치, 회계 항등식(평가금액 = 현금 + 주식), 현금 음수 방지,
-거래비용 반영, 밴드 판정, 주문 계산 후 비중 수렴 등 24개 항목을 검증합니다.
+거래비용 반영, 밴드 판정, 주문 계산 후 비중 수렴, 켈리 공식과 하프 켈리 항등식
+(초과성장 3/4·변동성 1/2)까지 **47개 항목**을 검증합니다.
 
 ## ⚠️ 개별종목 적용 시 유의사항
 
@@ -165,4 +215,5 @@ node scripts/test-engine.mjs
   (대신 낙폭·변동성이 줄어듭니다 — 백테스트 화면의 MDD·샤프를 함께 보세요)
 
 이 도구는 **전략 학습·시뮬레이션용**이며 투자 자문이나 매매 권유가 아닙니다.
-모든 입력값은 사용자 브라우저(localStorage)에만 저장됩니다.
+로그인하지 않으면 모든 입력값은 사용자 브라우저(localStorage)에만 저장됩니다.
+로그인하면 본인 Firebase 프로젝트의 Firestore에 본인 문서로만 저장됩니다.
