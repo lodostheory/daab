@@ -1,0 +1,178 @@
+/*
+ * 엔진 검증 스크립트 — 의존성 없이 `node scripts/test-engine.mjs`로 실행.
+ *
+ * 백테스트 엔진은 눈으로 검증하기 어려우므로, 결과를 손으로 계산할 수 있는
+ * 케이스(섀넌의 원래 사고실험 등)와 회계 항등식으로 검증한다.
+ */
+
+import {
+  runBacktest, runComparison, computeOrders, alignSeries,
+  normalizeWeights, checkBands, DEFAULT_COSTS,
+} from '../dokkaebi/engine.js';
+
+let pass = 0, fail = 0;
+const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
+
+function ok(name, cond, detail = '') {
+  if (cond) { pass++; console.log(`  ✅ ${name}`); }
+  else { fail++; console.log(`  ❌ ${name} ${detail}`); }
+}
+
+/** 연속 영업일 날짜 n개 생성 */
+function mkDates(n, from = '2020-01-01') {
+  const out = [];
+  const d = new Date(from + 'T00:00:00Z');
+  while (out.length < n) {
+    const dow = d.getUTCDay();
+    if (dow !== 0 && dow !== 6) out.push(d.toISOString().slice(0, 10));
+    d.setUTCDate(d.getUTCDate() + 1);
+  }
+  return out;
+}
+
+const NOCOST = { buyBps: 0, sellBps: 0, taxBps: 0, slippageBps: 0 };
+
+/* ───────────────── 1. 섀넌의 사고실험 (×2 / ×0.5 교대) ───────────────── */
+console.log('\n[1] 섀넌의 도깨비 — 기대성장 0인 자산에서 리밸런싱이 수익을 만드는가');
+{
+  const N = 201;
+  const dates = mkDates(N);
+  const px = [100];
+  for (let i = 1; i < N; i++) px.push(i % 2 === 1 ? px[i - 1] * 2 : px[i - 1] / 2);
+
+  const base = {
+    dates, prices: { A: px },
+    targets: { A: 0.5 }, cashTarget: 0.5,
+    initialCapital: 1e6, integerShares: false,
+    costs: NOCOST, cashYieldPct: 0,
+    rule: { mode: 'periodic', period: 'daily', absBand: 0, relBand: 0, minHoldDays: 0 },
+  };
+
+  const cmp = runComparison(base);
+
+  // Buy&Hold: 주가가 제자리(짝수 스텝)로 돌아오므로 원금 그대로
+  ok('Buy&Hold는 제자리(수익률 ≈ 0)', near(cmp.hold.metrics.totalReturn, 0, 1e-9),
+    `실제=${cmp.hold.metrics.totalReturn}`);
+
+  // 도깨비: 2스텝마다 ×1.125 → 100스텝(=50사이클) 후 1.125^100
+  const expected = Math.pow(1.125, (N - 1) / 2);
+  ok('도깨비는 이론값 1.125^n 과 일치', near(cmp.demon.metrics.end / 1e6, expected, 1e-9),
+    `실제=${cmp.demon.metrics.end / 1e6} 기대=${expected}`);
+
+  ok('리밸런싱 보너스 > 0', cmp.bonus.cagr > 0, `보너스=${cmp.bonus.cagr}`);
+  console.log(`     → 도깨비 CAGR ${(cmp.demon.metrics.cagr * 100).toFixed(1)}% vs 보유 ${(cmp.hold.metrics.cagr * 100).toFixed(1)}%`);
+}
+
+/* ───────────────── 2. 회계 항등식 ───────────────── */
+console.log('\n[2] 회계 항등식 — 평가금액 = 현금 + 보유주식 평가액');
+{
+  const N = 300;
+  const dates = mkDates(N);
+  let s = 50000;
+  const px = [s];
+  let seed = 42;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  for (let i = 1; i < N; i++) { s *= Math.exp((rnd() - 0.5) * 0.08); px.push(s); }
+
+  const r = runBacktest({
+    dates, prices: { A: px },
+    targets: { A: 0.6 }, cashTarget: 0.4,
+    initialCapital: 1e7, integerShares: true,
+    costs: DEFAULT_COSTS, cashYieldPct: 0,
+    rule: { mode: 'band', period: 'monthly', absBand: 5, relBand: 0, minHoldDays: 0 },
+  });
+
+  const lastVal = r.final.cash + r.final.shares.A * px[N - 1];
+  ok('최종 평가금액이 자산곡선 마지막 값과 일치', near(lastVal, r.metrics.end, 1e-9));
+  ok('현금이 음수가 된 적 없음', r.cash.every((c) => c >= -1e-6));
+  ok('보유 주수가 정수', Number.isInteger(r.final.shares.A), `실제=${r.final.shares.A}`);
+  ok('리밸런싱이 실제로 발생', r.metrics.rebalances > 0, `횟수=${r.metrics.rebalances}`);
+}
+
+/* ───────────────── 3. 거래비용은 성과를 깎는다 ───────────────── */
+console.log('\n[3] 거래비용 — 비용이 크면 CAGR이 낮아지고, 밴드가 좁을수록 매매가 잦다');
+{
+  const N = 500;
+  const dates = mkDates(N);
+  let seed = 7;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  let s = 70000;
+  const px = [s];
+  for (let i = 1; i < N; i++) { s *= Math.exp((rnd() - 0.5) * 0.10); px.push(s); }
+
+  const common = {
+    dates, prices: { A: px }, targets: { A: 0.5 }, cashTarget: 0.5,
+    initialCapital: 1e7, integerShares: false, cashYieldPct: 0,
+    rule: { mode: 'band', period: 'monthly', absBand: 3, relBand: 0, minHoldDays: 0 },
+  };
+  const free = runBacktest({ ...common, costs: NOCOST });
+  const paid = runBacktest({ ...common, costs: { buyBps: 15, sellBps: 15, taxBps: 50, slippageBps: 20 } });
+
+  ok('무비용 성과 > 고비용 성과', free.metrics.cagr > paid.metrics.cagr,
+    `${free.metrics.cagr} vs ${paid.metrics.cagr}`);
+  ok('비용 합계가 0보다 큼', paid.metrics.totalCost > 0);
+
+  const tight = runBacktest({ ...common, costs: NOCOST, rule: { ...common.rule, absBand: 1 } });
+  const wide = runBacktest({ ...common, costs: NOCOST, rule: { ...common.rule, absBand: 15 } });
+  ok('좁은 밴드가 넓은 밴드보다 매매 잦음', tight.metrics.rebalances > wide.metrics.rebalances,
+    `${tight.metrics.rebalances} vs ${wide.metrics.rebalances}`);
+}
+
+/* ───────────────── 4. 시계열 정렬 ───────────────── */
+console.log('\n[4] alignSeries — 상장일이 다른 종목은 공통 거래일로 교집합');
+{
+  const d1 = mkDates(100);
+  const d2 = d1.slice(40);
+  const map = {
+    A: { dates: d1, close: d1.map(() => 1000) },
+    B: { dates: d2, close: d2.map(() => 2000) },
+  };
+  const a = alignSeries(map, ['A', 'B']);
+  ok('교집합 길이가 짧은 쪽과 같음', a.dates.length === d2.length, `${a.dates.length} vs ${d2.length}`);
+  ok('두 종목 가격 배열 길이 일치', a.prices.A.length === a.prices.B.length);
+}
+
+/* ───────────────── 5. 실전 주문 계산 ───────────────── */
+console.log('\n[5] computeOrders — 주문 실행 후 비중이 목표에 수렴하는가');
+{
+  const targets = { '005930': 0.3, '000660': 0.3 };
+  const prices = { '005930': 70000, '000660': 180000 };
+  const holdings = { '005930': 100, '000660': 10 }; // 700만 + 180만
+  const cash = 3000000;
+
+  const res = computeOrders({ holdings, cash, prices, targets, cashTarget: 0.4, absBand: 5, relBand: 0 });
+
+  ok('총 평가금액 계산', near(res.total, 700e4 + 180e4 + 300e4, 1e-9), `실제=${res.total}`);
+  ok('과대 비중 종목은 매도 지시', res.rows.find((r) => r.code === '005930').side === 'sell');
+  ok('과소 비중 종목은 매수 지시', res.rows.find((r) => r.code === '000660').side === 'buy');
+  ok('밴드 이탈 감지', res.breached === true);
+
+  // 주문을 실제로 반영했을 때 비중이 목표에 근접해야 한다
+  const after = {};
+  for (const r of res.rows) after[r.code] = r.targetShares;
+  const afterVal = Object.keys(after).reduce((a, c) => a + after[c] * prices[c], 0);
+  const afterCash = res.total - afterVal;
+  for (const c in targets) {
+    const w = (after[c] * prices[c]) / res.total;
+    ok(`  ${c} 비중이 목표에 수렴(정수 주수 오차 이내)`, Math.abs(w - targets[c]) < 0.02,
+      `w=${w.toFixed(4)} 목표=${targets[c]}`);
+  }
+  ok('잔여 현금이 음수가 아님', afterCash >= -1e-6, `현금=${afterCash}`);
+}
+
+/* ───────────────── 6. 밴드 판정 / 비중 정규화 ───────────────── */
+console.log('\n[6] 유틸 — checkBands, normalizeWeights');
+{
+  ok('절대 밴드 초과 감지', checkBands({ A: 0.60 }, { A: 0.50 }, 5, 0).breached === true);
+  ok('절대 밴드 이내는 통과', checkBands({ A: 0.52 }, { A: 0.50 }, 5, 0).breached === false);
+  ok('상대 밴드 초과 감지', checkBands({ A: 0.13 }, { A: 0.10 }, 0, 25).breached === true);
+
+  const { targets, cashTarget } = normalizeWeights({ A: 30, B: 30 }, 40);
+  ok('정규화 합 = 1', near(targets.A + targets.B + cashTarget, 1, 1e-12));
+  ok('정규화 비율 유지', near(targets.A, 0.3, 1e-12));
+}
+
+/* ───────────────── 결과 ───────────────── */
+console.log(`\n${'─'.repeat(52)}`);
+console.log(`통과 ${pass} / 실패 ${fail}`);
+process.exit(fail ? 1 : 0);

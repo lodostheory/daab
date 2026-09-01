@@ -1,0 +1,19 @@
+# Cloudflare 정적 자산 응답 헤더
+# 이 파일은 자산 루트(= dokkaebi/)에 있어야 적용된다.
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+
+# 시세 데이터는 매 거래일 갱신되므로 짧게만 캐시한다
+/data/*
+  Cache-Control: public, max-age=300, must-revalidate
+
+# 앱 코드는 배포마다 바뀌므로 항상 재검증
+/*.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate

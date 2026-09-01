@@ -6,7 +6,8 @@
       ".firebaserc",
       "**/.*",
       "**/node_modules/**",
-      "README.md"
+      "scripts/**",
+      "**/README.md"
     ]
   }
 }

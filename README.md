@@ -66,3 +66,87 @@ service cloud.firestore {
 
 를 선택해 저장하면 https://lodostheory.github.io/daab/ 에 배포됩니다.
 이후 이 브랜치에 푸시하면 자동으로 반영됩니다.
+
+---
+
+# 이 저장소의 다른 앱
+
+## 🃏 도깨비 리밸런서 (`/dokkaebi/`)
+
+**새넌의 도깨비(Shannon's Demon)** 변동성 수확 전략을 한국 개별종목에 적용하는
+백테스트 · 리밸런싱 알림 웹앱입니다. 출석부와는 독립적으로 동작합니다.
+
+- 목표비중·리밸런싱 규칙(상대/절대 밴드, 주기)·증권거래세·정수 주수까지 반영한 백테스트
+- 도깨비 vs 단순 보유 비교, 밴드 민감도 분석
+- 실제 보유 수량을 넣으면 **주문 지시서**를 만들어 주는 리밸런싱 알림
+- 시세 자동 수집 스크립트 + GitHub Actions 일일 갱신
+
+자세한 사용법과 데이터 연결 방법은 **[dokkaebi/README.md](dokkaebi/README.md)** 를 참고하세요.
+
+---
+
+# 배포 (Cloudflare Workers)
+
+**🔗 접속 주소: https://dokkaebi.lodostheory.workers.dev/**
+
+| 경로 | 내용 |
+|---|---|
+| [`/`](https://dokkaebi.lodostheory.workers.dev/) | **도깨비 리밸런서** (메인) |
+| [`/attendance/`](https://dokkaebi.lodostheory.workers.dev/attendance/) | 교직원 출석부 (헤더 우측 `📋 출석부` 링크로 이동) |
+| [`/standalone.html`](https://dokkaebi.lodostheory.workers.dev/standalone.html) | 단일 파일 버전 |
+
+대시보드에서 GitHub 저장소를 연결해 두었으므로, 연결된 브랜치에 푸시하면 자동으로 재배포됩니다.
+
+### 출석부는 왜 복사본인가
+
+워커의 자산 루트가 `dokkaebi/` 라서, 출석부를 같은 사이트에 두려면 그 안에 파일이 있어야 합니다.
+**원본은 저장소 루트의 `index.html`·`firebase-config.js` 하나뿐이고**,
+`dokkaebi/attendance/` 는 아래 스크립트가 만드는 복사본입니다(돌아가기 링크만 얹습니다).
+
+```bash
+node scripts/sync-attendance.mjs
+```
+
+출석부 원본을 고쳤다면 이 스크립트를 다시 돌려 결과물을 커밋하세요.
+저장소 루트는 그대로 두었으므로 GitHub Pages(https://lodostheory.github.io/daab/)와
+Firebase Hosting 배포는 영향받지 않습니다.
+
+## 설정 파일 — 건드릴 때 주의
+
+Workers Builds의 배포 명령은 `wrangler deploy` 입니다. 따라서:
+
+- **`wrangler.toml` 은 반드시 있어야 합니다.** 지우면 빌드가 즉시 실패합니다.
+- `[assets] directory` 가 **사이트 루트를 결정**합니다. 지금은 `./dokkaebi` 라
+  앱이 최상위 주소(`/`)로 서비스됩니다.
+- **`_headers` 와 `.assetsignore` 는 자산 루트 안에**(= `dokkaebi/`) 있어야 적용됩니다.
+  저장소 루트에 두면 무시됩니다.
+
+> ⚠️ 이 값들을 바꾸면 배포 결과물이 통째로 달라집니다. 실제로 자산 루트를 옮겼다가
+> 사이트가 깨진 적이 있습니다. 바꾼 뒤에는 반드시 실제 주소를 열어 확인하세요.
+
+## 문제가 생겼을 때
+
+- 빌드 성공/실패는 PR의 **`Workers Builds: dokkaebi`** 체크에서 바로 보입니다.
+- 빌드가 성공했는데 사이트가 이상하다면 배포는 됐고 **결과물이 잘못된** 경우입니다.
+  `[assets] directory` 와 `_headers` 위치부터 확인하세요.
+- 상세 로그: 대시보드 → Workers & Pages → `dokkaebi` → Deployments → 해당 빌드
+
+## 수동 배포 / CI
+
+대시보드 Git 연결을 쓰는 동안은 필요 없습니다.
+
+```bash
+npx wrangler login
+npx wrangler deploy     # wrangler.toml 을 읽어 배포
+npx wrangler dev        # 로컬 미리보기
+```
+
+CI로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 에서
+시크릿 `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID` 와 변수 `USE_CLOUDFLARE_ACTION=true` 를 설정하세요.
+
+## 실제 시세 반영하기
+
+배포된 앱은 아직 **데모(가상) 데이터**로 돕니다.
+저장소 **Actions → `시세 데이터 갱신` → Run workflow** 를 한 번 실행하면
+시세가 `dokkaebi/data/` 에 커밋되고, 그 커밋이 재배포를 트리거해 실데이터로 바뀝니다.
+이후 매 거래일 16:30(KST) 자동 갱신됩니다.

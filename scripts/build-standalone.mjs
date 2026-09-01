@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+/*
+ * build-standalone.mjs — 앱을 의존성 없는 단일 HTML 파일로 묶는다.
+ *
+ * ES 모듈 4개와 종목 유니버스를 index.html 안에 인라인해
+ * dokkaebi/standalone.html 하나만 있으면 열리게 만든다.
+ * (file:// 로 직접 열거나, 메일로 보내거나, 어디든 올려서 볼 때 유용)
+ *
+ * 실행: node scripts/build-standalone.mjs
+ *
+ * 인라인 후에도 ./data/*.json 상대경로 fetch는 그대로 시도한다.
+ * 정적 호스팅에 얹으면 실시세를 쓰고, 파일 단독으로 열면 404가 나면서
+ * 심어둔 유니버스 + 데모 데이터로 자연스럽게 폴백한다.
+ */
+
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const APP = path.join(ROOT, 'dokkaebi');
+
+// import/export 문을 걷어내 하나의 스코프에서 이어붙일 수 있게 만든다.
+function stripModuleSyntax(src, name) {
+  return src
+    .replace(/^\s*import\s+[^;]*?;\s*$/gm, '')       // import ... ;
+    .replace(/^\s*export\s+(?=(const|let|var|function|class)\b)/gm, '')
+    .replace(/^\s*export\s*\{[^}]*\}\s*;?\s*$/gm, '') // export { a, b };
+    .trim();
+}
+
+async function main() {
+  const html = await readFile(path.join(APP, 'index.html'), 'utf8');
+  const universe = JSON.parse(await readFile(path.join(APP, 'data', 'universe.json'), 'utf8'));
+
+  // 의존성 순서대로 이어붙인다: chart → engine → data → app
+  const order = ['chart.js', 'engine.js', 'data.js', 'app.js'];
+  const parts = [];
+  for (const f of order) {
+    const src = await readFile(path.join(APP, f), 'utf8');
+    parts.push(`/* ══════════ ${f} ══════════ */\n${stripModuleSyntax(src, f)}`);
+  }
+
+  // 모듈을 한 스코프로 합치면 같은 이름의 최상위 선언이 충돌한다.
+  // 브라우저에서 조용히 깨지는 대신 빌드 시점에 잡는다.
+  const seen = new Map();
+  const dupes = [];
+  order.forEach((f, i) => {
+    const decl = /^(?:const|let|var|function|class|async function)\s+([A-Za-z_$][\w$]*)/gm;
+    let m;
+    while ((m = decl.exec(parts[i])) !== null) {
+      const name = m[1];
+      if (seen.has(name)) dupes.push(`${name} (${seen.get(name)} ↔ ${f})`);
+      else seen.set(name, f);
+    }
+  });
+  if (dupes.length) {
+    throw new Error('최상위 선언 이름이 충돌합니다. 한쪽 이름을 바꾸세요:\n  - ' + dupes.join('\n  - '));
+  }
+
+  const bundle =
+    `globalThis.__DOKKAEBI_UNIVERSE__ = ${JSON.stringify(universe.stocks)};\n\n` +
+    parts.join('\n\n');
+
+  const tag = '<script type="module" src="./app.js"></script>';
+  if (!html.includes(tag)) throw new Error('index.html에서 모듈 script 태그를 찾지 못했습니다.');
+
+  const out = html.replace(
+    tag,
+    `<script type="module">\n${bundle}\n</script>`
+  ).replace(
+    '<title>',
+    '<!-- 이 파일은 scripts/build-standalone.mjs 로 생성됩니다. 직접 수정하지 마세요. -->\n<title>'
+  );
+
+  const dest = path.join(APP, 'standalone.html');
+  await writeFile(dest, out, 'utf8');
+
+  const kb = (Buffer.byteLength(out, 'utf8') / 1024).toFixed(0);
+  console.log(`✅ ${path.relative(ROOT, dest)} 생성 (${kb} KB, 종목 ${universe.stocks.length}개 내장)`);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

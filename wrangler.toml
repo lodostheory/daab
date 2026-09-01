@@ -1,0 +1,19 @@
+# Cloudflare Workers (정적 자산) 설정
+#
+# 대시보드 Git 연결이 이 저장소를 빌드하며, 배포 명령은 `wrangler deploy` 다.
+# 따라서 이 파일이 없으면 빌드가 곧바로 실패한다. (실제로 한 번 그렇게 실패했다.)
+#
+# 자산 루트를 저장소 루트가 아니라 앱 폴더로 잡는다:
+#   - 워커 이름이 dokkaebi 이므로 앱이 최상위 주소로 오는 게 자연스럽다
+#     → https://dokkaebi.lodostheory.workers.dev/
+#   - 저장소 루트를 자산으로 올리면 .github/·scripts/·wrangler.toml 자신까지
+#     업로드 대상에 들어가 불필요하게 복잡해진다
+#
+# 출석부 앱은 이 워커에 올라가지 않는다. GitHub Pages에 따로 배포되어 있다.
+#   https://lodostheory.github.io/daab/
+
+name = "dokkaebi"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./dokkaebi"
