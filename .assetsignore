@@ -1,0 +1,7 @@
+# Cloudflare Workers 자산 업로드에서 제외할 파일
+# (배포 결과물과 무관한 소스·문서. Pages의 .cfignore 를 대체한다)
+.github
+scripts
+node_modules
+README.md
+dokkaebi/README.md

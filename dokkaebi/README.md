@@ -22,8 +22,10 @@ python3 -m http.server 8000
 # → http://localhost:8000/dokkaebi/
 ```
 
-배포된 주소에서는 `/dokkaebi/` 경로로 접속합니다.
-Cloudflare Pages 배포 방법은 [저장소 루트 README](../README.md#배포-cloudflare-pages)를 참고하세요.
+**🔗 배포된 주소: https://dokkaebi.lodostheory.workers.dev/dokkaebi/**
+
+Cloudflare Workers에 GitHub 저장소가 연결되어 있어, 푸시하면 자동으로 재배포됩니다.
+자세한 배포 설정은 [저장소 루트 README](../README.md#배포-cloudflare-workers)를 참고하세요.
 
 ### 단일 파일 버전
 

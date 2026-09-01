@@ -1,11 +1,13 @@
-name: Cloudflare Pages 배포
+name: Cloudflare Workers 배포
 
-# GitHub 연동(Cloudflare 대시보드 → Workers & Pages → Connect to Git)을 쓰면
-# 이 워크플로는 필요 없습니다. API 토큰으로 직접 배포하고 싶을 때만 사용하세요.
+# 이 저장소는 이미 Cloudflare 대시보드에서 GitHub 연결로 자동 배포되고 있습니다
+# (https://dokkaebi.lodostheory.workers.dev). 따라서 이 워크플로는 평소에 필요 없고,
+# 토큰으로 직접 배포하고 싶을 때만 켜서 씁니다.
 #
-# 필요한 저장소 시크릿 (Settings → Secrets and variables → Actions):
-#   CLOUDFLARE_API_TOKEN   — Cloudflare 대시보드에서 'Cloudflare Pages: Edit' 권한으로 발급
-#   CLOUDFLARE_ACCOUNT_ID  — Workers & Pages 화면 우측에 표시되는 계정 ID
+# 켜는 방법 — 저장소 Settings → Secrets and variables → Actions:
+#   시크릿 CLOUDFLARE_API_TOKEN   — 'Edit Cloudflare Workers' 권한으로 발급
+#   시크릿 CLOUDFLARE_ACCOUNT_ID  — Workers & Pages 화면 우측의 계정 ID
+#   변수   USE_CLOUDFLARE_ACTION  — true
 
 on:
   push:
@@ -19,7 +21,7 @@ permissions:
   deployments: write
 
 concurrency:
-  group: pages-deploy-${{ github.ref }}
+  group: workers-deploy-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +42,7 @@ jobs:
       - name: 단일 파일 빌드 최신화
         run: node scripts/build-standalone.mjs
 
-      - name: Cloudflare Pages 배포
+      - name: Cloudflare Workers 배포
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}

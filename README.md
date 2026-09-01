@@ -85,54 +85,48 @@ service cloud.firestore {
 
 ---
 
-# 배포 (Cloudflare Pages)
+# 배포 (Cloudflare Workers)
 
-이 저장소는 빌드 과정이 없는 정적 사이트라, 루트를 그대로 올리면 두 앱이 함께 서비스됩니다.
+**🔗 접속 주소: https://dokkaebi.lodostheory.workers.dev/dokkaebi/**
 
-| 경로 | 앱 |
+| 경로 | 내용 |
 |---|---|
-| `/` | 교직원 출석부 |
-| `/dokkaebi/` | 도깨비 리밸런서 |
-| `/dokkaebi/standalone.html` | 도깨비 리밸런서 단일 파일 버전 |
+| [`/dokkaebi/`](https://dokkaebi.lodostheory.workers.dev/dokkaebi/) | 도깨비 리밸런서 |
+| [`/dokkaebi/standalone.html`](https://dokkaebi.lodostheory.workers.dev/dokkaebi/standalone.html) | 도깨비 리밸런서 단일 파일 버전 |
+| [`/`](https://dokkaebi.lodostheory.workers.dev/) | 교직원 출석부 |
 
-## 방법 A — GitHub 연동 (권장, 토큰 불필요)
+Cloudflare 대시보드에서 이 GitHub 저장소를 연결해 두었으므로,
+**연결된 브랜치에 푸시하면 자동으로 다시 배포됩니다.** 따로 할 일이 없습니다.
 
-1. https://dash.cloudflare.com → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
-2. `lodostheory/daab` 저장소 선택
-3. 빌드 설정은 **비워 둡니다**:
-   - **Framework preset**: `None`
-   - **Build command**: (비움)
-   - **Build output directory**: `/`
-4. **Save and Deploy**
+## 설정 파일
 
-끝입니다. 이후 푸시할 때마다 자동 배포되고, 주소는 아래처럼 생깁니다.
+빌드 과정이 없는 순수 정적 사이트라 워커 스크립트 없이 자산만 올립니다.
 
-- 프로덕션(기본 브랜치): `https://daab.pages.dev/dokkaebi/`
-- 브랜치 미리보기: `https://<브랜치명 해시>.daab.pages.dev/dokkaebi/`
+- `wrangler.toml` — 워커 이름(`dokkaebi`)과 자산 루트(`.`)
+- `_headers` — 보안 헤더, 시세 데이터 캐시 정책 (Workers 정적 자산이 그대로 적용)
+- `.assetsignore` — 스크립트·문서 등 업로드 제외 목록
 
-> 기본 브랜치가 아닌 `claude/...` 브랜치도 **Preview deployment** 주소가 자동으로 생성되므로,
-> PR을 머지하기 전에 먼저 확인할 수 있습니다. Cloudflare Pages 화면의 해당 배포에서 주소를 확인하세요.
+> 주소를 `https://dokkaebi.lodostheory.workers.dev/` (경로 없이)로 만들고 싶다면
+> `wrangler.toml` 의 `directory = "."` 를 `directory = "./dokkaebi"` 로 바꾸면 됩니다.
+> 그러면 도깨비 앱이 최상위로 올라오고, 출석부는 이 주소에서 빠집니다
+> (출석부는 GitHub Pages에 따로 배포되어 있습니다).
 
-## 방법 B — API 토큰으로 CI 배포
-
-`.github/workflows/deploy-cloudflare.yml` 이 준비되어 있습니다.
-
-1. Cloudflare → **My Profile → API Tokens** 에서 **Cloudflare Pages: Edit** 권한 토큰 발급
-2. Cloudflare **Workers & Pages** 화면 우측에서 **Account ID** 확인
-3. GitHub 저장소 **Settings → Secrets and variables → Actions** 에 등록
-   - 시크릿 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
-   - 변수(Variables) `USE_CLOUDFLARE_ACTION` = `true`
-4. Actions 탭에서 **Cloudflare Pages 배포** 실행 (또는 푸시하면 자동 실행)
-
-## 방법 C — 내 PC에서 한 번만 올리기
+## 수동 배포가 필요할 때
 
 ```bash
 npx wrangler login
-npx wrangler pages deploy . --project-name=daab
+npx wrangler deploy          # 저장소 루트에서
+npx wrangler dev             # 로컬 미리보기
 ```
 
-## 관련 설정 파일
+CI에서 토큰으로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 을 쓰면 됩니다.
+저장소 Settings → Secrets에 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` 를 넣고
+변수 `USE_CLOUDFLARE_ACTION` 을 `true` 로 두면 활성화됩니다.
+(대시보드 Git 연결을 쓰는 지금은 필요 없습니다.)
 
-- `wrangler.toml` — Pages 프로젝트 이름과 출력 디렉터리
-- `_headers` — 보안 헤더, 시세 데이터 캐시 정책
-- `.cfignore` — 스크립트·문서 등 배포 제외 목록
+## 실제 시세 반영하기
+
+배포된 앱은 아직 **데모(가상) 데이터**로 돌고 있습니다.
+저장소 **Actions → `시세 데이터 갱신` → Run workflow** 를 한 번 실행하면
+시세가 `dokkaebi/data/` 에 커밋되고, 그 커밋이 Cloudflare 재배포를 자동으로 트리거해
+사이트가 실데이터로 바뀝니다. 이후로는 매 거래일 16:30(KST)에 자동 갱신됩니다.

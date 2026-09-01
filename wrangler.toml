@@ -1,12 +1,21 @@
-# Cloudflare Pages 프로젝트 설정
+# Cloudflare Workers (정적 자산) 설정
 #
-# 이 저장소는 빌드 과정이 없는 정적 사이트라 저장소 루트를 그대로 배포한다.
-#   /            → 교직원 출석부 앱
-#   /dokkaebi/   → 도깨비 리밸런서 (새넌의 도깨비 백테스트·리밸런싱 알림)
+# 배포 주소: https://dokkaebi.lodostheory.workers.dev
+#   /            → 교직원 출석부
+#   /dokkaebi/   → 도깨비 리밸런서
 #
-# 로컬 미리보기:  npx wrangler pages dev .
-# 수동 배포:      npx wrangler pages deploy .
+# 대시보드에서 GitHub 저장소를 연결해 두었으므로, 이 브랜치에 푸시하면
+# Cloudflare가 알아서 다시 빌드·배포한다. 아래 설정은 그 빌드가 참고하는 값이다.
+#
+# 빌드 과정이 없는 순수 정적 사이트라 워커 스크립트(main) 없이 자산만 올린다.
+#
+# 로컬 미리보기: npx wrangler dev
+# 수동 배포:     npx wrangler deploy
 
-name = "daab"
+name = "dokkaebi"
 compatibility_date = "2026-09-01"
-pages_build_output_dir = "."
+
+[assets]
+# 저장소 루트를 그대로 자산 루트로 쓴다.
+# 도깨비 앱만 최상위 주소(/)로 서비스하고 싶다면 "./dokkaebi" 로 바꾸면 된다.
+directory = "."
