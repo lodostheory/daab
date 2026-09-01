@@ -239,7 +239,7 @@ function collectConfig() {
   saveState();
 }
 
-async function runBacktest() {
+async function onRunBacktest() {
   collectConfig();
   const codes = state.holdings.map((h) => h.code);
   if (!codes.length) { alert('종목을 1개 이상 추가하세요.'); return; }
@@ -687,7 +687,7 @@ async function init() {
     });
   });
 
-  $('runBacktest').addEventListener('click', runBacktest);
+  $('runBacktest').addEventListener('click', onRunBacktest);
   $('logScale').addEventListener('change', drawCharts);
 
   $('holdCash').addEventListener('input', () => {

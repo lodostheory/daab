@@ -212,11 +212,16 @@ export const store = {
 
   /** 유니버스와 실데이터 인덱스를 읽어들인다 */
   async init() {
+    // 단일 파일(standalone) 빌드에서는 유니버스가 페이지에 미리 심어져 있다.
+    this.universe = (globalThis.__DOKKAEBI_UNIVERSE__ || []).slice();
     try {
-      const u = await fetch('./data/universe.json', { cache: 'no-cache' }).then((r) => r.json());
-      this.universe = u.stocks || [];
+      const u = await fetch('./data/universe.json', { cache: 'no-cache' }).then((r) => {
+        if (!r.ok) throw new Error('no universe');
+        return r.json();
+      });
+      if (u.stocks && u.stocks.length) this.universe = u.stocks;
     } catch {
-      this.universe = [];
+      /* 심어둔 목록을 그대로 사용 */
     }
 
     try {

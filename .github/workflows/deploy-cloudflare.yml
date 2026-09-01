@@ -1,0 +1,48 @@
+name: Cloudflare Pages 배포
+
+# GitHub 연동(Cloudflare 대시보드 → Workers & Pages → Connect to Git)을 쓰면
+# 이 워크플로는 필요 없습니다. API 토큰으로 직접 배포하고 싶을 때만 사용하세요.
+#
+# 필요한 저장소 시크릿 (Settings → Secrets and variables → Actions):
+#   CLOUDFLARE_API_TOKEN   — Cloudflare 대시보드에서 'Cloudflare Pages: Edit' 권한으로 발급
+#   CLOUDFLARE_ACCOUNT_ID  — Workers & Pages 화면 우측에 표시되는 계정 ID
+
+on:
+  push:
+    branches:
+      - main
+      - 'claude/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  deployments: write
+
+concurrency:
+  group: pages-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # 시크릿이 없으면 조용히 건너뛴다 (GitHub 연동만 쓰는 경우)
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.USE_CLOUDFLARE_ACTION == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 엔진 검증
+        run: node scripts/test-engine.mjs
+
+      - name: 단일 파일 빌드 최신화
+        run: node scripts/build-standalone.mjs
+
+      - name: Cloudflare Pages 배포
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy . --project-name=daab --branch=${{ github.ref_name }}

@@ -82,3 +82,57 @@ service cloud.firestore {
 - 시세 자동 수집 스크립트 + GitHub Actions 일일 갱신
 
 자세한 사용법과 데이터 연결 방법은 **[dokkaebi/README.md](dokkaebi/README.md)** 를 참고하세요.
+
+---
+
+# 배포 (Cloudflare Pages)
+
+이 저장소는 빌드 과정이 없는 정적 사이트라, 루트를 그대로 올리면 두 앱이 함께 서비스됩니다.
+
+| 경로 | 앱 |
+|---|---|
+| `/` | 교직원 출석부 |
+| `/dokkaebi/` | 도깨비 리밸런서 |
+| `/dokkaebi/standalone.html` | 도깨비 리밸런서 단일 파일 버전 |
+
+## 방법 A — GitHub 연동 (권장, 토큰 불필요)
+
+1. https://dash.cloudflare.com → **Workers & Pages** → **Create** → **Pages** → **Connect to Git**
+2. `lodostheory/daab` 저장소 선택
+3. 빌드 설정은 **비워 둡니다**:
+   - **Framework preset**: `None`
+   - **Build command**: (비움)
+   - **Build output directory**: `/`
+4. **Save and Deploy**
+
+끝입니다. 이후 푸시할 때마다 자동 배포되고, 주소는 아래처럼 생깁니다.
+
+- 프로덕션(기본 브랜치): `https://daab.pages.dev/dokkaebi/`
+- 브랜치 미리보기: `https://<브랜치명 해시>.daab.pages.dev/dokkaebi/`
+
+> 기본 브랜치가 아닌 `claude/...` 브랜치도 **Preview deployment** 주소가 자동으로 생성되므로,
+> PR을 머지하기 전에 먼저 확인할 수 있습니다. Cloudflare Pages 화면의 해당 배포에서 주소를 확인하세요.
+
+## 방법 B — API 토큰으로 CI 배포
+
+`.github/workflows/deploy-cloudflare.yml` 이 준비되어 있습니다.
+
+1. Cloudflare → **My Profile → API Tokens** 에서 **Cloudflare Pages: Edit** 권한 토큰 발급
+2. Cloudflare **Workers & Pages** 화면 우측에서 **Account ID** 확인
+3. GitHub 저장소 **Settings → Secrets and variables → Actions** 에 등록
+   - 시크릿 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`
+   - 변수(Variables) `USE_CLOUDFLARE_ACTION` = `true`
+4. Actions 탭에서 **Cloudflare Pages 배포** 실행 (또는 푸시하면 자동 실행)
+
+## 방법 C — 내 PC에서 한 번만 올리기
+
+```bash
+npx wrangler login
+npx wrangler pages deploy . --project-name=daab
+```
+
+## 관련 설정 파일
+
+- `wrangler.toml` — Pages 프로젝트 이름과 출력 디렉터리
+- `_headers` — 보안 헤더, 시세 데이터 캐시 정책
+- `.cfignore` — 스크립트·문서 등 배포 제외 목록

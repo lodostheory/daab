@@ -23,6 +23,19 @@ python3 -m http.server 8000
 ```
 
 배포된 주소에서는 `/dokkaebi/` 경로로 접속합니다.
+Cloudflare Pages 배포 방법은 [저장소 루트 README](../README.md#배포-cloudflare-pages)를 참고하세요.
+
+### 단일 파일 버전
+
+`dokkaebi/standalone.html` 은 JS·종목목록까지 전부 한 파일에 넣은 버전입니다.
+웹서버 없이 브라우저로 바로 열 수 있고, 그대로 어디에 올려도 동작합니다.
+
+```bash
+node scripts/build-standalone.mjs   # index.html + 모듈 4개 → standalone.html
+```
+
+정적 호스팅에 얹으면 `./data/` 실시세를 그대로 쓰고, 파일 하나만 단독으로 열면
+내장된 종목목록 + 데모 데이터로 폴백합니다. 앱 코드를 고쳤다면 이 빌드를 다시 돌려주세요.
 
 ### 화면 구성
 
@@ -82,9 +95,11 @@ dokkaebi/
   chart.js     의존성 없는 SVG 차트 (선/누적영역/막대)
   app.js       화면 로직
   data/        universe.json, index.json, prices/*.json
+  standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
 scripts/
-  fetch-prices.mjs   시세 수집기
-  test-engine.mjs    엔진 검증 테스트
+  fetch-prices.mjs      시세 수집기
+  build-standalone.mjs  단일 HTML 파일 빌드
+  test-engine.mjs       엔진 검증 테스트
 ```
 
 ## 테스트

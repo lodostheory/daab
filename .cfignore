@@ -1,0 +1,6 @@
+# Cloudflare Pages 업로드에서 제외할 파일 (배포 결과물과 무관한 것들)
+.github
+scripts
+node_modules
+README.md
+dokkaebi/README.md

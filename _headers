@@ -1,0 +1,19 @@
+# Cloudflare Pages 응답 헤더 설정
+# https://developers.cloudflare.com/pages/configuration/headers/
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  X-Frame-Options: SAMEORIGIN
+  Permissions-Policy: geolocation=(), microphone=(), camera=()
+
+# 시세 데이터는 매 거래일 갱신되므로 짧게만 캐시한다
+/dokkaebi/data/*
+  Cache-Control: public, max-age=300, must-revalidate
+
+# 앱 코드는 배포마다 바뀌므로 항상 재검증
+/dokkaebi/*.js
+  Cache-Control: public, max-age=0, must-revalidate
+
+/dokkaebi/index.html
+  Cache-Control: public, max-age=0, must-revalidate
