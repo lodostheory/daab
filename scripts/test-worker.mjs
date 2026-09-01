@@ -1,0 +1,131 @@
+/*
+ * worker.js 검증 — `node scripts/test-worker.mjs`
+ *
+ * 네이버에 실제로 붙지 않고, 응답 형태를 흉내낸 fetch 를 주입해 확인한다.
+ * 실시간 폴링 응답은 문서화돼 있지 않아 형태가 바뀔 수 있으므로,
+ * 파서가 여러 모양을 견디는지와 실패 시 일봉으로 폴백하는지를 중점적으로 본다.
+ */
+
+import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices } from '../worker.js';
+
+let pass = 0, fail = 0;
+const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ✅ ' + n); } else { fail++; console.log('  ❌ ' + n + ' ' + d); } };
+
+console.log('\n[1] 종목코드 정규화 — 프록시가 아무 주소나 부르지 않도록');
+{
+  ok('정상 코드 통과', normalizeCodes('005930,000660').join() === '005930,000660');
+  ok('공백 허용', normalizeCodes(' 005930 , 000660 ').length === 2);
+  ok('6자리 아닌 값 제거', normalizeCodes('005930,abc,12345,1234567').join() === '005930');
+  ok('중복 제거', normalizeCodes('005930,005930').length === 1);
+  ok('빈 입력', normalizeCodes('').length === 0 && normalizeCodes(null).length === 0);
+  ok('개수 상한 30', normalizeCodes(Array.from({length:50},(_,i)=>String(100000+i)).join(',')).length === 30);
+  ok('경로 주입 시도 차단', normalizeCodes('../../etc/passwd,005930').join() === '005930');
+}
+
+console.log('\n[2] 실시간 응답 파싱 — 형태가 달라도 견디는가');
+{
+  // 알려진 폴링 형태 (nv/cv/cr/nm 중첩)
+  const a = parseRealtime({ result: { areas: [{ name:'SERVICE_ITEM',
+    datas: [{ cd:'005930', nv:260250, cv:250, cr:0.1, nm:'삼성전자' }] }] } });
+  ok('중첩 구조에서 추출', a['005930'] && a['005930'].price === 260250, JSON.stringify(a));
+  ok('전일대비·등락률', a['005930'].change === 250 && a['005930'].ratio === 0.1);
+  ok('종목명', a['005930'].name === '삼성전자');
+
+  // 문자열·쉼표 형태
+  const b = parseRealtime({ datas: [{ cd:'000660', closePrice:'1,234,000', compareToPreviousClosePrice:'-5,000', fluctuationsRatio:'-0.40' }] });
+  ok('쉼표 문자열 숫자 변환', b['000660'].price === 1234000, JSON.stringify(b));
+  ok('음수 등락', b['000660'].change === -5000 && b['000660'].ratio === -0.4);
+
+  ok('빈 응답은 빈 객체', Object.keys(parseRealtime({})).length === 0);
+  ok('가격 0/누락은 제외', Object.keys(parseRealtime({ datas:[{cd:'005930', nv:0}] })).length === 0);
+  ok('코드 형식 이상은 제외', Object.keys(parseRealtime({ datas:[{cd:'ABC', nv:100}] })).length === 0);
+}
+
+console.log('\n[3] 일봉 응답 파싱 — 수집 스크립트와 같은 형식');
+{
+  const text = `[['날짜','시가','고가','저가','종가','거래량','외국인소진율'],
+['20260831', 259000, 261000, 258000, 260000, 12345678, 54.3],
+['20260901', 260000, 262000, 259500, 260250, 9876543, 54.4]]`;
+  const r = parseSiseLast(text);
+  ok('마지막 거래일 종가', r && r.price === 260250, JSON.stringify(r));
+  ok('날짜도 함께', r.date === '20260901');
+  ok('헤더행 무시', parseSiseLast(`[['날짜','종가']]`) === null);
+}
+
+console.log('\n[4] 수집 흐름 — 실시간 실패 시 일봉으로 메우는가');
+{
+  const daily = `[['날짜','시가','고가','저가','종가'],['20260901',1,1,1,71000]]`;
+
+  // (a) 실시간 정상
+  let r = await collectPrices(['005930'], async () => ({
+    ok: true, json: async () => ({ datas: [{ cd:'005930', nv:260250, cv:0, cr:0 }] }),
+  }));
+  ok('실시간 성공 시 source=naver-realtime', r.source === 'naver-realtime', r.source);
+  ok('가격 반영', r.prices['005930'].price === 260250);
+
+  // (b) 실시간 실패 → 일봉 폴백
+  r = await collectPrices(['005930'], async (url) => {
+    if (String(url).includes('polling')) return { ok: false, status: 503 };
+    return { ok: true, text: async () => daily };
+  });
+  ok('실시간 실패 시 source=naver-daily', r.source === 'naver-daily', r.source);
+  ok('폴백으로 가격 확보', r.prices['005930'].price === 71000);
+  ok('실시간 오류를 기록', typeof r.errors._realtime === 'string');
+
+  // (c) 일부만 실시간에 있음 → 나머지만 일봉
+  let dailyCalls = 0;
+  r = await collectPrices(['005930','000660'], async (url) => {
+    if (String(url).includes('polling')) {
+      return { ok: true, json: async () => ({ datas: [{ cd:'005930', nv:260250 }] }) };
+    }
+    dailyCalls++;
+    ok('  일봉은 빠진 종목만 조회', String(url).includes('000660'), String(url));
+    return { ok: true, text: async () => daily };
+  });
+  ok('혼합 시 source=naver-mixed', r.source === 'naver-mixed', r.source);
+  ok('일봉 호출은 1회', dailyCalls === 1, String(dailyCalls));
+  ok('두 종목 모두 가격 확보', r.prices['005930'] && r.prices['000660']);
+
+  // (d) 둘 다 실패
+  r = await collectPrices(['005930'], async () => ({ ok: false, status: 500 }));
+  ok('둘 다 실패하면 가격 없음', Object.keys(r.prices).length === 0);
+  ok('종목별 오류 기록', typeof r.errors['005930'] === 'string');
+}
+
+console.log('\n[5] 라우팅 — /api 외에는 자산으로 넘기는가');
+{
+  const env = { ASSETS: { fetch: async () => new Response('ASSET', { status: 200 }) } };
+  const ctx = { waitUntil: () => {} };
+  // 캐시가 없는 Node 환경이라 캐시 경로를 타지 않도록 최소 스텁을 둔다
+  globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
+
+  let res = await worker.fetch(new Request('https://x/'), env, ctx);
+  ok('루트는 자산으로', (await res.text()) === 'ASSET');
+
+  res = await worker.fetch(new Request('https://x/data/index.json'), env, ctx);
+  ok('데이터 경로도 자산으로', (await res.text()) === 'ASSET');
+
+  res = await worker.fetch(new Request('https://x/api/price'), env, ctx);
+  ok('codes 없으면 400', res.status === 400, String(res.status));
+
+  res = await worker.fetch(new Request('https://x/api/price?codes=abc'), env, ctx);
+  ok('잘못된 코드만 있으면 400', res.status === 400, String(res.status));
+
+  res = await worker.fetch(new Request('https://x/api/price?codes=005930', { method:'POST' }), env, ctx);
+  ok('POST 는 405', res.status === 405, String(res.status));
+
+  const orig = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ datas:[{cd:'005930', nv:1234}] }) });
+  res = await worker.fetch(new Request('https://x/api/price?codes=005930'), env, ctx);
+  const body = await res.json();
+  ok('정상 조회 200', res.status === 200);
+  ok('응답에 가격 포함', body.prices['005930'].price === 1234);
+  ok('CORS 허용 헤더', res.headers.get('access-control-allow-origin') === '*');
+  ok('캐시 헤더', /max-age=\d+/.test(res.headers.get('cache-control') || ''));
+  ok('조회 시각 포함', typeof body.asOf === 'string' && body.asOf.includes('T'));
+  globalThis.fetch = orig;
+}
+
+console.log(`\n${'─'.repeat(52)}`);
+console.log(`통과 ${pass} / 실패 ${fail}`);
+process.exit(fail ? 1 : 0);

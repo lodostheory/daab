@@ -437,10 +437,12 @@
         <h2>현재 보유 현황</h2>
         <p class="hint">
           실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
-          현재가는 저장된 최신 종가가 기본값이며, 장중 가격으로 직접 바꿔도 됩니다.
+          <b>네이버 현재가 불러오기</b>를 누르면 장중 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
+          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 직접 입력해도 됩니다.
         </p>
         <div class="row" style="margin-bottom:10px">
-          <button class="btn sm" id="fillLatest">최신 종가로 현재가 채우기</button>
+          <button class="btn sm primary" id="fillLive">🔄 네이버 현재가 불러오기</button>
+          <button class="btn sm" id="fillLatest">저장된 종가로 채우기</button>
           <button class="btn sm" id="seedFromTarget">목표비중대로 수량 채우기</button>
           <div class="spacer"></div>
           <div style="width:190px">
@@ -455,6 +457,9 @@
             </thead>
             <tbody></tbody>
           </table>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="liveNote" style="font-size:12.5px"></span>
         </div>
         <div class="row" style="margin-top:12px">
           <button class="btn primary" id="checkNow">🔍 지금 점검하기</button>

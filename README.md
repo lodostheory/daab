@@ -80,7 +80,9 @@ service cloud.firestore {
 - 목표비중·리밸런싱 규칙(상대/절대 밴드, 주기)·증권거래세·정수 주수까지 반영한 백테스트
 - 도깨비 vs 단순 보유 비교, 밴드 민감도 분석
 - 실제 보유 수량을 넣으면 **주문 지시서**를 만들어 주는 리밸런싱 알림
-- 시세 자동 수집 스크립트 + GitHub Actions 일일 갱신
+- 켈리 공식으로 목표비중 산출 (소프의 하프 켈리)
+- 구글 로그인 → 기기 간 개인 설정 동기화
+- 시세 자동 수집 + GitHub Actions 일일 갱신 + 장중 현재가 프록시
 
 자세한 사용법과 데이터 연결 방법은 **[dokkaebi/README.md](dokkaebi/README.md)** 를 참고하세요.
 
@@ -94,6 +96,7 @@ service cloud.firestore {
 |---|---|
 | [`/`](https://dokkaebi.lodostheory.workers.dev/) | 도깨비 리밸런서 |
 | [`/standalone.html`](https://dokkaebi.lodostheory.workers.dev/standalone.html) | 단일 파일 버전 |
+| `/api/price?codes=…` | 네이버 장중 시세 프록시 (`worker.js`) |
 
 대시보드에서 GitHub 저장소를 연결해 두었으므로, **Production branch(`claude/name-tracking-webpage-dhyzcn`)에
 푸시하면 자동으로 재배포**됩니다. 다른 브랜치 푸시는 미리보기 버전만 만들고 이 주소를 바꾸지 않습니다.
@@ -110,6 +113,9 @@ Workers Builds의 배포 명령은 `wrangler deploy` 입니다. 따라서:
   앱이 최상위 주소(`/`)로 서비스됩니다.
 - **`_headers` 와 `.assetsignore` 는 자산 루트 안에**(= `dokkaebi/`) 있어야 적용됩니다.
   저장소 루트에 두면 무시됩니다.
+- `worker.js` 는 자산 루트 **밖**(저장소 루트)에 있어야 합니다. 안에 두면 소스가
+  그대로 서비스됩니다. 이 스크립트는 `/api/price`(네이버 시세 프록시)만 처리하고
+  나머지는 자산으로 넘깁니다.
 
 > ⚠️ 이 값들을 바꾸면 배포 결과물이 통째로 달라집니다. 실제로 자산 루트를 옮겼다가
 > 사이트가 깨진 적이 있습니다. 바꾼 뒤에는 반드시 실제 주소를 열어 확인하세요.
@@ -136,11 +142,19 @@ CI로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 에서
 
 ## 시세 데이터
 
-**실제 시세가 연결되어 있습니다** — 49개 종목, 2018-01-02부터.
+**실제 시세가 연결되어 있습니다** — **50개 종목**, 2018-01-02부터.
 `.github/workflows/update-prices.yml` 이 **매 거래일 16:30(KST)** 에 자동으로 갱신하며,
 그 커밋이 재배포까지 트리거하므로 따로 하실 일은 없습니다.
 
 수동으로 즉시 갱신하려면 **Actions → `시세 데이터 갱신` → Run workflow** 를 실행하세요.
+
+**장중 현재가**는 이 워커의 `/api/price` 가 담당합니다. 브라우저에서 네이버를 직접
+부르면 CORS 에 막히므로 `worker.js` 가 서버 쪽에서 대신 받아 돌려줍니다.
+③ 리밸런싱 알림 탭의 **네이버 현재가 불러오기** 버튼이 이 경로를 씁니다.
+
+```
+GET /api/price?codes=005930,000660
+```
 
 > 수집값은 **일별 종가(수정주가)** 이며 **배당은 반영되지 않은 가격수익률** 기준입니다.
 > 배당수익률이 높은 종목은 실제 총수익보다 성과가 낮게 나옵니다.

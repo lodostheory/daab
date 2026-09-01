@@ -6,8 +6,8 @@
 # 자산 루트를 저장소 루트가 아니라 앱 폴더로 잡는다:
 #   - 워커 이름이 dokkaebi 이므로 앱이 최상위 주소로 오는 게 자연스럽다
 #     → https://dokkaebi.lodostheory.workers.dev/
-#   - 저장소 루트를 자산으로 올리면 .github/·scripts/·wrangler.toml 자신까지
-#     업로드 대상에 들어가 불필요하게 복잡해진다
+#   - 저장소 루트를 자산으로 올리면 .github/·scripts/·worker.js·wrangler.toml
+#     자신까지 업로드 대상에 들어가 불필요하게 복잡해진다
 #
 # 출석부 앱은 이 워커에 올라가지 않는다. GitHub Pages에 따로 배포되어 있다.
 #   https://lodostheory.github.io/daab/
@@ -15,5 +15,12 @@
 name = "dokkaebi"
 compatibility_date = "2025-11-01"
 
+# 정적 자산만 올리던 워커에 스크립트를 하나 붙였다.
+# /api/price 로 네이버 장중 시세를 대신 받아오기 위한 것이고,
+# 그 외 경로는 전과 동일하게 자산이 먼저 매칭된다.
+main = "worker.js"
+
 [assets]
+# 워커에서 자산으로 넘길 때 쓰는 바인딩
+binding = "ASSETS"
 directory = "./dokkaebi"
