@@ -755,6 +755,68 @@ function setAutoCheck(on) {
   if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
 }
 
+/* ─────────────────── 네이버 장중 시세 (/api/price) ─────────────────── */
+/*
+ * 브라우저에서 네이버를 직접 부르면 CORS 에 막힌다. 배포된 워커의 /api/price
+ * 가 서버 쪽에서 대신 받아 준다. 이 경로가 없는 환경(로컬 정적 서버, 단일
+ * 파일 버전)에서는 실패하므로, 저장된 종가로 채우는 기존 버튼을 남겨 둔다.
+ */
+
+function setLiveNote(text, kind = '') {
+  const el = $('liveNote');
+  if (!el) return;
+  el.textContent = text;
+  el.className = kind === 'err' ? 'pos' : kind === 'ok' ? 'dim' : 'dim';
+  el.style.fontSize = '12.5px';
+}
+
+async function fillLivePrices() {
+  const codes = state.holdings.map((h) => h.code);
+  if (!codes.length) return;
+
+  const btn = $('fillLive');
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = '불러오는 중…';
+  setLiveNote('네이버 시세를 조회하고 있습니다…');
+
+  try {
+    const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    const data = await res.json();
+
+    let filled = 0;
+    for (const c of codes) {
+      const p = data.prices && data.prices[c];
+      if (p && p.price > 0) { state.live.prices[c] = p.price; filled++; }
+    }
+    if (!filled) throw new Error('가격을 하나도 받지 못했습니다');
+
+    saveState();
+    renderSignal();
+
+    const t = new Date(data.asOf).toLocaleTimeString('ko-KR');
+    const src = data.source === 'naver-realtime' ? '실시간'
+      : data.source === 'naver-daily' ? '당일 종가'
+      : '실시간+종가';
+    const missed = codes.length - filled;
+    setLiveNote(
+      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
+      'ok'
+    );
+  } catch (e) {
+    setLiveNote(
+      `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
+      '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
+      'err'
+    );
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 /* ────────────────────────── 켈리 비중 탭 ────────────────────────── */
 
 let lastKelly = null;
@@ -1048,6 +1110,7 @@ async function init() {
   $('holdCash').addEventListener('input', () => {
     state.live.cash = Number($('holdCash').value) || 0; saveState(); renderSignal();
   });
+  $('fillLive').addEventListener('click', fillLivePrices);
   $('fillLatest').addEventListener('click', async () => {
     const codes = state.holdings.map((h) => h.code);
     const map = await store.seriesMap(codes);

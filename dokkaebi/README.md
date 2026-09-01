@@ -169,6 +169,29 @@ Node 18+ 만 있으면 되고 별도 패키지 설치는 필요 없습니다.
 
 > 수집되는 값은 **일별 종가(수정주가)** 이며 **배당은 반영되지 않은 가격수익률** 기준입니다.
 
+### 장중 현재가 — `/api/price`
+
+일별 종가와 별개로, ③ 리밸런싱 알림 탭의 **네이버 현재가 불러오기** 버튼이
+지금 이 순간의 가격을 받아옵니다.
+
+브라우저에서 네이버를 직접 부르면 CORS 에 막히므로, 배포된 Cloudflare Worker
+(`worker.js`)가 서버 쪽에서 대신 받아 돌려줍니다.
+
+```
+GET /api/price?codes=005930,000660
+→ { "asOf": "...", "source": "naver-realtime",
+    "prices": { "005930": { "price": 260250, "change": 250, "ratio": 0.1 } },
+    "errors": {} }
+```
+
+- 실시간 폴링 응답을 먼저 쓰고, 실패한 종목만 **일봉 마지막 행**으로 메웁니다.
+  실시간 응답 형태는 문서화돼 있지 않아 바뀔 수 있는데, 일봉 폴백은 수집
+  스크립트가 쓰는 검증된 형식이라 이쪽이 안전망 역할을 합니다.
+  응답의 `source` 로 어느 경로였는지(`naver-realtime` / `naver-daily` / `naver-mixed`) 알 수 있습니다.
+- 6자리 종목코드만 통과시키고, 한 번에 30종목까지, 엣지 캐시 20초를 둡니다.
+- **배포된 주소에서만 동작합니다.** 로컬 정적 서버나 단일 파일 버전에는 이 경로가
+  없으므로 버튼이 실패하고, 그때는 안내와 함께 "저장된 종가로 채우기"를 쓰면 됩니다.
+
 ## 파일 구조
 
 ```
@@ -185,9 +208,11 @@ dokkaebi/
   _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
   .assetsignore    배포 제외 목록
 scripts/
-  fetch-prices.mjs      시세 수집기
+  fetch-prices.mjs      시세 수집기 (일별 종가 배치)
   build-standalone.mjs  단일 HTML 파일 빌드
   test-engine.mjs       엔진 검증 테스트
+  test-worker.mjs       워커(시세 프록시) 검증 테스트
+worker.js               정적 자산 + /api/price 네이버 시세 프록시
 ```
 
 배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
@@ -196,7 +221,8 @@ scripts/
 ## 테스트
 
 ```bash
-node scripts/test-engine.mjs
+node scripts/test-engine.mjs   # 백테스트·켈리 엔진
+node scripts/test-worker.mjs   # 시세 프록시 (네이버 응답을 흉내낸 fetch 주입)
 ```
 
 섀넌 사고실험의 이론값(1.125ⁿ) 일치, 회계 항등식(평가금액 = 현금 + 주식), 현금 음수 방지,
