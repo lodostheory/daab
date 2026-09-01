@@ -5,7 +5,8 @@
 import { store, parseCsv } from './data.js';
 import {
   alignSeries, runComparison, sweepBands, computeOrders,
-  normalizeWeights, DEFAULT_COSTS,
+  normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
+  estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
 
@@ -56,6 +57,7 @@ const state = {
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
   autoCheck: false,
+  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
 };
 
 function saveState() {
@@ -70,6 +72,7 @@ function loadState() {
       rule: { ...state.rule, ...(s.rule || {}) },
       costs: { ...state.costs, ...(s.costs || {}) },
       live: { ...state.live, ...(s.live || {}) },
+      kelly: { ...state.kelly, ...(s.kelly || {}) },
     });
   } catch { /* noop */ }
 }
@@ -83,12 +86,14 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'data', 'about'].forEach((t) => {
+      ['port', 'back', 'signal', 'data', 'kelly', 'about'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       if (b.dataset.tab === 'signal') renderSignal();
       if (b.dataset.tab === 'data') renderDataTab();
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
+      if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
+        state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
     });
   });
 }
@@ -568,6 +573,158 @@ function setAutoCheck(on) {
   if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
 }
 
+/* ────────────────────────── 켈리 비중 탭 ────────────────────────── */
+
+let lastKelly = null;
+
+function kellyFractionValue() {
+  const sel = $('kellyFraction').value;
+  return sel === 'custom' ? Math.max(0.01, Number($('kellyCustom').value) || 0.5) : Number(sel);
+}
+
+function collectKellyConfig() {
+  state.kelly = {
+    fraction: kellyFractionValue(),
+    rfPct: Number($('kellyRf').value) || 0,
+    shrink: Number($('kellyShrink').value) || 0,
+    maxPct: Number($('kellyMax').value) || 100,
+    longOnly: $('kellyLongOnly').checked,
+  };
+  saveState();
+  return state.kelly;
+}
+
+async function runKelly() {
+  const codes = state.holdings.map((h) => h.code);
+  if (!codes.length) { alert('① 포트폴리오 탭에서 종목을 먼저 추가하세요.'); return; }
+
+  collectConfig();
+  const k = collectKellyConfig();
+  const btn = $('runKelly');
+  btn.disabled = true;
+  btn.textContent = '계산 중…';
+
+  try {
+    const map = await store.seriesMap(codes);
+    const { dates, prices } = alignSeries(map, codes, { start: state.startDate, end: state.endDate });
+    const mom = estimateMoments(prices, codes);
+
+    const opts = {
+      mu: mom.mu, cov: mom.cov,
+      riskFree: k.rfPct / 100 / TRADING_DAYS,
+      longOnly: k.longOnly,
+      maxTotal: k.maxPct / 100,
+      shrink: k.shrink,
+    };
+    const res = kellyWeights({ ...opts, fraction: k.fraction });
+    if (res.error) throw new Error(res.error);
+
+    // 켈리 비율별 비교표 — 소프의 논거를 눈으로 확인시켜 준다
+    const ladder = [0.25, 0.5, 1].map((c) => ({
+      c, ...kellyWeights({ ...opts, fraction: c }),
+    }));
+
+    lastKelly = { codes, res, ladder, dates, mom, k };
+    renderKelly();
+  } catch (e) {
+    $('kellyNote').textContent = '⚠️ ' + e.message;
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶ 켈리 비중 계산';
+  }
+}
+
+function renderKelly() {
+  if (!lastKelly) return;
+  const { codes, res, ladder, dates, mom, k } = lastKelly;
+  $('kellyResult').classList.remove('hide');
+  $('kellyNote').textContent = '';
+
+  const years = mom.samples / TRADING_DAYS;
+  $('kellyBasis').textContent =
+    `${dates[0]} ~ ${dates[dates.length - 1]} · 표본 ${mom.samples.toLocaleString()}일(약 ${years.toFixed(1)}년) 기준`;
+
+  const label = k.fraction === 0.5 ? '하프 켈리' : k.fraction === 1 ? '전체 켈리'
+    : k.fraction === 0.25 ? '쿼터 켈리' : `켈리 비율 ${k.fraction}`;
+  const keep = kellyGrowthRatio(k.fraction);
+
+  let verdict = `<b>${label}</b> 기준 주식 ${pct(res.stockWeight, 1)} · 현금 ${pct(res.cashWeight, 1)}. `;
+  if (res.capped) {
+    // 상한이 걸리면 2c−c² 항등식은 성립하지 않는다. 이론값 대신 실제값을 말해야 한다.
+    verdict += `<b style="color:var(--warn)">주식비중이 상한(${k.maxPct}%)에 걸려 비례 축소됐습니다</b> — ` +
+      `원래 계산값은 레버리지를 요구합니다. 상한에 걸린 탓에 "성장률 ${pct(keep, 0)} 유지" 같은 ` +
+      `켈리 비율의 이론 항등식은 여기서 성립하지 않으며, <b>실제로는 전체 켈리 대비 초과성장률 ` +
+      `${pct(res.retention, 0)} · 변동성 ${pct(res.volRatio, 0)}</b> 입니다.`;
+  } else {
+    verdict += `전체 켈리 대비 초과성장률 <b>${pct(res.retention, 0)}</b>를 유지하면서 ` +
+      `변동성은 <b>${pct(res.volRatio, 0)}</b> 수준으로 낮춥니다.`;
+  }
+  if (res.dropped.length) {
+    const names = res.dropped.map((i) => store.meta(codes[i]).name).join(', ');
+    verdict += ` 공매도 없이 계산하느라 <b>${names}</b> 는 비중 0으로 제외됐습니다.`;
+  }
+  $('kellyVerdict').innerHTML = verdict;
+
+  $('kellyCards').innerHTML = [
+    { k: '주식 합계 비중', v: pct(res.stockWeight, 1), d: `현금 ${pct(res.cashWeight, 1)}`, hl: true },
+    { k: `기대 성장률(연) · ${label}`, v: pct(res.growthScaledAnn, 2), d: `전체 켈리 ${pct(res.growthFullAnn, 2)}`, hl: true },
+    { k: '변동성(연)', v: pct(res.volScaledAnn, 1), d: `전체 켈리 ${pct(res.volFullAnn, 1)}` },
+    { k: '무위험수익률', v: pct(res.riskFreeAnn, 1), d: '초과수익 계산 기준' },
+    { k: '공분산 축소 λ', v: k.shrink.toFixed(2), d: k.shrink > 0 ? '추정 불안정 완화' : '축소 없음' },
+  ].map((c) => `<div class="metric${c.hl ? ' hl' : ''}"><div class="k">${c.k}</div>` +
+    `<div class="v">${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+
+  const tb = $('kellyTable').querySelector('tbody');
+  tb.innerHTML = codes.map((c, i) => {
+    const m = store.meta(c);
+    const applied = res.scaled[i];
+    const dropped = res.dropped.includes(i);
+    return `<tr>
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${c}</span></td>
+      <td class="num ${res.muAnn[i] >= 0 ? 'pos' : 'neg'}">${signPct(res.muAnn[i], 1)}</td>
+      <td class="num dim">${pct(res.volAnn[i], 1)}</td>
+      <td class="num dim">${pct(res.full[i], 1)}</td>
+      <td class="num"><b>${pct(applied, 1)}</b>${dropped ? ' <span class="pill hold">제외</span>' : ''}</td>
+    </tr>`;
+  }).join('');
+  $('kellyCash').textContent = pct(res.cashWeight, 1);
+
+  const lb = $('kellyLadder').querySelector('tbody');
+  lb.innerHTML = ladder.map((r) => {
+    const on = Math.abs(r.c - k.fraction) < 1e-9;
+    const name = r.c === 0.5 ? '하프 켈리 (0.5)' : r.c === 1 ? '전체 켈리 (1.0)' : '쿼터 켈리 (0.25)';
+    // 상한에 걸린 행은 이론 항등식이 깨진다. 실제 유지율을 쓰고 그 사실을 표시한다.
+    const theo = kellyGrowthRatio(r.c);
+    const off = Math.abs(r.retention - theo) > 0.005;
+    return `<tr${on ? ' style="background:var(--accent-weak);font-weight:600"' : ''}>
+      <td class="l">${name}${on ? ' ←' : ''}${r.capped ? ' <span class="pill demo">상한</span>' : ''}</td>
+      <td class="num">${pct(r.stockWeight, 1)}</td>
+      <td class="num">${pct(r.growthScaledAnn, 2)}</td>
+      <td class="num">${pct(r.volScaledAnn, 1)}</td>
+      <td class="num"${off ? ` title="이론값 ${pct(theo, 0)} — 상한에 걸려 실제는 다릅니다"` : ''}>${pct(r.retention, 0)}${off ? ' <span class="dim" style="font-size:11px">*</span>' : ''}</td>
+    </tr>`;
+  }).join('');
+}
+
+function applyKellyWeights() {
+  if (!lastKelly) return;
+  const { codes, res } = lastKelly;
+  // 소수점 1자리로 반올림해 넣고, 잔차는 현금이 흡수한다
+  state.holdings.forEach((h) => {
+    const i = codes.indexOf(h.code);
+    h.weight = i >= 0 ? Math.round(res.scaled[i] * 1000) / 10 : 0;
+  });
+  const stock = state.holdings.reduce((a, h) => a + h.weight, 0);
+  state.cashWeight = Math.round((100 - stock) * 10) / 10;
+  $('cashWeight').value = state.cashWeight;
+  renderPort();
+  saveState();
+  $('applyNote').textContent = '적용했습니다.';
+  setTimeout(() => { $('applyNote').textContent = ''; }, 2500);
+  document.querySelector('nav.tabs button[data-tab="port"]').click();
+}
+
 /* ────────────────────────── 데이터 탭 ────────────────────────── */
 
 function renderDataTab() {
@@ -638,6 +795,15 @@ function applyStateToInputs() {
   $('slipBps').value = state.costs.slippageBps;
   $('cashYield').value = state.cashYieldPct;
   $('holdCash').value = state.live.cash;
+  const kf = String(state.kelly.fraction);
+  const preset = ['1', '0.5', '0.25'].includes(kf);
+  $('kellyFraction').value = preset ? kf : 'custom';
+  $('kellyCustom').value = state.kelly.fraction;
+  $('kellyCustomWrap').classList.toggle('hide', preset);
+  $('kellyRf').value = state.kelly.rfPct;
+  $('kellyShrink').value = state.kelly.shrink;
+  $('kellyMax').value = state.kelly.maxPct;
+  $('kellyLongOnly').checked = state.kelly.longOnly;
   $('autoCheck').checked = state.autoCheck;
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
@@ -688,6 +854,12 @@ async function init() {
   });
 
   $('runBacktest').addEventListener('click', onRunBacktest);
+
+  $('kellyFraction').addEventListener('change', () => {
+    $('kellyCustomWrap').classList.toggle('hide', $('kellyFraction').value !== 'custom');
+  });
+  $('runKelly').addEventListener('click', runKelly);
+  $('applyKelly').addEventListener('click', applyKellyWeights);
   $('logScale').addEventListener('change', drawCharts);
 
   $('holdCash').addEventListener('input', () => {
@@ -718,6 +890,15 @@ async function init() {
       alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
     }
     $('holdCash').value = state.live.cash;
+  const kf = String(state.kelly.fraction);
+  const preset = ['1', '0.5', '0.25'].includes(kf);
+  $('kellyFraction').value = preset ? kf : 'custom';
+  $('kellyCustom').value = state.kelly.fraction;
+  $('kellyCustomWrap').classList.toggle('hide', preset);
+  $('kellyRf').value = state.kelly.rfPct;
+  $('kellyShrink').value = state.kelly.shrink;
+  $('kellyMax').value = state.kelly.maxPct;
+  $('kellyLongOnly').checked = state.kelly.longOnly;
     saveState(); renderSignal();
   });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));

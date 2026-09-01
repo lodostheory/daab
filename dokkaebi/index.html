@@ -40,16 +40,6 @@
   }
   nav.tabs button:hover{color:var(--ink)}
   nav.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
-  /* 이 사이트의 곁다리 앱(출석부)으로 가는 보조 링크. 본 앱 탭과 섞이지 않게
-     오른쪽 끝으로 밀고 크기·대비를 낮춘다. */
-  nav.tabs .side-link{
-    margin-left:auto;align-self:center;display:inline-flex;align-items:center;gap:5px;
-    font-size:12px;font-weight:600;color:var(--muted);text-decoration:none;
-    padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;
-    white-space:nowrap;
-  }
-  nav.tabs .side-link:hover{color:var(--ink);border-color:#c6ccd3;background:#f7f8fa}
-  nav.tabs .side-link:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   /* ── 패널 ── */
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
@@ -191,8 +181,8 @@
     <button data-tab="back">② 백테스트</button>
     <button data-tab="signal">③ 리밸런싱 알림</button>
     <button data-tab="data">④ 데이터</button>
+    <button data-tab="kelly">⑤ 켈리 비중</button>
     <button data-tab="about">이론 설명</button>
-    <a class="side-link" href="./attendance/" title="다압초등학교 교직원 출석부 (이 저장소의 다른 앱)">📋 출석부</a>
   </nav>
 
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
@@ -496,6 +486,104 @@
           <thead><tr><th class="l">종목</th><th class="l">코드</th><th class="l">출처</th><th class="l">기간</th><th>일수</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ ⑤ 켈리 비중 ═══════════ -->
+  <section id="tab-kelly" class="hide">
+    <div class="banner warn">
+      <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
+      공식에 들어가는 기대수익률(μ)은 과거 평균으로 추정할 수밖에 없는데, 이 추정오차가
+      결과에 그대로 증폭되어 들어갑니다. 과거에 많이 오른 종목일수록 비중이 크게 나오는
+      구조라, <b>전체 켈리를 그대로 쓰면 과대 베팅이 되기 쉽습니다.</b>
+      에드워드 소프가 하프 켈리를 권한 이유가 바로 이것입니다.
+    </div>
+
+    <div class="card">
+      <h2>켈리 비중 계산</h2>
+      <p class="hint">
+        ① 포트폴리오 탭에 담은 종목의 과거 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
+        기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
+        실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.
+      </p>
+      <div class="fields">
+        <div class="field">
+          <label class="f" for="kellyFraction">켈리 비율</label>
+          <select id="kellyFraction">
+            <option value="1">전체 켈리 (1.0)</option>
+            <option value="0.5" selected>하프 켈리 (0.5) — 소프 권장</option>
+            <option value="0.25">쿼터 켈리 (0.25)</option>
+            <option value="custom">직접 입력</option>
+          </select>
+        </div>
+        <div class="field hide" id="kellyCustomWrap">
+          <label class="f" for="kellyCustom">비율 직접 입력</label>
+          <input type="number" id="kellyCustom" value="0.5" min="0.05" max="2" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyRf">무위험수익률(연 %)</label>
+          <input type="number" id="kellyRf" value="3.0" min="0" max="20" step="0.1">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyShrink">공분산 축소 λ</label>
+          <input type="number" id="kellyShrink" value="0.2" min="0" max="0.9" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyMax">최대 주식비중(%)</label>
+          <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
+        </div>
+      </div>
+      <label class="chk" style="margin-top:2px">
+        <input type="checkbox" id="kellyLongOnly" checked> 공매도 없이 계산 (음수 비중 종목은 제외)
+      </label>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="runKelly">▶ 켈리 비중 계산</button>
+        <span class="dim" id="kellyNote"></span>
+      </div>
+    </div>
+
+    <div id="kellyResult" class="hide">
+      <div class="card">
+        <h2>계산 결과 <span class="dim" style="font-weight:400;font-size:12px" id="kellyBasis"></span></h2>
+        <div class="banner info" id="kellyVerdict" style="margin-bottom:14px"></div>
+        <div class="metrics" id="kellyCards"></div>
+        <div class="tbl-wrap" style="margin-top:14px">
+          <table id="kellyTable">
+            <thead>
+              <tr>
+                <th class="l">종목</th><th>연평균 수익률</th><th>연변동성</th>
+                <th>전체 켈리</th><th>적용 비중</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr style="font-weight:700;background:#fafbfc">
+                <td class="l">💵 현금</td><td colspan="3"></td><td id="kellyCash" class="num"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary" id="applyKelly">① 포트폴리오에 이 비중 적용</button>
+          <span class="dim" id="applyNote"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>켈리 비율을 바꾸면 <span class="dim" style="font-weight:400;font-size:12px">성장률은 조금 잃고 변동성은 크게 줄인다</span></h2>
+        <p class="hint">
+          초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
+          하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
+          <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
+          유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.
+        </p>
+        <div class="tbl-wrap">
+          <table id="kellyLadder">
+            <thead><tr><th class="l">켈리 비율</th><th>주식비중</th><th>기대 성장률(연)</th><th>변동성(연)</th><th>초과성장 유지율</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>

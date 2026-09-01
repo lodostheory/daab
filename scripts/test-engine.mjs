@@ -8,6 +8,7 @@
 import {
   runBacktest, runComparison, computeOrders, alignSeries,
   normalizeWeights, checkBands, DEFAULT_COSTS,
+  estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
 } from '../dokkaebi/engine.js';
 
 let pass = 0, fail = 0;
@@ -170,6 +171,101 @@ console.log('\n[6] 유틸 — checkBands, normalizeWeights');
   const { targets, cashTarget } = normalizeWeights({ A: 30, B: 30 }, 40);
   ok('정규화 합 = 1', near(targets.A + targets.B + cashTarget, 1, 1e-12));
   ok('정규화 비율 유지', near(targets.A, 0.3, 1e-12));
+}
+
+/* ───────────────── 7. 켈리 기준 ───────────────── */
+console.log('\n[7] 켈리 기준 — 소프의 하프 켈리');
+{
+  // 단일자산 이론값: f* = (μ−r)/σ²
+  const mu = [0.0008], cov = [[0.0004]], rf = 0.0001;
+  const k = kellyWeights({ mu, cov, riskFree: rf, fraction: 1, longOnly: false, maxTotal: 0, shrink: 0 });
+  ok('단일자산 전체 켈리 = (μ−r)/σ²', near(k.full[0], (0.0008 - 0.0001) / 0.0004, 1e-9),
+    `실제=${k.full[0]}`);
+
+  const half = kellyWeights({ mu, cov, riskFree: rf, fraction: 0.5, longOnly: false, maxTotal: 0, shrink: 0 });
+  ok('하프 켈리는 전체의 정확히 절반', near(half.scaled[0], k.full[0] / 2, 1e-12));
+
+  // 소프의 근거: 초과 성장률은 3/4 유지, 변동성은 절반
+  const exFull = k.growthFullAnn - k.riskFreeAnn;
+  const exHalf = half.growthScaledAnn - half.riskFreeAnn;
+  ok('하프 켈리 초과성장률 = 전체의 3/4', near(exHalf / exFull, 0.75, 1e-9),
+    `비율=${(exHalf / exFull).toFixed(6)}`);
+  ok('하프 켈리 변동성 = 전체의 절반', near(half.volScaledAnn, k.volFullAnn / 2, 1e-9));
+  ok('kellyGrowthRatio(0.5) = 0.75', near(kellyGrowthRatio(0.5), 0.75, 1e-12));
+  ok('kellyGrowthRatio(1) = 1', near(kellyGrowthRatio(1), 1, 1e-12));
+  console.log(`     → 전체 켈리 성장률 ${(k.growthFullAnn * 100).toFixed(1)}% / 변동성 ${(k.volFullAnn * 100).toFixed(1)}%`);
+  console.log(`     → 하프 켈리 성장률 ${(half.growthScaledAnn * 100).toFixed(1)}% / 변동성 ${(half.volScaledAnn * 100).toFixed(1)}%`);
+}
+{
+  // 무상관 동일자산 2개는 각각 단일자산과 같은 비중을 가진다
+  const k = kellyWeights({
+    mu: [0.0006, 0.0006], cov: [[0.0004, 0], [0, 0.0004]],
+    riskFree: 0, fraction: 1, longOnly: false, maxTotal: 0, shrink: 0,
+  });
+  ok('무상관 동일자산은 각각 μ/σ²', near(k.full[0], 0.0006 / 0.0004, 1e-9) && near(k.full[1], k.full[0], 1e-12));
+}
+{
+  // 기대수익이 음수인 종목은 롱온리에서 제외된다
+  const k = kellyWeights({
+    mu: [0.0008, -0.0005], cov: [[0.0004, 0], [0, 0.0004]],
+    riskFree: 0, fraction: 0.5, longOnly: true, maxTotal: 0, shrink: 0,
+  });
+  ok('음수 기대수익 종목은 롱온리에서 제외', k.scaled[1] === 0 && k.dropped.includes(1),
+    `비중=${k.scaled[1]} dropped=${k.dropped}`);
+  ok('남은 종목 비중은 유지', k.scaled[0] > 0);
+}
+{
+  // 레버리지 상한
+  const k = kellyWeights({
+    mu: [0.002], cov: [[0.0002]], riskFree: 0,
+    fraction: 0.5, longOnly: true, maxTotal: 1, shrink: 0,
+  });
+  ok('주식 합계가 상한을 넘지 않음', k.stockWeight <= 1 + 1e-12, `합계=${k.stockWeight}`);
+  ok('상한 적용 표시', k.capped === true);
+  ok('현금비중 = 1 − 주식비중', near(k.cashWeight, 1 - k.stockWeight, 1e-12));
+  // 상한에 걸리면 이론 항등식이 깨지므로 실제 비율을 따로 알려줘야 한다
+  ok('상한 시 실제 유지율 ≠ 이론값', Math.abs(k.retention - kellyGrowthRatio(0.5)) > 1e-6,
+    `실제=${k.retention.toFixed(4)} 이론=${kellyGrowthRatio(0.5)}`);
+  ok('상한 시 실제 변동성비 ≠ 켈리 비율', Math.abs(k.volRatio - 0.5) > 1e-6,
+    `실제=${k.volRatio.toFixed(4)}`);
+}
+{
+  // 상한에 걸리지 않으면 실제 비율이 이론값과 정확히 일치해야 한다
+  const k = kellyWeights({
+    mu: [0.0004], cov: [[0.0004]], riskFree: 0,
+    fraction: 0.5, longOnly: true, maxTotal: 1, shrink: 0,
+  });
+  ok('상한 미적용', k.capped === false, `합계=${k.stockWeight}`);
+  ok('실제 유지율 = 2c−c² = 0.75', near(k.retention, 0.75, 1e-9), `실제=${k.retention}`);
+  ok('실제 변동성비 = c = 0.5', near(k.volRatio, 0.5, 1e-9), `실제=${k.volRatio}`);
+}
+{
+  // 축소는 비대각만 줄인다
+  const c = shrinkCov([[4, 2], [2, 9]], 0.25);
+  ok('축소: 대각 보존', c[0][0] === 4 && c[1][1] === 9);
+  ok('축소: 비대각 (1−λ)배', near(c[0][1], 1.5, 1e-12) && near(c[1][0], 1.5, 1e-12));
+}
+{
+  // 상관 1에 가까운 쌍은 축소 없이는 역행렬이 폭주한다 → 축소가 이를 억제하는가
+  const cov = [[0.0004, 0.000399], [0.000399, 0.0004]];
+  const mu = [0.0008, 0.0006];
+  const raw = kellyWeights({ mu, cov, riskFree: 0, fraction: 0.5, longOnly: false, maxTotal: 0, shrink: 0 });
+  const shr = kellyWeights({ mu, cov, riskFree: 0, fraction: 0.5, longOnly: false, maxTotal: 0, shrink: 0.3 });
+  const mag = (k) => Math.abs(k.scaled[0]) + Math.abs(k.scaled[1]);
+  ok('고상관 쌍: 축소가 비중 폭주를 억제', mag(shr) < mag(raw),
+    `축소없음=${mag(raw).toFixed(0)} 축소0.3=${mag(shr).toFixed(0)}`);
+}
+{
+  // 실제 가격 시계열에서 모멘트 추정
+  const n = 400;
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const p = [50000];
+  for (let i = 1; i < n; i++) p.push(p[i - 1] * Math.exp((rnd() - 0.5) * 0.04));
+  const m = estimateMoments({ A: p }, ['A']);
+  ok('표본 수 = 가격수 − 1', m.samples === n - 1);
+  ok('분산이 양수', m.cov[0][0] > 0);
+  ok('평균이 유한', Number.isFinite(m.mu[0]));
 }
 
 /* ───────────────── 결과 ───────────────── */

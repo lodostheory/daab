@@ -71,10 +71,11 @@ service cloud.firestore {
 
 # 이 저장소의 다른 앱
 
-## 🃏 도깨비 리밸런서 (`/dokkaebi/`)
+## 🃏 도깨비 리밸런서 — [dokkaebi.lodostheory.workers.dev](https://dokkaebi.lodostheory.workers.dev/)
 
 **새넌의 도깨비(Shannon's Demon)** 변동성 수확 전략을 한국 개별종목에 적용하는
-백테스트 · 리밸런싱 알림 웹앱입니다. 출석부와는 독립적으로 동작합니다.
+백테스트 · 리밸런싱 알림 웹앱입니다(소스는 `dokkaebi/` 폴더).
+출석부와는 완전히 독립적이며, 서로 다른 주소에 배포됩니다.
 
 - 목표비중·리밸런싱 규칙(상대/절대 밴드, 주기)·증권거래세·정수 주수까지 반영한 백테스트
 - 도깨비 vs 단순 보유 비교, 밴드 민감도 분석
@@ -91,25 +92,14 @@ service cloud.firestore {
 
 | 경로 | 내용 |
 |---|---|
-| [`/`](https://dokkaebi.lodostheory.workers.dev/) | **도깨비 리밸런서** (메인) |
-| [`/attendance/`](https://dokkaebi.lodostheory.workers.dev/attendance/) | 교직원 출석부 (헤더 우측 `📋 출석부` 링크로 이동) |
+| [`/`](https://dokkaebi.lodostheory.workers.dev/) | 도깨비 리밸런서 |
 | [`/standalone.html`](https://dokkaebi.lodostheory.workers.dev/standalone.html) | 단일 파일 버전 |
 
-대시보드에서 GitHub 저장소를 연결해 두었으므로, 연결된 브랜치에 푸시하면 자동으로 재배포됩니다.
+대시보드에서 GitHub 저장소를 연결해 두었으므로, **Production branch(`claude/name-tracking-webpage-dhyzcn`)에
+푸시하면 자동으로 재배포**됩니다. 다른 브랜치 푸시는 미리보기 버전만 만들고 이 주소를 바꾸지 않습니다.
 
-### 출석부는 왜 복사본인가
-
-워커의 자산 루트가 `dokkaebi/` 라서, 출석부를 같은 사이트에 두려면 그 안에 파일이 있어야 합니다.
-**원본은 저장소 루트의 `index.html`·`firebase-config.js` 하나뿐이고**,
-`dokkaebi/attendance/` 는 아래 스크립트가 만드는 복사본입니다(돌아가기 링크만 얹습니다).
-
-```bash
-node scripts/sync-attendance.mjs
-```
-
-출석부 원본을 고쳤다면 이 스크립트를 다시 돌려 결과물을 커밋하세요.
-저장소 루트는 그대로 두었으므로 GitHub Pages(https://lodostheory.github.io/daab/)와
-Firebase Hosting 배포는 영향받지 않습니다.
+이 워커는 **도깨비 리밸런서 전용**입니다. 출석부는 올라가지 않으며
+GitHub Pages(https://lodostheory.github.io/daab/)와 Firebase Hosting에 따로 배포되어 있습니다.
 
 ## 설정 파일 — 건드릴 때 주의
 
@@ -144,9 +134,13 @@ npx wrangler dev        # 로컬 미리보기
 CI로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 에서
 시크릿 `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID` 와 변수 `USE_CLOUDFLARE_ACTION=true` 를 설정하세요.
 
-## 실제 시세 반영하기
+## 시세 데이터
 
-배포된 앱은 아직 **데모(가상) 데이터**로 돕니다.
-저장소 **Actions → `시세 데이터 갱신` → Run workflow** 를 한 번 실행하면
-시세가 `dokkaebi/data/` 에 커밋되고, 그 커밋이 재배포를 트리거해 실데이터로 바뀝니다.
-이후 매 거래일 16:30(KST) 자동 갱신됩니다.
+**실제 시세가 연결되어 있습니다** — 49개 종목, 2018-01-02부터.
+`.github/workflows/update-prices.yml` 이 **매 거래일 16:30(KST)** 에 자동으로 갱신하며,
+그 커밋이 재배포까지 트리거하므로 따로 하실 일은 없습니다.
+
+수동으로 즉시 갱신하려면 **Actions → `시세 데이터 갱신` → Run workflow** 를 실행하세요.
+
+> 수집값은 **일별 종가(수정주가)** 이며 **배당은 반영되지 않은 가격수익률** 기준입니다.
+> 배당수익률이 높은 종목은 실제 총수익보다 성과가 낮게 나옵니다.
