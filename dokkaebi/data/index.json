@@ -1,7 +1,7 @@
 {
  "updated": "2026-09-01",
  "source": "naver finance (siseJson)",
- "count": 49,
+ "count": 50,
  "stocks": [
   {
    "code": "000100",
@@ -66,6 +66,16 @@
   {
    "code": "005930",
    "name": "삼성전자",
+   "market": "KOSPI",
+   "sector": "반도체",
+   "days": 2126,
+   "from": "2018-01-02",
+   "to": "2026-09-01",
+   "updated": "2026-09-01"
+  },
+  {
+   "code": "005935",
+   "name": "삼성전자우",
    "market": "KOSPI",
    "sector": "반도체",
    "days": 2126,
