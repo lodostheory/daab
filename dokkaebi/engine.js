@@ -477,3 +477,213 @@ export function normalizeWeights(rawPct, cashPct) {
   for (const c in rawPct) targets[c] = rawPct[c] / sum;
   return { targets, cashTarget: cashPct / sum };
 }
+
+/* ─────────────────────── 켈리 기준 (Kelly criterion) ─────────────────────── */
+/*
+ * 켈리 공식은 섀넌의 정보이론에서 나왔다. 벨연구소의 존 켈리가 1956년
+ * 정보전송률을 도박의 자금관리에 옮긴 것이고, 에드워드 소프가 이를 실제
+ * 시장에 적용했다. 이 앱의 도깨비(리밸런싱)와 뿌리가 같은 셈이다.
+ *
+ * 연속시간에서 여러 자산에 대한 최적 투자비중은
+ *     f* = Σ⁻¹ (μ − r)
+ * 이고, 이때 기대 로그성장률은
+ *     g(f) = r + fᵀ(μ−r) − ½ fᵀΣf
+ * 이다. (μ = 기대수익률 벡터, Σ = 공분산행렬, r = 무위험수익률)
+ *
+ * f* 는 시간 단위에 대해 불변이다. 단위를 k배 하면 μ→kμ, Σ→kΣ 가 되어
+ * (kΣ)⁻¹(kμ) = Σ⁻¹μ 로 상쇄되므로, 일간 추정치를 그대로 써도 된다.
+ *
+ * ⚠ 실전에서 전체 켈리를 그대로 쓰지 않는 이유:
+ *   μ 추정오차가 f* 에 그대로 증폭되어 들어간다. 소프는 이 때문에
+ *   하프 켈리(켈리 비율 0.5)를 권했다. 하프 켈리는 초과 성장률의 정확히 3/4 를
+ *   유지하면서 변동성은 절반으로 줄인다 (아래 kellyGrowthRatio 참고).
+ */
+
+/** 일간 단순수익률의 표본 평균(μ)과 공분산(Σ) */
+export function estimateMoments(prices, codes) {
+  const n = prices[codes[0]].length;
+  const T = n - 1;
+  if (T < 30) throw new Error(`수익률 표본이 ${T}개뿐입니다. 기간을 늘리세요.`);
+
+  const rets = codes.map((c) => {
+    const p = prices[c];
+    const r = new Array(T);
+    for (let i = 1; i < n; i++) r[i - 1] = p[i] / p[i - 1] - 1;
+    return r;
+  });
+
+  const m = codes.length;
+  const mu = rets.map((r) => r.reduce((a, b) => a + b, 0) / T);
+  const cov = [];
+  for (let i = 0; i < m; i++) {
+    cov[i] = new Array(m);
+    for (let j = 0; j <= i; j++) {
+      let s = 0;
+      for (let t = 0; t < T; t++) s += (rets[i][t] - mu[i]) * (rets[j][t] - mu[j]);
+      cov[i][j] = cov[j][i] = s / (T - 1);
+    }
+  }
+  return { codes, mu, cov, samples: T };
+}
+
+/**
+ * 공분산 축소(shrinkage). 비대각 원소만 (1−λ) 배 한다.
+ *
+ * 상관이 높은 종목쌍(예: 삼성전자와 삼성전자우, 상관 0.9+)이 섞이면 Σ가
+ * 특이행렬에 가까워져 Σ⁻¹ 이 폭주하고, 켈리 비중이 ±수백 %로 튄다.
+ * 표본 공분산을 대각행렬 쪽으로 조금 당겨두면 이 불안정이 크게 줄어든다.
+ */
+export function shrinkCov(cov, lambda = 0.2) {
+  const k = Math.min(Math.max(lambda, 0), 1);
+  return cov.map((row, i) => row.map((v, j) => (i === j ? v : v * (1 - k))));
+}
+
+/** 가우스-조던 역행렬. 특이행렬이면 null */
+function invertMatrix(A) {
+  const n = A.length;
+  const M = A.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+
+  for (let col = 0; col < n; col++) {
+    let piv = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    }
+    if (Math.abs(M[piv][col]) < 1e-14) return null;
+    if (piv !== col) { const t = M[col]; M[col] = M[piv]; M[piv] = t; }
+
+    const d = M[col][col];
+    for (let j = 0; j < 2 * n; j++) M[col][j] /= d;
+
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = M[r][col];
+      if (f === 0) continue;
+      for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[col][j];
+    }
+  }
+  return M.map((row) => row.slice(n));
+}
+
+/**
+ * 켈리 비중 계산.
+ *
+ * @param {Object} o
+ * @param {number[]} o.mu            일간 기대수익률
+ * @param {number[][]} o.cov         일간 공분산
+ * @param {number} [o.riskFree]      일간 무위험수익률
+ * @param {number} [o.fraction]      켈리 비율. 소프의 하프 켈리 = 0.5
+ * @param {boolean} [o.longOnly]     공매도 불가(국내 개인 계좌 기준) → 음수 비중 제거
+ * @param {number} [o.maxTotal]      주식 합계 상한. 1이면 레버리지 없음
+ * @param {number} [o.shrink]        공분산 축소 계수
+ */
+export function kellyWeights(o) {
+  const {
+    mu, cov,
+    riskFree = 0, fraction = 0.5,
+    longOnly = true, maxTotal = 1, shrink = 0.2,
+  } = o;
+
+  const n = mu.length;
+  const S = shrinkCov(cov, shrink);
+  const excess = mu.map((m) => m - riskFree);
+
+  // 부분집합 idx 에 대해 f = Σ⁻¹(μ−r) 를 푼다
+  const solve = (idx) => {
+    const sub = idx.map((i) => idx.map((j) => S[i][j]));
+    const inv = invertMatrix(sub);
+    if (!inv) return null;
+    return idx.map((_, a) => idx.reduce((s, __, b) => s + inv[a][b] * excess[idx[b]], 0));
+  };
+
+  let idx = mu.map((_, i) => i);
+  let sol = solve(idx);
+  if (!sol) {
+    return { error: '공분산 행렬이 특이행렬입니다. 축소 계수를 높이거나 종목 수를 줄이세요.' };
+  }
+
+  // 공매도가 불가하므로 음수 비중이 나온 종목을 빼고 다시 푼다.
+  // 남은 종목만으로 재계산해야 비중 합이 어긋나지 않는다.
+  const dropped = [];
+  if (longOnly) {
+    for (let guard = 0; guard < n + 1; guard++) {
+      const keep = [];
+      let hasNeg = false;
+      idx.forEach((i, a) => {
+        if (sol[a] < 0) { dropped.push(i); hasNeg = true; }
+        else keep.push(i);
+      });
+      if (!hasNeg) break;
+      idx = keep;
+      if (!idx.length) { sol = []; break; }
+      sol = solve(idx);
+      if (!sol) return { error: '공분산 행렬이 특이행렬입니다. 축소 계수를 높이세요.' };
+    }
+  }
+
+  const full = new Array(n).fill(0);
+  idx.forEach((i, a) => { full[i] = sol[a]; });
+
+  // 켈리 비율 적용 (소프의 하프 켈리 = 0.5)
+  let scaled = full.map((f) => f * fraction);
+
+  // 레버리지 상한. 넘으면 비례 축소 — 켈리 비율을 더 낮춘 것과 같다.
+  const rawTotal = scaled.reduce((a, b) => a + b, 0);
+  let capped = false;
+  if (maxTotal > 0 && rawTotal > maxTotal) {
+    const k = maxTotal / rawTotal;
+    scaled = scaled.map((f) => f * k);
+    capped = true;
+  }
+
+  const growth = (f) => {
+    let g = riskFree;
+    for (let i = 0; i < n; i++) g += f[i] * excess[i];
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) g -= 0.5 * f[i] * S[i][j] * f[j];
+    }
+    return g;
+  };
+  const variance = (f) => {
+    let v = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) v += f[i] * S[i][j] * f[j];
+    return Math.max(v, 0);
+  };
+
+  const total = scaled.reduce((a, b) => a + b, 0);
+
+  // 상한에 걸리면 이론 항등식(초과성장 2c−c², 변동성 c배)이 더는 성립하지 않는다.
+  // 화면이 이론값을 그대로 떠들지 않도록 실제 비율을 함께 돌려준다.
+  const exFull = growth(full) - riskFree;
+  const exScaled = growth(scaled) - riskFree;
+  const volFull = Math.sqrt(variance(full));
+  const volScaled = Math.sqrt(variance(scaled));
+
+  return {
+    full, scaled,
+    retention: exFull > 0 ? exScaled / exFull : 0,
+    volRatio: volFull > 0 ? volScaled / volFull : 0,
+    cashWeight: Math.max(0, 1 - total),
+    stockWeight: total,
+    fraction, capped,
+    dropped: [...new Set(dropped)],
+    // 표시는 연 환산이 읽기 편하다
+    muAnn: mu.map((m) => m * TRADING_DAYS),
+    volAnn: cov.map((row, i) => Math.sqrt(Math.max(row[i], 0) * TRADING_DAYS)),
+    growthFullAnn: growth(full) * TRADING_DAYS,
+    growthScaledAnn: growth(scaled) * TRADING_DAYS,
+    volFullAnn: Math.sqrt(variance(full) * TRADING_DAYS),
+    volScaledAnn: Math.sqrt(variance(scaled) * TRADING_DAYS),
+    riskFreeAnn: riskFree * TRADING_DAYS,
+  };
+}
+
+/**
+ * 켈리 비율 c 를 썼을 때 초과 성장률이 전체 켈리 대비 몇 배인가.
+ *   g(c·f*) − r = c·f*ᵀμₑ − ½c²f*ᵀΣf*  이고 Σf* = μₑ 이므로
+ *   = (c − c²/2)·f*ᵀμₑ,  전체 켈리(c=1)는 ½·f*ᵀμₑ
+ *   → 비율 = 2c − c²
+ * 하프 켈리(c=0.5)면 정확히 0.75. 변동성은 c배(=절반)로 줄어든다.
+ */
+export function kellyGrowthRatio(c) {
+  return 2 * c - c * c;
+}

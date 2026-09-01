@@ -182,6 +182,7 @@
     <button data-tab="back">② 백테스트</button>
     <button data-tab="signal">③ 리밸런싱 알림</button>
     <button data-tab="data">④ 데이터</button>
+    <button data-tab="kelly">⑤ 켈리 비중</button>
     <button data-tab="about">이론 설명</button>
   </nav>
 
@@ -486,6 +487,104 @@
           <thead><tr><th class="l">종목</th><th class="l">코드</th><th class="l">출처</th><th class="l">기간</th><th>일수</th><th></th></tr></thead>
           <tbody></tbody>
         </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ ⑤ 켈리 비중 ═══════════ -->
+  <section id="tab-kelly" class="hide">
+    <div class="banner warn">
+      <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
+      공식에 들어가는 기대수익률(μ)은 과거 평균으로 추정할 수밖에 없는데, 이 추정오차가
+      결과에 그대로 증폭되어 들어갑니다. 과거에 많이 오른 종목일수록 비중이 크게 나오는
+      구조라, <b>전체 켈리를 그대로 쓰면 과대 베팅이 되기 쉽습니다.</b>
+      에드워드 소프가 하프 켈리를 권한 이유가 바로 이것입니다.
+    </div>
+
+    <div class="card">
+      <h2>켈리 비중 계산</h2>
+      <p class="hint">
+        ① 포트폴리오 탭에 담은 종목의 과거 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
+        기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
+        실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.
+      </p>
+      <div class="fields">
+        <div class="field">
+          <label class="f" for="kellyFraction">켈리 비율</label>
+          <select id="kellyFraction">
+            <option value="1">전체 켈리 (1.0)</option>
+            <option value="0.5" selected>하프 켈리 (0.5) — 소프 권장</option>
+            <option value="0.25">쿼터 켈리 (0.25)</option>
+            <option value="custom">직접 입력</option>
+          </select>
+        </div>
+        <div class="field hide" id="kellyCustomWrap">
+          <label class="f" for="kellyCustom">비율 직접 입력</label>
+          <input type="number" id="kellyCustom" value="0.5" min="0.05" max="2" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyRf">무위험수익률(연 %)</label>
+          <input type="number" id="kellyRf" value="3.0" min="0" max="20" step="0.1">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyShrink">공분산 축소 λ</label>
+          <input type="number" id="kellyShrink" value="0.2" min="0" max="0.9" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyMax">최대 주식비중(%)</label>
+          <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
+        </div>
+      </div>
+      <label class="chk" style="margin-top:2px">
+        <input type="checkbox" id="kellyLongOnly" checked> 공매도 없이 계산 (음수 비중 종목은 제외)
+      </label>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="runKelly">▶ 켈리 비중 계산</button>
+        <span class="dim" id="kellyNote"></span>
+      </div>
+    </div>
+
+    <div id="kellyResult" class="hide">
+      <div class="card">
+        <h2>계산 결과 <span class="dim" style="font-weight:400;font-size:12px" id="kellyBasis"></span></h2>
+        <div class="banner info" id="kellyVerdict" style="margin-bottom:14px"></div>
+        <div class="metrics" id="kellyCards"></div>
+        <div class="tbl-wrap" style="margin-top:14px">
+          <table id="kellyTable">
+            <thead>
+              <tr>
+                <th class="l">종목</th><th>연평균 수익률</th><th>연변동성</th>
+                <th>전체 켈리</th><th>적용 비중</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr style="font-weight:700;background:#fafbfc">
+                <td class="l">💵 현금</td><td colspan="3"></td><td id="kellyCash" class="num"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary" id="applyKelly">① 포트폴리오에 이 비중 적용</button>
+          <span class="dim" id="applyNote"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>켈리 비율을 바꾸면 <span class="dim" style="font-weight:400;font-size:12px">성장률은 조금 잃고 변동성은 크게 줄인다</span></h2>
+        <p class="hint">
+          초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
+          하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
+          <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
+          유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.
+        </p>
+        <div class="tbl-wrap">
+          <table id="kellyLadder">
+            <thead><tr><th class="l">켈리 비율</th><th>주식비중</th><th>기대 성장률(연)</th><th>변동성(연)</th><th>초과성장 유지율</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -1271,6 +1370,216 @@ function normalizeWeights(rawPct, cashPct) {
   return { targets, cashTarget: cashPct / sum };
 }
 
+/* ─────────────────────── 켈리 기준 (Kelly criterion) ─────────────────────── */
+/*
+ * 켈리 공식은 섀넌의 정보이론에서 나왔다. 벨연구소의 존 켈리가 1956년
+ * 정보전송률을 도박의 자금관리에 옮긴 것이고, 에드워드 소프가 이를 실제
+ * 시장에 적용했다. 이 앱의 도깨비(리밸런싱)와 뿌리가 같은 셈이다.
+ *
+ * 연속시간에서 여러 자산에 대한 최적 투자비중은
+ *     f* = Σ⁻¹ (μ − r)
+ * 이고, 이때 기대 로그성장률은
+ *     g(f) = r + fᵀ(μ−r) − ½ fᵀΣf
+ * 이다. (μ = 기대수익률 벡터, Σ = 공분산행렬, r = 무위험수익률)
+ *
+ * f* 는 시간 단위에 대해 불변이다. 단위를 k배 하면 μ→kμ, Σ→kΣ 가 되어
+ * (kΣ)⁻¹(kμ) = Σ⁻¹μ 로 상쇄되므로, 일간 추정치를 그대로 써도 된다.
+ *
+ * ⚠ 실전에서 전체 켈리를 그대로 쓰지 않는 이유:
+ *   μ 추정오차가 f* 에 그대로 증폭되어 들어간다. 소프는 이 때문에
+ *   하프 켈리(켈리 비율 0.5)를 권했다. 하프 켈리는 초과 성장률의 정확히 3/4 를
+ *   유지하면서 변동성은 절반으로 줄인다 (아래 kellyGrowthRatio 참고).
+ */
+
+/** 일간 단순수익률의 표본 평균(μ)과 공분산(Σ) */
+function estimateMoments(prices, codes) {
+  const n = prices[codes[0]].length;
+  const T = n - 1;
+  if (T < 30) throw new Error(`수익률 표본이 ${T}개뿐입니다. 기간을 늘리세요.`);
+
+  const rets = codes.map((c) => {
+    const p = prices[c];
+    const r = new Array(T);
+    for (let i = 1; i < n; i++) r[i - 1] = p[i] / p[i - 1] - 1;
+    return r;
+  });
+
+  const m = codes.length;
+  const mu = rets.map((r) => r.reduce((a, b) => a + b, 0) / T);
+  const cov = [];
+  for (let i = 0; i < m; i++) {
+    cov[i] = new Array(m);
+    for (let j = 0; j <= i; j++) {
+      let s = 0;
+      for (let t = 0; t < T; t++) s += (rets[i][t] - mu[i]) * (rets[j][t] - mu[j]);
+      cov[i][j] = cov[j][i] = s / (T - 1);
+    }
+  }
+  return { codes, mu, cov, samples: T };
+}
+
+/**
+ * 공분산 축소(shrinkage). 비대각 원소만 (1−λ) 배 한다.
+ *
+ * 상관이 높은 종목쌍(예: 삼성전자와 삼성전자우, 상관 0.9+)이 섞이면 Σ가
+ * 특이행렬에 가까워져 Σ⁻¹ 이 폭주하고, 켈리 비중이 ±수백 %로 튄다.
+ * 표본 공분산을 대각행렬 쪽으로 조금 당겨두면 이 불안정이 크게 줄어든다.
+ */
+function shrinkCov(cov, lambda = 0.2) {
+  const k = Math.min(Math.max(lambda, 0), 1);
+  return cov.map((row, i) => row.map((v, j) => (i === j ? v : v * (1 - k))));
+}
+
+/** 가우스-조던 역행렬. 특이행렬이면 null */
+function invertMatrix(A) {
+  const n = A.length;
+  const M = A.map((row, i) => [...row, ...Array.from({ length: n }, (_, j) => (i === j ? 1 : 0))]);
+
+  for (let col = 0; col < n; col++) {
+    let piv = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    }
+    if (Math.abs(M[piv][col]) < 1e-14) return null;
+    if (piv !== col) { const t = M[col]; M[col] = M[piv]; M[piv] = t; }
+
+    const d = M[col][col];
+    for (let j = 0; j < 2 * n; j++) M[col][j] /= d;
+
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = M[r][col];
+      if (f === 0) continue;
+      for (let j = 0; j < 2 * n; j++) M[r][j] -= f * M[col][j];
+    }
+  }
+  return M.map((row) => row.slice(n));
+}
+
+/**
+ * 켈리 비중 계산.
+ *
+ * @param {Object} o
+ * @param {number[]} o.mu            일간 기대수익률
+ * @param {number[][]} o.cov         일간 공분산
+ * @param {number} [o.riskFree]      일간 무위험수익률
+ * @param {number} [o.fraction]      켈리 비율. 소프의 하프 켈리 = 0.5
+ * @param {boolean} [o.longOnly]     공매도 불가(국내 개인 계좌 기준) → 음수 비중 제거
+ * @param {number} [o.maxTotal]      주식 합계 상한. 1이면 레버리지 없음
+ * @param {number} [o.shrink]        공분산 축소 계수
+ */
+function kellyWeights(o) {
+  const {
+    mu, cov,
+    riskFree = 0, fraction = 0.5,
+    longOnly = true, maxTotal = 1, shrink = 0.2,
+  } = o;
+
+  const n = mu.length;
+  const S = shrinkCov(cov, shrink);
+  const excess = mu.map((m) => m - riskFree);
+
+  // 부분집합 idx 에 대해 f = Σ⁻¹(μ−r) 를 푼다
+  const solve = (idx) => {
+    const sub = idx.map((i) => idx.map((j) => S[i][j]));
+    const inv = invertMatrix(sub);
+    if (!inv) return null;
+    return idx.map((_, a) => idx.reduce((s, __, b) => s + inv[a][b] * excess[idx[b]], 0));
+  };
+
+  let idx = mu.map((_, i) => i);
+  let sol = solve(idx);
+  if (!sol) {
+    return { error: '공분산 행렬이 특이행렬입니다. 축소 계수를 높이거나 종목 수를 줄이세요.' };
+  }
+
+  // 공매도가 불가하므로 음수 비중이 나온 종목을 빼고 다시 푼다.
+  // 남은 종목만으로 재계산해야 비중 합이 어긋나지 않는다.
+  const dropped = [];
+  if (longOnly) {
+    for (let guard = 0; guard < n + 1; guard++) {
+      const keep = [];
+      let hasNeg = false;
+      idx.forEach((i, a) => {
+        if (sol[a] < 0) { dropped.push(i); hasNeg = true; }
+        else keep.push(i);
+      });
+      if (!hasNeg) break;
+      idx = keep;
+      if (!idx.length) { sol = []; break; }
+      sol = solve(idx);
+      if (!sol) return { error: '공분산 행렬이 특이행렬입니다. 축소 계수를 높이세요.' };
+    }
+  }
+
+  const full = new Array(n).fill(0);
+  idx.forEach((i, a) => { full[i] = sol[a]; });
+
+  // 켈리 비율 적용 (소프의 하프 켈리 = 0.5)
+  let scaled = full.map((f) => f * fraction);
+
+  // 레버리지 상한. 넘으면 비례 축소 — 켈리 비율을 더 낮춘 것과 같다.
+  const rawTotal = scaled.reduce((a, b) => a + b, 0);
+  let capped = false;
+  if (maxTotal > 0 && rawTotal > maxTotal) {
+    const k = maxTotal / rawTotal;
+    scaled = scaled.map((f) => f * k);
+    capped = true;
+  }
+
+  const growth = (f) => {
+    let g = riskFree;
+    for (let i = 0; i < n; i++) g += f[i] * excess[i];
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < n; j++) g -= 0.5 * f[i] * S[i][j] * f[j];
+    }
+    return g;
+  };
+  const variance = (f) => {
+    let v = 0;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) v += f[i] * S[i][j] * f[j];
+    return Math.max(v, 0);
+  };
+
+  const total = scaled.reduce((a, b) => a + b, 0);
+
+  // 상한에 걸리면 이론 항등식(초과성장 2c−c², 변동성 c배)이 더는 성립하지 않는다.
+  // 화면이 이론값을 그대로 떠들지 않도록 실제 비율을 함께 돌려준다.
+  const exFull = growth(full) - riskFree;
+  const exScaled = growth(scaled) - riskFree;
+  const volFull = Math.sqrt(variance(full));
+  const volScaled = Math.sqrt(variance(scaled));
+
+  return {
+    full, scaled,
+    retention: exFull > 0 ? exScaled / exFull : 0,
+    volRatio: volFull > 0 ? volScaled / volFull : 0,
+    cashWeight: Math.max(0, 1 - total),
+    stockWeight: total,
+    fraction, capped,
+    dropped: [...new Set(dropped)],
+    // 표시는 연 환산이 읽기 편하다
+    muAnn: mu.map((m) => m * TRADING_DAYS),
+    volAnn: cov.map((row, i) => Math.sqrt(Math.max(row[i], 0) * TRADING_DAYS)),
+    growthFullAnn: growth(full) * TRADING_DAYS,
+    growthScaledAnn: growth(scaled) * TRADING_DAYS,
+    volFullAnn: Math.sqrt(variance(full) * TRADING_DAYS),
+    volScaledAnn: Math.sqrt(variance(scaled) * TRADING_DAYS),
+    riskFreeAnn: riskFree * TRADING_DAYS,
+  };
+}
+
+/**
+ * 켈리 비율 c 를 썼을 때 초과 성장률이 전체 켈리 대비 몇 배인가.
+ *   g(c·f*) − r = c·f*ᵀμₑ − ½c²f*ᵀΣf*  이고 Σf* = μₑ 이므로
+ *   = (c − c²/2)·f*ᵀμₑ,  전체 켈리(c=1)는 ½·f*ᵀμₑ
+ *   → 비율 = 2c − c²
+ * 하프 켈리(c=0.5)면 정확히 0.75. 변동성은 c배(=절반)로 줄어든다.
+ */
+function kellyGrowthRatio(c) {
+  return 2 * c - c * c;
+}
+
 /* ══════════ data.js ══════════ */
 /*
  * data.js — 시세 데이터 계층
@@ -1641,6 +1950,7 @@ const state = {
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
   autoCheck: false,
+  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
 };
 
 function saveState() {
@@ -1655,6 +1965,7 @@ function loadState() {
       rule: { ...state.rule, ...(s.rule || {}) },
       costs: { ...state.costs, ...(s.costs || {}) },
       live: { ...state.live, ...(s.live || {}) },
+      kelly: { ...state.kelly, ...(s.kelly || {}) },
     });
   } catch { /* noop */ }
 }
@@ -1668,12 +1979,14 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'data', 'about'].forEach((t) => {
+      ['port', 'back', 'signal', 'data', 'kelly', 'about'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       if (b.dataset.tab === 'signal') renderSignal();
       if (b.dataset.tab === 'data') renderDataTab();
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
+      if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
+        state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
     });
   });
 }
@@ -2153,6 +2466,158 @@ function setAutoCheck(on) {
   if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
 }
 
+/* ────────────────────────── 켈리 비중 탭 ────────────────────────── */
+
+let lastKelly = null;
+
+function kellyFractionValue() {
+  const sel = $('kellyFraction').value;
+  return sel === 'custom' ? Math.max(0.01, Number($('kellyCustom').value) || 0.5) : Number(sel);
+}
+
+function collectKellyConfig() {
+  state.kelly = {
+    fraction: kellyFractionValue(),
+    rfPct: Number($('kellyRf').value) || 0,
+    shrink: Number($('kellyShrink').value) || 0,
+    maxPct: Number($('kellyMax').value) || 100,
+    longOnly: $('kellyLongOnly').checked,
+  };
+  saveState();
+  return state.kelly;
+}
+
+async function runKelly() {
+  const codes = state.holdings.map((h) => h.code);
+  if (!codes.length) { alert('① 포트폴리오 탭에서 종목을 먼저 추가하세요.'); return; }
+
+  collectConfig();
+  const k = collectKellyConfig();
+  const btn = $('runKelly');
+  btn.disabled = true;
+  btn.textContent = '계산 중…';
+
+  try {
+    const map = await store.seriesMap(codes);
+    const { dates, prices } = alignSeries(map, codes, { start: state.startDate, end: state.endDate });
+    const mom = estimateMoments(prices, codes);
+
+    const opts = {
+      mu: mom.mu, cov: mom.cov,
+      riskFree: k.rfPct / 100 / TRADING_DAYS,
+      longOnly: k.longOnly,
+      maxTotal: k.maxPct / 100,
+      shrink: k.shrink,
+    };
+    const res = kellyWeights({ ...opts, fraction: k.fraction });
+    if (res.error) throw new Error(res.error);
+
+    // 켈리 비율별 비교표 — 소프의 논거를 눈으로 확인시켜 준다
+    const ladder = [0.25, 0.5, 1].map((c) => ({
+      c, ...kellyWeights({ ...opts, fraction: c }),
+    }));
+
+    lastKelly = { codes, res, ladder, dates, mom, k };
+    renderKelly();
+  } catch (e) {
+    $('kellyNote').textContent = '⚠️ ' + e.message;
+    console.error(e);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '▶ 켈리 비중 계산';
+  }
+}
+
+function renderKelly() {
+  if (!lastKelly) return;
+  const { codes, res, ladder, dates, mom, k } = lastKelly;
+  $('kellyResult').classList.remove('hide');
+  $('kellyNote').textContent = '';
+
+  const years = mom.samples / TRADING_DAYS;
+  $('kellyBasis').textContent =
+    `${dates[0]} ~ ${dates[dates.length - 1]} · 표본 ${mom.samples.toLocaleString()}일(약 ${years.toFixed(1)}년) 기준`;
+
+  const label = k.fraction === 0.5 ? '하프 켈리' : k.fraction === 1 ? '전체 켈리'
+    : k.fraction === 0.25 ? '쿼터 켈리' : `켈리 비율 ${k.fraction}`;
+  const keep = kellyGrowthRatio(k.fraction);
+
+  let verdict = `<b>${label}</b> 기준 주식 ${pct(res.stockWeight, 1)} · 현금 ${pct(res.cashWeight, 1)}. `;
+  if (res.capped) {
+    // 상한이 걸리면 2c−c² 항등식은 성립하지 않는다. 이론값 대신 실제값을 말해야 한다.
+    verdict += `<b style="color:var(--warn)">주식비중이 상한(${k.maxPct}%)에 걸려 비례 축소됐습니다</b> — ` +
+      `원래 계산값은 레버리지를 요구합니다. 상한에 걸린 탓에 "성장률 ${pct(keep, 0)} 유지" 같은 ` +
+      `켈리 비율의 이론 항등식은 여기서 성립하지 않으며, <b>실제로는 전체 켈리 대비 초과성장률 ` +
+      `${pct(res.retention, 0)} · 변동성 ${pct(res.volRatio, 0)}</b> 입니다.`;
+  } else {
+    verdict += `전체 켈리 대비 초과성장률 <b>${pct(res.retention, 0)}</b>를 유지하면서 ` +
+      `변동성은 <b>${pct(res.volRatio, 0)}</b> 수준으로 낮춥니다.`;
+  }
+  if (res.dropped.length) {
+    const names = res.dropped.map((i) => store.meta(codes[i]).name).join(', ');
+    verdict += ` 공매도 없이 계산하느라 <b>${names}</b> 는 비중 0으로 제외됐습니다.`;
+  }
+  $('kellyVerdict').innerHTML = verdict;
+
+  $('kellyCards').innerHTML = [
+    { k: '주식 합계 비중', v: pct(res.stockWeight, 1), d: `현금 ${pct(res.cashWeight, 1)}`, hl: true },
+    { k: `기대 성장률(연) · ${label}`, v: pct(res.growthScaledAnn, 2), d: `전체 켈리 ${pct(res.growthFullAnn, 2)}`, hl: true },
+    { k: '변동성(연)', v: pct(res.volScaledAnn, 1), d: `전체 켈리 ${pct(res.volFullAnn, 1)}` },
+    { k: '무위험수익률', v: pct(res.riskFreeAnn, 1), d: '초과수익 계산 기준' },
+    { k: '공분산 축소 λ', v: k.shrink.toFixed(2), d: k.shrink > 0 ? '추정 불안정 완화' : '축소 없음' },
+  ].map((c) => `<div class="metric${c.hl ? ' hl' : ''}"><div class="k">${c.k}</div>` +
+    `<div class="v">${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+
+  const tb = $('kellyTable').querySelector('tbody');
+  tb.innerHTML = codes.map((c, i) => {
+    const m = store.meta(c);
+    const applied = res.scaled[i];
+    const dropped = res.dropped.includes(i);
+    return `<tr>
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${c}</span></td>
+      <td class="num ${res.muAnn[i] >= 0 ? 'pos' : 'neg'}">${signPct(res.muAnn[i], 1)}</td>
+      <td class="num dim">${pct(res.volAnn[i], 1)}</td>
+      <td class="num dim">${pct(res.full[i], 1)}</td>
+      <td class="num"><b>${pct(applied, 1)}</b>${dropped ? ' <span class="pill hold">제외</span>' : ''}</td>
+    </tr>`;
+  }).join('');
+  $('kellyCash').textContent = pct(res.cashWeight, 1);
+
+  const lb = $('kellyLadder').querySelector('tbody');
+  lb.innerHTML = ladder.map((r) => {
+    const on = Math.abs(r.c - k.fraction) < 1e-9;
+    const name = r.c === 0.5 ? '하프 켈리 (0.5)' : r.c === 1 ? '전체 켈리 (1.0)' : '쿼터 켈리 (0.25)';
+    // 상한에 걸린 행은 이론 항등식이 깨진다. 실제 유지율을 쓰고 그 사실을 표시한다.
+    const theo = kellyGrowthRatio(r.c);
+    const off = Math.abs(r.retention - theo) > 0.005;
+    return `<tr${on ? ' style="background:var(--accent-weak);font-weight:600"' : ''}>
+      <td class="l">${name}${on ? ' ←' : ''}${r.capped ? ' <span class="pill demo">상한</span>' : ''}</td>
+      <td class="num">${pct(r.stockWeight, 1)}</td>
+      <td class="num">${pct(r.growthScaledAnn, 2)}</td>
+      <td class="num">${pct(r.volScaledAnn, 1)}</td>
+      <td class="num"${off ? ` title="이론값 ${pct(theo, 0)} — 상한에 걸려 실제는 다릅니다"` : ''}>${pct(r.retention, 0)}${off ? ' <span class="dim" style="font-size:11px">*</span>' : ''}</td>
+    </tr>`;
+  }).join('');
+}
+
+function applyKellyWeights() {
+  if (!lastKelly) return;
+  const { codes, res } = lastKelly;
+  // 소수점 1자리로 반올림해 넣고, 잔차는 현금이 흡수한다
+  state.holdings.forEach((h) => {
+    const i = codes.indexOf(h.code);
+    h.weight = i >= 0 ? Math.round(res.scaled[i] * 1000) / 10 : 0;
+  });
+  const stock = state.holdings.reduce((a, h) => a + h.weight, 0);
+  state.cashWeight = Math.round((100 - stock) * 10) / 10;
+  $('cashWeight').value = state.cashWeight;
+  renderPort();
+  saveState();
+  $('applyNote').textContent = '적용했습니다.';
+  setTimeout(() => { $('applyNote').textContent = ''; }, 2500);
+  document.querySelector('nav.tabs button[data-tab="port"]').click();
+}
+
 /* ────────────────────────── 데이터 탭 ────────────────────────── */
 
 function renderDataTab() {
@@ -2223,6 +2688,15 @@ function applyStateToInputs() {
   $('slipBps').value = state.costs.slippageBps;
   $('cashYield').value = state.cashYieldPct;
   $('holdCash').value = state.live.cash;
+  const kf = String(state.kelly.fraction);
+  const preset = ['1', '0.5', '0.25'].includes(kf);
+  $('kellyFraction').value = preset ? kf : 'custom';
+  $('kellyCustom').value = state.kelly.fraction;
+  $('kellyCustomWrap').classList.toggle('hide', preset);
+  $('kellyRf').value = state.kelly.rfPct;
+  $('kellyShrink').value = state.kelly.shrink;
+  $('kellyMax').value = state.kelly.maxPct;
+  $('kellyLongOnly').checked = state.kelly.longOnly;
   $('autoCheck').checked = state.autoCheck;
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
@@ -2273,6 +2747,12 @@ async function init() {
   });
 
   $('runBacktest').addEventListener('click', onRunBacktest);
+
+  $('kellyFraction').addEventListener('change', () => {
+    $('kellyCustomWrap').classList.toggle('hide', $('kellyFraction').value !== 'custom');
+  });
+  $('runKelly').addEventListener('click', runKelly);
+  $('applyKelly').addEventListener('click', applyKellyWeights);
   $('logScale').addEventListener('change', drawCharts);
 
   $('holdCash').addEventListener('input', () => {
@@ -2303,6 +2783,15 @@ async function init() {
       alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
     }
     $('holdCash').value = state.live.cash;
+  const kf = String(state.kelly.fraction);
+  const preset = ['1', '0.5', '0.25'].includes(kf);
+  $('kellyFraction').value = preset ? kf : 'custom';
+  $('kellyCustom').value = state.kelly.fraction;
+  $('kellyCustomWrap').classList.toggle('hide', preset);
+  $('kellyRf').value = state.kelly.rfPct;
+  $('kellyShrink').value = state.kelly.shrink;
+  $('kellyMax').value = state.kelly.maxPct;
+  $('kellyLongOnly').checked = state.kelly.longOnly;
     saveState(); renderSignal();
   });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
