@@ -106,6 +106,12 @@ scripts/
   test-engine.mjs       엔진 검증 테스트
 ```
 
+배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
+여기 있는 파일이 곧 사이트 내용입니다. 이 워커에는 리밸런서만 올라갑니다.
+
+```
+```
+
 ## 테스트
 
 ```bash
