@@ -1,0 +1,7 @@
+{
+ "updated": null,
+ "source": null,
+ "count": 0,
+ "stocks": [],
+ "note": "실제 시세가 아직 수집되지 않았습니다. `node scripts/fetch-prices.mjs` 를 실행하거나 GitHub Actions의 '시세 데이터 갱신' 워크플로를 돌리면 이 파일이 실데이터 목록으로 교체됩니다."
+}

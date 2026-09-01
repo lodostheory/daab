@@ -1,0 +1,181 @@
+#!/usr/bin/env node
+/*
+ * fetch-prices.mjs — 한국 개별종목 일별 시세 수집기
+ *
+ * 네이버 금융의 차트용 공개 엔드포인트에서 일봉(수정주가 종가)을 받아
+ * dokkaebi/data/prices/<code>.json 과 dokkaebi/data/index.json 을 만든다.
+ * 외부 패키지 없이 Node 18+ 내장 fetch만 사용한다.
+ *
+ * 사용법
+ *   node scripts/fetch-prices.mjs                       # universe.json 전 종목
+ *   node scripts/fetch-prices.mjs --codes 005930,000660 # 특정 종목만
+ *   node scripts/fetch-prices.mjs --start 20180101      # 시작일 지정
+ *
+ * 주의: 배당은 반영되지 않은 '가격수익률' 기준이다.
+ */
+
+import { writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DATA = path.join(ROOT, 'dokkaebi', 'data');
+const PRICES = path.join(DATA, 'prices');
+
+/* ────────────────────────── 인자 파싱 ────────────────────────── */
+
+function arg(name, fallback = null) {
+  const i = process.argv.indexOf('--' + name);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : fallback;
+}
+
+const START = arg('start', '20180101');
+const END = arg('end', new Date().toISOString().slice(0, 10).replace(/-/g, ''));
+const ONLY = arg('codes', null);
+const DELAY_MS = Number(arg('delay', '350'));
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ────────────────────────── 시세 조회 ────────────────────────── */
+
+const ENDPOINT = (code, start, end) =>
+  `https://api.finance.naver.com/siseJson.naver?symbol=${code}&requestType=1` +
+  `&startTime=${start}&endTime=${end}&timeframe=day`;
+
+/**
+ * 응답은 작은따옴표를 쓰는 JS 배열 리터럴 형태라 그대로 JSON.parse 할 수 없다.
+ *   [['날짜','시가','고가','저가','종가','거래량','외국인소진율'],
+ *    ['20240102', 79600, 79800, 78200, 79600, 17142000, 54.29], ...]
+ */
+function parseSiseJson(text) {
+  const json = text
+    .replace(/'/g, '"')
+    .replace(/,\s*\]/g, ']')
+    .trim();
+  let rows;
+  try {
+    rows = JSON.parse(json);
+  } catch (e) {
+    throw new Error('응답 파싱 실패: ' + text.slice(0, 120));
+  }
+  const dates = [];
+  const close = [];
+  for (const r of rows) {
+    if (!Array.isArray(r) || r.length < 5) continue;
+    const d = String(r[0]);
+    if (!/^\d{8}$/.test(d)) continue; // 헤더 행
+    const px = Number(r[4]);
+    if (!Number.isFinite(px) || px <= 0) continue;
+    dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
+    close.push(px);
+  }
+  return { dates, close };
+}
+
+async function fetchOne(code, attempt = 1) {
+  const url = ENDPOINT(code, START, END);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; dokkaebi-rebalancer/1.0)',
+        Referer: `https://finance.naver.com/item/main.naver?code=${code}`,
+      },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const parsed = parseSiseJson(await res.text());
+    if (parsed.dates.length < 30) throw new Error(`데이터 ${parsed.dates.length}행뿐`);
+    return parsed;
+  } catch (e) {
+    if (attempt < 3) {
+      await sleep(1000 * attempt);
+      return fetchOne(code, attempt + 1);
+    }
+    throw e;
+  }
+}
+
+/* ────────────────────────────── 실행 ────────────────────────────── */
+
+async function main() {
+  await mkdir(PRICES, { recursive: true });
+
+  const uniPath = path.join(DATA, 'universe.json');
+  const universe = JSON.parse(await readFile(uniPath, 'utf8'));
+  const byCode = new Map(universe.stocks.map((s) => [s.code, s]));
+
+  let targets;
+  if (ONLY) {
+    targets = ONLY.split(',').map((c) => c.trim()).filter(Boolean)
+      .map((c) => byCode.get(c) || { code: c, name: c, market: '', sector: '' });
+  } else {
+    targets = universe.stocks;
+  }
+
+  console.log(`시세 수집 시작 — ${targets.length}종목 · ${START} ~ ${END}\n`);
+
+  const ok = [];
+  const failed = [];
+
+  for (const s of targets) {
+    process.stdout.write(`  ${s.code} ${s.name.padEnd(12, ' ')} `);
+    try {
+      const { dates, close } = await fetchOne(s.code);
+      const out = {
+        code: s.code,
+        name: s.name,
+        market: s.market || '',
+        sector: s.sector || '',
+        source: 'naver',
+        note: '일별 종가(수정주가). 배당 미반영.',
+        updated: new Date().toISOString().slice(0, 10),
+        dates,
+        close,
+      };
+      await writeFile(path.join(PRICES, `${s.code}.json`), JSON.stringify(out), 'utf8');
+      ok.push({ code: s.code, name: s.name, market: s.market || '', sector: s.sector || '', days: dates.length, from: dates[0], to: dates[dates.length - 1] });
+      console.log(`✅ ${dates.length}일 (${dates[0]} ~ ${dates[dates.length - 1]})`);
+    } catch (e) {
+      failed.push({ code: s.code, name: s.name, reason: e.message });
+      console.log(`❌ ${e.message}`);
+    }
+    await sleep(DELAY_MS);
+  }
+
+  // 부분 수집(--codes)이어도 index.json 은 실제 저장된 파일 기준으로 다시 만든다
+  const files = existsSync(PRICES) ? (await readdir(PRICES)).filter((f) => f.endsWith('.json')) : [];
+  const stocks = [];
+  for (const f of files) {
+    try {
+      const j = JSON.parse(await readFile(path.join(PRICES, f), 'utf8'));
+      stocks.push({
+        code: j.code, name: j.name, market: j.market, sector: j.sector,
+        days: j.dates.length, from: j.dates[0], to: j.dates[j.dates.length - 1],
+        updated: j.updated,
+      });
+    } catch { /* 손상 파일 무시 */ }
+  }
+  stocks.sort((a, b) => a.code.localeCompare(b.code));
+
+  await writeFile(
+    path.join(DATA, 'index.json'),
+    JSON.stringify({
+      updated: new Date().toISOString().slice(0, 10),
+      source: 'naver finance (siseJson)',
+      count: stocks.length,
+      stocks,
+    }, null, 1),
+    'utf8'
+  );
+
+  console.log(`\n${'─'.repeat(50)}`);
+  console.log(`성공 ${ok.length} / 실패 ${failed.length} · index.json 총 ${stocks.length}종목`);
+  if (failed.length) {
+    console.log('\n실패 목록:');
+    for (const f of failed) console.log(`  ${f.code} ${f.name} — ${f.reason}`);
+  }
+  // 일부 실패는 정상(상장폐지·코드 변경 등)이므로 전부 실패했을 때만 오류 종료
+  if (ok.length === 0 && targets.length > 0) process.exit(1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });
