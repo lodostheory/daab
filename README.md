@@ -87,49 +87,52 @@ service cloud.firestore {
 
 # 배포 (Cloudflare Workers)
 
-**🔗 접속 주소: https://dokkaebi.lodostheory.workers.dev/dokkaebi/**
+**🔗 접속 주소: https://dokkaebi.lodostheory.workers.dev/**
 
 | 경로 | 내용 |
 |---|---|
-| [`/dokkaebi/`](https://dokkaebi.lodostheory.workers.dev/dokkaebi/) | 도깨비 리밸런서 |
-| [`/dokkaebi/standalone.html`](https://dokkaebi.lodostheory.workers.dev/dokkaebi/standalone.html) | 도깨비 리밸런서 단일 파일 버전 |
-| [`/`](https://dokkaebi.lodostheory.workers.dev/) | 교직원 출석부 |
+| [`/`](https://dokkaebi.lodostheory.workers.dev/) | 도깨비 리밸런서 |
+| [`/standalone.html`](https://dokkaebi.lodostheory.workers.dev/standalone.html) | 단일 파일 버전 |
 
-Cloudflare 대시보드에서 이 GitHub 저장소를 연결해 두었으므로,
-**연결된 브랜치에 푸시하면 자동으로 다시 배포됩니다.** 따로 할 일이 없습니다.
+대시보드에서 GitHub 저장소를 연결해 두었으므로, 연결된 브랜치에 푸시하면 자동으로 재배포됩니다.
+출석부 앱은 이 워커에 올라가지 않습니다 — GitHub Pages(https://lodostheory.github.io/daab/)에 따로 배포되어 있습니다.
 
-## 설정 파일
+## 설정 파일 — 건드릴 때 주의
 
-**`wrangler.toml` 은 일부러 두지 않습니다.**
+Workers Builds의 배포 명령은 `wrangler deploy` 입니다. 따라서:
 
-대시보드 Git 연결 방식에서는 Cloudflare가 저장소를 보고 알아서 정적 자산을 올립니다.
-여기에 유효한 `wrangler.toml` 을 추가하면 wrangler가 배포를 넘겨받으면서
-대시보드 설정과 다른 결과물이 나와 사이트가 깨질 수 있습니다
-(실제로 한 번 그렇게 깨졌습니다). 대시보드 연결을 쓰는 동안은 두지 마세요.
+- **`wrangler.toml` 은 반드시 있어야 합니다.** 지우면 빌드가 즉시 실패합니다.
+- `[assets] directory` 가 **사이트 루트를 결정**합니다. 지금은 `./dokkaebi` 라
+  앱이 최상위 주소(`/`)로 서비스됩니다.
+- **`_headers` 와 `.assetsignore` 는 자산 루트 안에**(= `dokkaebi/`) 있어야 적용됩니다.
+  저장소 루트에 두면 무시됩니다.
 
-- `_headers` — 보안 헤더, 시세 데이터 캐시 정책 (Workers 정적 자산이 그대로 적용)
+> ⚠️ 이 값들을 바꾸면 배포 결과물이 통째로 달라집니다. 실제로 자산 루트를 옮겼다가
+> 사이트가 깨진 적이 있습니다. 바꾼 뒤에는 반드시 실제 주소를 열어 확인하세요.
 
-배포 동작을 바꾸고 싶다면 파일이 아니라
-**대시보드 → Workers & Pages → `dokkaebi` → Settings → Build** 에서 조정하세요.
+## 문제가 생겼을 때
 
-## 수동 배포가 필요할 때
+- 빌드 성공/실패는 PR의 **`Workers Builds: dokkaebi`** 체크에서 바로 보입니다.
+- 빌드가 성공했는데 사이트가 이상하다면 배포는 됐고 **결과물이 잘못된** 경우입니다.
+  `[assets] directory` 와 `_headers` 위치부터 확인하세요.
+- 상세 로그: 대시보드 → Workers & Pages → `dokkaebi` → Deployments → 해당 빌드
 
-대시보드 Git 연결을 끊고 CLI로만 배포할 때에 한해 `wrangler.toml` 을 만들어 쓰세요.
-두 방식을 같이 쓰면 서로 충돌합니다.
+## 수동 배포 / CI
+
+대시보드 Git 연결을 쓰는 동안은 필요 없습니다.
 
 ```bash
 npx wrangler login
-npx wrangler deploy --assets=.    # 저장소 루트를 자산으로 올림
+npx wrangler deploy     # wrangler.toml 을 읽어 배포
+npx wrangler dev        # 로컬 미리보기
 ```
 
-CI에서 토큰으로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 을 쓰면 됩니다.
-저장소 Settings → Secrets에 `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID` 를 넣고
-변수 `USE_CLOUDFLARE_ACTION` 을 `true` 로 두면 활성화됩니다.
-(대시보드 Git 연결을 쓰는 지금은 필요 없습니다.)
+CI로 배포하려면 `.github/workflows/deploy-cloudflare.yml` 에서
+시크릿 `CLOUDFLARE_API_TOKEN`·`CLOUDFLARE_ACCOUNT_ID` 와 변수 `USE_CLOUDFLARE_ACTION=true` 를 설정하세요.
 
 ## 실제 시세 반영하기
 
-배포된 앱은 아직 **데모(가상) 데이터**로 돌고 있습니다.
+배포된 앱은 아직 **데모(가상) 데이터**로 돕니다.
 저장소 **Actions → `시세 데이터 갱신` → Run workflow** 를 한 번 실행하면
-시세가 `dokkaebi/data/` 에 커밋되고, 그 커밋이 Cloudflare 재배포를 자동으로 트리거해
-사이트가 실데이터로 바뀝니다. 이후로는 매 거래일 16:30(KST)에 자동 갱신됩니다.
+시세가 `dokkaebi/data/` 에 커밋되고, 그 커밋이 재배포를 트리거해 실데이터로 바뀝니다.
+이후 매 거래일 16:30(KST) 자동 갱신됩니다.

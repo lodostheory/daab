@@ -22,7 +22,7 @@ python3 -m http.server 8000
 # → http://localhost:8000/dokkaebi/
 ```
 
-**🔗 배포된 주소: https://dokkaebi.lodostheory.workers.dev/dokkaebi/**
+**🔗 배포된 주소: https://dokkaebi.lodostheory.workers.dev/**
 
 Cloudflare Workers에 GitHub 저장소가 연결되어 있어, 푸시하면 자동으로 재배포됩니다.
 자세한 배포 설정은 [저장소 루트 README](../README.md#배포-cloudflare-workers)를 참고하세요.
@@ -98,6 +98,8 @@ dokkaebi/
   app.js       화면 로직
   data/        universe.json, index.json, prices/*.json
   standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
+  _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
+  .assetsignore    배포 제외 목록
 scripts/
   fetch-prices.mjs      시세 수집기
   build-standalone.mjs  단일 HTML 파일 빌드
