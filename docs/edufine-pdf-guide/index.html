@@ -2,14 +2,13 @@
 <style>
   :root{
     --navy:#16386b; --blue:#2b6cb8; --sky:#e8f1fb; --line:#c9dcf1;
-    --ink:#1c2b3f; --muted:#5b7089; --red:#e0362c; --gray:#f2f5f9;
+    --ink:#1c2b3f; --red:#e0362c; --green:#127a3d;
   }
   *{box-sizing:border-box;}
   body{margin:0;background:#dbe8f7;font-family:"NanumSquareRound","NanumGothic",sans-serif;color:var(--ink);}
   .page{width:2000px;padding:34px;background:#dbe8f7;}
   .frame{background:#fff;border:5px solid #2f5fa8;border-radius:26px;padding:34px 38px 30px;}
 
-  /* header */
   .head{display:flex;align-items:center;gap:26px;padding:4px 6px 26px;}
   .logo{width:112px;height:112px;border:3px solid var(--line);border-radius:20px;display:flex;flex-direction:column;
         align-items:center;justify-content:center;background:#fff;flex:none;}
@@ -27,51 +26,61 @@
   .mon .dl{position:absolute;right:-20px;bottom:-20px;width:56px;height:56px;border-radius:50%;background:#1e9e4a;
         color:#fff;font-size:30px;display:flex;align-items:center;justify-content:center;border:4px solid #fff;}
 
-  /* steps */
   .steps{display:grid;grid-template-columns:repeat(5,1fr);gap:16px;}
   .step{background:var(--sky);border:2px solid var(--line);border-radius:18px;padding:16px 16px 18px;display:flex;flex-direction:column;}
   .st-head{display:flex;align-items:center;gap:12px;margin-bottom:14px;min-height:64px;}
   .num{flex:none;width:56px;height:56px;border-radius:12px;background:var(--navy);color:#fff;font-size:28px;font-weight:800;
        display:flex;align-items:center;justify-content:center;}
   .st-title{font-size:26px;font-weight:800;color:var(--navy);letter-spacing:-1px;line-height:1.2;}
-  .shot{background:#fff;border:2px solid #d5e3f2;border-radius:12px;padding:12px;height:474px;overflow:hidden;
+  .shot{background:#fff;border:2px solid #d5e3f2;border-radius:12px;padding:12px;height:452px;overflow:hidden;
         font-family:"NanumBarunGothic","NanumGothic",sans-serif;}
-  .cap{margin-top:14px;background:#fff;border:2px solid #d5e3f2;border-radius:12px;padding:14px 14px;
+  .note{margin-top:9px;font-size:14px;color:#6b7f94;line-height:1.45;}
+  .note b{color:var(--red);}
+  .cap{margin-top:14px;background:#fff;border:2px solid #d5e3f2;border-radius:12px;padding:14px;
        font-size:21px;line-height:1.5;letter-spacing:-.8px;color:#22364c;flex:1;}
   .cap b{color:#1a4fa0;}
   .cap .hot{color:var(--red);font-weight:800;}
 
-  /* mock ui bits */
-  .win{border:2px solid #9fb6cf;border-radius:6px;overflow:hidden;font-size:15px;}
-  .win-bar{background:#e9eef5;border-bottom:1px solid #b8c8da;padding:5px 8px;font-size:14px;color:#33455c;display:flex;
-           justify-content:space-between;align-items:center;}
+  /* mock windows */
+  .win{border:1px solid #9fb6cf;border-radius:4px;overflow:hidden;font-size:14px;background:#fff;}
+  .win-bar{background:#eef2f7;border-bottom:1px solid #c2d0de;padding:5px 8px;font-size:13.5px;color:#33455c;
+           display:flex;justify-content:space-between;align-items:center;}
   .win-bar .x{color:#7a8ca1;}
-  table.grid{width:100%;border-collapse:collapse;font-size:16px;}
-  table.grid th{background:#5c6b7d;color:#fff;font-weight:700;padding:8px 6px;font-size:16px;}
-  table.grid td{border-bottom:1px solid #dfe6ee;padding:9px 8px;color:#2c3a4b;}
-  .cb{display:inline-block;width:16px;height:16px;border:2px solid #7d8fa3;border-radius:3px;vertical-align:-3px;margin-right:8px;background:#fff;}
+  .menu{border-bottom:1px solid #dbe3ec;padding:4px 8px;font-size:13px;color:#33455c;}
+  table.grid{width:100%;border-collapse:collapse;font-size:13.5px;table-layout:fixed;}
+  table.grid th{background:#5c6b7d;color:#fff;font-weight:700;padding:7px 5px;font-size:13.5px;}
+  table.grid td{border-bottom:1px solid #e2e8ef;padding:7px 6px;color:#2c3a4b;overflow:hidden;white-space:nowrap;}
+  td.rep{color:var(--green);}
+  td.rep.on{font-weight:800;}
+  tr.hl td{background:#eef3f8;}
+  .cb{display:inline-block;width:14px;height:14px;border:1.5px solid #7d8fa3;border-radius:2px;vertical-align:-2px;background:#fff;}
   .cb.on{background:#2b6cb8;border-color:#2b6cb8;position:relative;}
-  .cb.on::after{content:"";position:absolute;left:4px;top:0px;width:5px;height:10px;border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(42deg);}
-  .mark{outline:3px solid var(--red);outline-offset:-2px;border-radius:4px;}
-  .row{display:flex;align-items:center;gap:8px;margin:9px 0;font-size:16px;}
-  .lab{width:88px;background:#eef2f7;border:1px solid #d3dde8;padding:6px 8px;font-size:15px;color:#33455c;text-align:center;flex:none;}
-  .sel{flex:1;border:1px solid #a9bccf;background:#fff;padding:6px 8px;display:flex;justify-content:space-between;align-items:center;}
-  .sel span.ar{color:#6d829a;font-size:12px;}
-  .btn{border:1px solid #7f96ae;background:linear-gradient(#fdfdfe,#e6ecf3);padding:6px 14px;font-size:15px;color:#22364c;border-radius:3px;}
+  .cb.on::after{content:"";position:absolute;left:3.5px;top:0;width:4px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(42deg);}
+  .mark{outline:3px solid var(--red);outline-offset:1px;border-radius:4px;}
+  .circ{border:3px solid var(--red);border-radius:50%/45%;padding:2px 6px;}
+  .row{display:flex;align-items:center;gap:6px;margin:7px 0;font-size:13.5px;}
+  .lab{width:74px;background:#eef2f7;border:1px solid #d3dde8;padding:5px 6px;font-size:13px;color:#33455c;text-align:center;flex:none;}
+  .sel{flex:1;border:1px solid #a9bccf;background:#fff;padding:5px 7px;display:flex;justify-content:space-between;align-items:center;min-width:0;}
+  .sel span.ar{color:#6d829a;font-size:11px;}
+  .ro{border:1px solid #d3dde8;background:#f3f6fa;color:#5b7089;padding:5px 7px;font-size:13px;}
+  .btn{border:1px solid #7f96ae;background:linear-gradient(#fdfdfe,#e6ecf3);padding:5px 12px;font-size:13.5px;color:#22364c;border-radius:3px;}
   .btn.pri{background:linear-gradient(#4a8ed0,#2b6cb8);border-color:#20558f;color:#fff;font-weight:700;}
-  .toolbar{display:flex;align-items:center;gap:10px;border:1px solid #c3d1e0;background:#f0f4f9;padding:6px 8px;}
-  .ico{width:36px;height:32px;border:1px solid #b6c6d7;background:#fff;border-radius:4px;display:flex;align-items:center;justify-content:center;font-size:18px;}
-  .pg{border:1px solid #b6c6d7;background:#fff;padding:3px 10px;font-size:15px;}
-  .tree{border:1px solid #cdd8e4;padding:8px;font-size:15px;color:#33455c;line-height:1.9;}
-  .prev{border:1px solid #cdd8e4;background:#fafcfe;padding:8px;height:96px;font-size:12px;color:#8ba0b5;line-height:1.5;overflow:hidden;}
-  .radio{display:inline-block;width:14px;height:14px;border:2px solid #7d8fa3;border-radius:50%;vertical-align:-2px;margin-right:6px;background:#fff;}
-  .radio.on{border-color:#2b6cb8;box-shadow:inset 0 0 0 3px #fff, inset 0 0 0 9px #2b6cb8;}
-  .list{border:1px solid #cdd8e4;height:124px;padding:6px 8px;font-size:14px;color:#33455c;line-height:1.8;}
-  .side{border:1px solid #cdd8e4;height:124px;padding:5px 8px;font-size:14px;color:#33455c;line-height:1.68;}
-  .cols{display:flex;gap:8px;}
-  .cols>*{flex:1;}
+  .toolbar{display:flex;align-items:center;gap:7px;border-bottom:1px solid #dbe3ec;background:#f6f8fb;padding:6px 7px;}
+  .ico{width:30px;height:27px;border:1px solid #c3d1e0;background:#fff;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:15px;}
+  .pg{border:1px solid #b6c6d7;background:#fff;padding:2px 8px;font-size:13px;}
+  .nav{color:#3f7cc4;font-size:13px;}
+  .tree{border:1px solid #cdd8e4;padding:6px 7px;font-size:13px;color:#33455c;line-height:1.75;}
+  .tree .on{background:#cfe2f6;}
+  .prev{border:1px solid #cdd8e4;background:#fafcfe;padding:7px;font-size:11px;color:#93a7bb;line-height:1.6;}
+  .radio{display:inline-block;width:13px;height:13px;border:1.5px solid #7d8fa3;border-radius:50%;vertical-align:-2px;margin-right:5px;background:#fff;}
+  .radio.on{border-color:#2b6cb8;box-shadow:inset 0 0 0 2.5px #fff, inset 0 0 0 8px #2b6cb8;}
+  .grp{border:1px solid #dbe3ec;border-radius:3px;padding:7px;font-size:13px;color:#33455c;}
+  .grp .t{color:#5b7089;font-size:12.5px;margin-bottom:5px;}
+  .cols{display:flex;gap:7px;}
+  .cols>*{flex:1;min-width:0;}
+
   .foot{margin-top:20px;background:#eef5fd;border:2px solid var(--line);border-radius:14px;padding:14px 20px;
-        font-size:21px;color:#22364c;letter-spacing:-.7px;display:flex;gap:26px;align-items:center;}
+        font-size:21px;color:#22364c;letter-spacing:-.7px;display:flex;gap:22px;align-items:center;}
   .foot .tip{font-weight:800;color:var(--navy);background:#fff;border:2px solid var(--line);border-radius:8px;padding:4px 14px;flex:none;}
 </style>
 
@@ -94,73 +103,80 @@
       <div class="st-head"><div class="num">01</div><div class="st-title">예산서 선택</div></div>
       <div class="shot">
         <div class="win">
-          <div class="win-bar"><span>예산서현황</span><span class="x">✕</span></div>
+          <div class="win-bar"><span>예산서현황 &nbsp;(○○초등학교 / A00FAB0104001)</span><span class="x">✕</span></div>
           <table class="grid">
-            <tr><th style="width:34px"></th><th style="text-align:left">보고서 분류</th></tr>
-            <tr><td><span class="cb"></span></td><td>1. 예산총칙</td></tr>
-            <tr><td><span class="cb"></span></td><td>2. 세입세출예산총괄</td></tr>
-            <tr class="mark"><td><span class="cb on"></span></td><td>3. 세입예산명세서</td></tr>
-            <tr class="mark"><td><span class="cb on"></span></td><td>4. 세출예산명세서</td></tr>
-            <tr><td><span class="cb"></span></td><td>5. 명시이월비 조서</td></tr>
-            <tr><td><span class="cb"></span></td><td>6. 채무부담행위 조서</td></tr>
+            <tr><th style="width:26px"><span class="cb"></span></th><th>분류</th><th>보고서</th></tr>
+            <tr><td><span class="cb"></span></td><td>1. 예산총칙</td><td class="rep">표지</td></tr>
+            <tr class="hl"><td><span class="cb"></span></td><td></td><td class="rep on">예산총칙</td></tr>
+            <tr><td><span class="cb"></span></td><td>2. 세입세출예산총괄</td><td class="rep">세입세출예산총괄</td></tr>
+            <tr><td class="mark"><span class="cb on"></span></td><td></td><td class="rep mark">세입예산명세서</td></tr>
+            <tr><td class="mark"><span class="cb on"></span></td><td></td><td class="rep mark">세출예산명세서</td></tr>
           </table>
         </div>
-        <div style="margin-top:10px;font-size:15px;color:#6b7f94;">※ 필요한 보고서를 여러 개 함께 선택할 수 있습니다.</div>
+        <div class="note">※ 분류마다 보고서가 여러 개 있으므로, 왼쪽 체크박스로 <b>필요한 보고서 줄</b>을 직접 선택합니다.</div>
       </div>
-      <div class="cap">예산서현황 화면에서 <b>세입예산명세서</b>와 <b>세출예산명세서</b>를 체크합니다.</div>
+      <div class="cap">예산서현황에서 <b>세입예산명세서</b>와 <b>세출예산명세서</b>를 체크합니다.</div>
     </div>
 
     <!-- 2 -->
     <div class="step">
-      <div class="st-head"><div class="num">02</div><div class="st-title">예산구분 선택 후 출력</div></div>
+      <div class="st-head"><div class="num">02</div><div class="st-title">예산구분 확인 후 출력</div></div>
       <div class="shot">
         <div class="win">
           <div class="win-bar"><span>조회 조건</span><span class="x">✕</span></div>
-          <div style="padding:10px 10px 12px;">
-            <div class="row"><div class="lab">회계연도</div><div class="sel">2026 <span class="ar">▼</span></div></div>
-            <div class="row"><div class="lab">예산구분</div><div class="sel">추경 2회 <span class="ar">▼</span></div></div>
-            <div class="row"><div class="lab">비교예산</div>
-              <div style="flex:1;font-size:15px;color:#33455c;">
-                <span class="radio"></span>본예산 &nbsp; <span class="radio on"></span>최종예산
-              </div>
+          <div style="padding:9px 9px 11px;">
+            <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+              <span class="btn pri mark">출력</span>
             </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-              <span class="btn">초기화</span><span class="btn pri mark">출력</span>
+            <div class="row"><div class="lab"><span style="color:#e0362c">*</span> 회계연도</div>
+              <div class="sel" style="max-width:120px;">2026 <span class="ar">▼</span></div><div style="flex:1"></div></div>
+            <div class="row" style="gap:5px;"><div class="lab" style="width:62px;font-size:12.5px;">예산구분</div>
+              <div class="sel" style="max-width:82px;font-size:12.5px;white-space:nowrap;padding:5px 5px;">추경2회 <span class="ar">▼</span></div>
+              <div class="ro" style="font-size:11px;padding:5px 3px;white-space:nowrap;">예산확정(결재승인)</div>
+              <div style="font-size:12px;color:#33455c;white-space:nowrap;"><span class="cb"></span> 총괄</div></div>
+            <div class="row"><div class="lab">전년예산</div>
+              <div style="flex:1;font-size:13.5px;color:#33455c;">
+                <span class="radio"></span>본예산 &nbsp;&nbsp; <span class="radio on"></span>최종예산
+              </div>
             </div>
           </div>
         </div>
-        <div style="margin-top:10px;font-size:15px;color:#6b7f94;">※ 01에서 선택한 보고서가 그대로 출력됩니다.</div>
+        <div class="note">※ 01에서 체크한 보고서가 그대로 출력됩니다. 예산구분(추경2회)이 맞는지 먼저 확인하세요.</div>
       </div>
-      <div class="cap">회계연도와 <b>예산구분</b>을 선택한 뒤 <b>[출력]</b> 버튼을 누릅니다.</div>
+      <div class="cap">회계연도와 <b>예산구분</b>을 확인한 뒤 오른쪽 위 <b>[출력]</b> 버튼을 누릅니다.</div>
     </div>
 
     <!-- 3 -->
     <div class="step">
-      <div class="st-head"><div class="num">03</div><div class="st-title">미리보기에서 인쇄</div></div>
+      <div class="st-head"><div class="num">03</div><div class="st-title">뷰어에서 인쇄 클릭</div></div>
       <div class="shot">
         <div class="win">
-          <div class="win-bar"><span>리포트 미리보기</span><span class="x">✕</span></div>
-          <div style="padding:8px;">
-            <div class="toolbar">
-              <div class="ico">💾</div><div class="ico mark">🖨</div>
-              <div style="flex:1"></div>
-              <span style="color:#6d829a;">◀</span><span class="pg">1</span><span style="color:#33455c;">/ 17</span><span style="color:#6d829a;">▶</span>
-            </div>
-            <div class="cols" style="margin-top:8px;">
+          <div class="win-bar"><span>오즈 리포트 뷰어</span><span class="x">─ □ ✕</span></div>
+          <div class="menu">파일(F) &nbsp; 보기(V) &nbsp; 도구(T) &nbsp; 도움말(H)</div>
+          <div class="toolbar">
+            <div class="ico">💾</div><div class="ico mark">🖨</div>
+            <span class="nav">|◀ ◀</span><span class="pg">1</span><span style="font-size:13px;">/ 17</span><span class="nav">▶ ▶|</span>
+            <div style="flex:1"></div>
+            <div class="sel" style="max-width:60px;padding:3px 5px;font-size:12px;">56% <span class="ar">▼</span></div>
+          </div>
+          <div style="padding:7px;">
+            <div class="cols">
               <div class="tree">
-                ▸ 예산서<br>
-                &nbsp;&nbsp;· 세입예산명세서<br>
-                &nbsp;&nbsp;· 세출예산명세서
+                ▤ Oz<br>
+                &nbsp;&nbsp;▪ 표지<br>
+                &nbsp;&nbsp;▪ 예산총칙<br>
+                &nbsp;&nbsp;▪ 세입예산명세서<br>
+                &nbsp;&nbsp;▪ 세출예산명세서
               </div>
               <div class="prev">
-                세입예산명세서<br>― ― ― ― ― ―<br>― ― ― ― ― ―<br>― ― ― ― ― ―<br>― ― ― ― ― ―
+                세입예산명세서<br>― ― ― ― ―<br>― ― ― ― ―<br>― ― ― ― ―<br>― ― ― ― ―<br>― ― ― ― ―
               </div>
             </div>
           </div>
         </div>
-        <div style="margin-top:10px;font-size:15px;color:#6b7f94;">※ 저장 아이콘이 아닌 <b style="color:#e0362c">인쇄 아이콘</b>을 눌러야 합니다.</div>
+        <div class="note">※ 왼쪽 <b>저장(💾)</b> 아이콘이 아니라 그 옆 <b>인쇄(🖨)</b> 아이콘을 눌러야 PDF로 저장됩니다.</div>
       </div>
-      <div class="cap">미리보기 창이 열리면 상단의 <span class="hot">인쇄 아이콘</span>을 클릭합니다.</div>
+      <div class="cap">오즈 리포트 뷰어가 열리면 <span class="hot">인쇄 아이콘</span>을 클릭합니다.</div>
     </div>
 
     <!-- 4 -->
@@ -169,22 +185,32 @@
       <div class="shot">
         <div class="win">
           <div class="win-bar"><span>인쇄</span><span class="x">✕</span></div>
-          <div style="padding:10px;">
-            <div style="font-size:15px;color:#33455c;margin-bottom:6px;">프린터</div>
-            <div class="row"><div class="lab" style="width:72px">이름(N)</div><div class="sel mark" style="font-size:14px">Microsoft Print to PDF <span class="ar">▼</span></div></div>
-            <div class="row"><div class="lab">상태</div><div style="flex:1;font-size:15px;color:#33455c;">준비됨</div></div>
-            <div style="font-size:15px;color:#33455c;margin:10px 0 6px;">인쇄 범위</div>
-            <div style="font-size:15px;color:#33455c;">
-              <span class="radio on"></span>모두(A) &nbsp;&nbsp; <span class="radio"></span>페이지 지정(G)
+          <div style="padding:9px;">
+            <div class="grp">
+              <div class="t">프린터</div>
+              <div class="row" style="margin:0;">
+                <div style="width:34px;font-size:13px;color:#33455c;flex:none;">이름</div>
+                <div class="sel mark">Microsoft Print to PDF <span class="ar">▼</span></div>
+                <span class="btn" style="padding:4px 8px;">속성</span>
+              </div>
+              <div style="margin-top:7px;text-align:right;font-size:13px;color:#33455c;"><span class="cb"></span> 파일로 인쇄</div>
             </div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-              <span class="btn pri mark">인쇄</span><span class="btn">취소</span>
+            <div class="cols" style="margin-top:8px;">
+              <div class="grp"><div class="t">용지 방향</div><span class="radio on"></span>세로 &nbsp;<span class="radio"></span>가로</div>
+              <div class="grp"><div class="t">인쇄 매수</div>매수 <span class="ro" style="padding:2px 10px;">1</span> 매</div>
+            </div>
+            <div class="grp" style="margin-top:8px;">
+              <div class="t">인쇄 범위</div>
+              <span class="radio on"></span>모두 &nbsp;&nbsp;<span class="radio"></span>현재 페이지<br>
+              <span class="radio" style="margin-top:6px;"></span>페이지 지정 : <span class="ro" style="padding:2px 22px;"></span>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:7px;margin-top:10px;">
+              <span class="btn">옵션</span><span class="btn pri mark">확인</span><span class="btn">취소</span>
             </div>
           </div>
         </div>
-        <div style="margin-top:10px;font-size:15px;color:#6b7f94;">※ 목록에 없으면 Windows 기능에서 추가합니다.</div>
       </div>
-      <div class="cap">프린터 이름에서 <b>‘Microsoft Print to PDF’</b>를 선택하고 <b>[인쇄]</b>를 누릅니다.</div>
+      <div class="cap">프린터 이름을 <b>‘Microsoft Print to PDF’</b>로 선택하고 <b>[확인]</b>을 누릅니다.</div>
     </div>
 
     <!-- 5 -->
@@ -192,35 +218,37 @@
       <div class="st-head"><div class="num">05</div><div class="st-title">PDF 저장</div></div>
       <div class="shot">
         <div class="win">
-          <div class="win-bar"><span>다른 이름으로 프린터 출력 저장</span><span class="x">✕</span></div>
-          <div style="padding:8px;">
-            <div style="border:1px solid #cdd8e4;background:#f7fafd;padding:5px 8px;font-size:15px;color:#33455c;">
-              ← → ↑ &nbsp; 내 PC › 문서 › 예산자료
+          <div class="win-bar"><span>다음 이름으로 프린터 출력 저장</span><span class="x">✕</span></div>
+          <div style="padding:7px;">
+            <div style="border:1px solid #cdd8e4;background:#f7fafd;padding:4px 7px;font-size:13px;color:#33455c;">
+              ← → ↑ &nbsp; 내 PC › 바탕 화면
             </div>
-            <div class="cols" style="margin-top:8px;">
-              <div class="side">
-                ☁ OneDrive<br>💻 내 PC<br>&nbsp;&nbsp;🗂 바탕 화면<br>&nbsp;&nbsp;📄 문서<br>&nbsp;&nbsp;⬇ 다운로드
-              </div>
-              <div class="list">
-                📄 2026_본예산.pdf<br>📄 2026_추경1회.pdf
-              </div>
+            <div style="margin-top:6px;font-size:13px;color:#33455c;">구성 ▾ &nbsp; 새 폴더</div>
+            <div class="tree" style="margin-top:6px;">
+              💻 내 PC<br>
+              &nbsp;&nbsp;📦 3D 개체 &nbsp;&nbsp; ⬇ 다운로드<br>
+              &nbsp;&nbsp;🎬 동영상 &nbsp;&nbsp; 📄 문서<br>
+              &nbsp;&nbsp;<span class="on">🖥 바탕 화면</span> &nbsp;&nbsp; 🖼 사진<br>
+              &nbsp;&nbsp;💽 로컬 디스크 (C:) &nbsp; (D:)
             </div>
-            <div class="row" style="margin-top:10px;"><div class="lab" style="width:104px">파일 이름(N)</div><div class="sel mark" style="font-size:14px">2026_추경2회_예산서</div></div>
-            <div class="row"><div class="lab" style="width:104px">파일 형식(T)</div><div class="sel">PDF 문서 (*.pdf) <span class="ar">▼</span></div></div>
-            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+            <div class="row" style="margin-top:9px;"><div class="lab" style="width:92px">파일 이름(N)</div>
+              <div class="sel mark">2026_추경2회_예산서</div></div>
+            <div class="row"><div class="lab" style="width:92px">파일 형식(T)</div>
+              <div class="sel">PDF 문서(*.pdf) <span class="ar">▼</span></div></div>
+            <div style="display:flex;justify-content:flex-end;gap:7px;margin-top:9px;">
               <span class="btn pri mark">저장</span><span class="btn">취소</span>
             </div>
           </div>
         </div>
       </div>
-      <div class="cap">저장 위치를 지정하고 <b>파일 이름</b>을 입력한 후 <b>[저장]</b>을 클릭합니다.</div>
+      <div class="cap">저장 위치(예: <b>바탕 화면</b>)를 지정하고 <b>파일 이름</b>을 입력한 후 <b>[저장]</b>을 클릭합니다.</div>
     </div>
 
   </div>
 
   <div class="foot">
     <span class="tip">확인</span>
-    <span>파일 형식은 <b>PDF 문서(*.pdf)</b>로 자동 지정됩니다. 저장이 끝나면 파일을 열어 <b>미리보기에서 본 페이지 수(예: 17쪽)</b>와 보고서 종류가 모두 들어갔는지 확인하세요.</span>
+    <span>파일 형식은 <b>PDF 문서(*.pdf)</b>로 자동 지정됩니다. 저장이 끝나면 파일을 열어 <b>뷰어에서 본 페이지 수(예: 17쪽)</b>와 선택한 보고서가 모두 들어갔는지 확인하세요.</span>
   </div>
 
  </div>
