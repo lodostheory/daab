@@ -283,10 +283,7 @@
           </tfoot>
         </table>
       </div>
-      <div id="portEmpty" class="empty">종목을 추가하세요. 아래 <b>예시 불러오기</b>로 바로 시작할 수도 있습니다.</div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn sm" data-preset="bluechip">예시: 대형주 5종목</button>
-      </div>
+      <div id="portEmpty" class="empty">위에서 종목을 검색해 추가하세요. 종목명 또는 6자리 코드로 찾을 수 있습니다.</div>
     </div>
 
     <div class="grid2">
@@ -2806,10 +2803,6 @@ async function updatePeriodBounds() {
   }
 }
 
-const PRESETS = {
-  bluechip: { name: '대형주 5종목', codes: ['005930', '000660', '005380', '105560', '035420'], cash: 40 },
-};
-
 /* ────────────────────────── 백테스트 실행 ────────────────────────── */
 
 function collectConfig() {
@@ -3678,19 +3671,6 @@ async function init() {
     state.cashWeight = Math.round((state.cashWeight / sum) * 1000) / 10;
     $('cashWeight').value = state.cashWeight;
     renderPort(); saveState();
-  });
-
-  document.querySelectorAll('[data-preset]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const p = PRESETS[b.dataset.preset];
-      state.holdings = p.codes.map((c) => ({ code: c, weight: 0 }));
-      state.cashWeight = p.cash;
-      $('cashWeight').value = p.cash;
-      equalizeIfNeeded();
-      state.live.shares = {};
-      state.live.prices = {};
-      renderPort(); saveState(); updatePeriodBounds();
-    });
   });
 
   $('runBacktest').addEventListener('click', onRunBacktest);

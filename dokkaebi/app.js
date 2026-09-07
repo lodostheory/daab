@@ -604,10 +604,6 @@ async function updatePeriodBounds() {
   }
 }
 
-const PRESETS = {
-  bluechip: { name: '대형주 5종목', codes: ['005930', '000660', '005380', '105560', '035420'], cash: 40 },
-};
-
 /* ────────────────────────── 백테스트 실행 ────────────────────────── */
 
 function collectConfig() {
@@ -1476,19 +1472,6 @@ async function init() {
     state.cashWeight = Math.round((state.cashWeight / sum) * 1000) / 10;
     $('cashWeight').value = state.cashWeight;
     renderPort(); saveState();
-  });
-
-  document.querySelectorAll('[data-preset]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const p = PRESETS[b.dataset.preset];
-      state.holdings = p.codes.map((c) => ({ code: c, weight: 0 }));
-      state.cashWeight = p.cash;
-      $('cashWeight').value = p.cash;
-      equalizeIfNeeded();
-      state.live.shares = {};
-      state.live.prices = {};
-      renderPort(); saveState(); updatePeriodBounds();
-    });
   });
 
   $('runBacktest').addEventListener('click', onRunBacktest);
