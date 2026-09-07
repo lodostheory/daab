@@ -1,0 +1,26 @@
+name: 시세 응답 형태 확인 (일회성 진단)
+
+# 개발 환경에서는 네이버에 접근할 수 없어 실시간 응답 형태를 볼 수 없다.
+# 이 워크플로는 러너에서 실제 응답을 받아 로그에 남기기만 한다. 아무것도 커밋하지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      codes:
+        description: '확인할 종목코드 (공백 구분)'
+        required: false
+        default: '005930 000660'
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths:
+      - 'scripts/probe-realtime.mjs'
+      - '.github/workflows/probe-realtime.yml'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: 네이버 응답 확인
+        run: node scripts/probe-realtime.mjs ${{ github.event.inputs.codes || '005930 000660' }}
