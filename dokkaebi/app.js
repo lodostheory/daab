@@ -564,7 +564,7 @@ const PRESETS = {
 
 function collectConfig() {
   state.cashWeight = Number($('cashWeight').value) || 0;
-  state.capital = Number($('capital').value) || 10000000;
+  state.capital = parseNum($('capital').value) || 10000000;
   state.integerShares = $('integerShares').checked;
   state.rule = {
     mode: $('ruleMode').value,
@@ -739,7 +739,7 @@ function drawCharts() {
   } else $('sweepChart').innerHTML = '';
 }
 
-/* ────────────────────────── 리밸런싱 알림 탭 ────────────────────────── */
+/* ──────────────────────────── 리밸런싱 탭 ──────────────────────────── */
 
 /*
  * 표를 매 입력마다 innerHTML 로 다시 그리면 타이핑 중인 입력칸이 파괴돼
@@ -753,8 +753,8 @@ function signalRowHtml(h) {
   const m = store.meta(h.code);
   return `<tr data-c="${h.code}">
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
-      <td><input type="number" class="sh-in" data-c="${h.code}" value="0" min="0" step="1" style="width:92px"></td>
-      <td><input type="text" class="px-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
+      <td><input type="text" class="sh-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:92px"></td>
+      <td><input type="text" class="px-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
       <td class="num v-val">-</td>
       <td class="num v-now">-</td>
       <td class="num dim v-tgt">-</td>
@@ -763,8 +763,8 @@ function signalRowHtml(h) {
 }
 
 function bindSignalInputs(tb) {
-  tb.querySelectorAll('.sh-in').forEach((i) => i.addEventListener('input', () => {
-    state.live.shares[i.dataset.c] = Number(i.value) || 0;
+  tb.querySelectorAll('.sh-in').forEach((i) => attachMoneyInput(i, (v) => {
+    state.live.shares[i.dataset.c] = v;
     saveState();
     refreshSignalCells();
   }));
@@ -779,7 +779,7 @@ function bindSignalInputs(tb) {
 function syncSignalInputs(tb) {
   const focused = document.activeElement;
   tb.querySelectorAll('.sh-in').forEach((i) => {
-    if (i !== focused) i.value = state.live.shares[i.dataset.c] || 0;
+    if (i !== focused) i.value = groupNum(state.live.shares[i.dataset.c] || 0);
   });
   tb.querySelectorAll('.px-in').forEach((i) => {
     if (i !== focused) i.value = groupNum(state.live.prices[i.dataset.c] || 0);
@@ -1277,18 +1277,20 @@ function renderDataBadge() {
 /* ────────────────────────────── 초기화 ────────────────────────────── */
 
 function bindConfigInputs() {
-  const ids = ['cashWeight', 'capital', 'ruleMode', 'rulePeriod', 'absBand', 'relBand', 'minHold',
+  const ids = ['cashWeight', 'ruleMode', 'rulePeriod', 'absBand', 'relBand', 'minHold',
     'buyBps', 'sellBps', 'taxBps', 'slipBps', 'cashYield', 'startDate', 'endDate'];
   for (const id of ids) {
     $(id).addEventListener('change', () => { collectConfig(); updateSum(); });
   }
   $('cashWeight').addEventListener('input', updateSum);
+  // 초기자본은 쉼표가 붙는 text 라 change 목록이 아니라 여기서 따로 받는다
+  attachMoneyInput($('capital'), () => { collectConfig(); updateSum(); });
   $('integerShares').addEventListener('change', () => { state.integerShares = $('integerShares').checked; saveState(); });
 }
 
 function applyStateToInputs() {
   $('cashWeight').value = state.cashWeight;
-  $('capital').value = state.capital;
+  $('capital').value = groupNum(state.capital);
   $('integerShares').checked = state.integerShares;
   $('ruleMode').value = state.rule.mode;
   $('rulePeriod').value = state.rule.period;
