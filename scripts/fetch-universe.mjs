@@ -46,8 +46,10 @@ const capOf = (s) => Number(String(s ?? '').replace(/[^\d]/g, '')) || 0;
 
 async function fetchMarket(market, want) {
   const out = [];
-  const pages = Math.ceil(want / PAGE_SIZE);
-  for (let page = 1; page <= pages; page++) {
+  // ETF·ETN 을 걸러낸 뒤 개수를 세므로, want 를 채울 때까지 페이지를 더 넘긴다.
+  // 걸러내기 전 기준으로 페이지 수를 정하면 요청한 개수보다 적게 나온다.
+  const MAX_PAGES = Math.ceil(want / PAGE_SIZE) + 5;
+  for (let page = 1; page <= MAX_PAGES && out.length < want; page++) {
     const url = `https://m.stock.naver.com/api/stocks/marketValue/${market}?page=${page}&pageSize=${PAGE_SIZE}`;
     const res = await fetch(url, {
       headers: { 'User-Agent': UA, Referer: `https://m.stock.naver.com/domestic/capitalization/${market}` },
@@ -69,8 +71,11 @@ async function fetchMarket(market, want) {
         cap: capOf(r.marketValue),
       });
     }
-    process.stdout.write(`  ${market} ${page}/${pages}페이지 — 누적 ${out.length}종목\n`);
-    if (page < pages) await sleep(DELAY_MS);
+    process.stdout.write(`  ${market} ${page}페이지 — 누적 ${out.length}/${want}종목\n`);
+    if (out.length < want) await sleep(DELAY_MS);
+  }
+  if (out.length < want) {
+    console.log(`  ⚠ ${market}: ${want}종목을 요청했으나 ${out.length}종목만 받았습니다 (목록이 그만큼뿐).`);
   }
   return out.slice(0, want);
 }
