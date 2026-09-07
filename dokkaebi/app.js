@@ -968,16 +968,25 @@ function notifyState() {
   b.classList.toggle('primary', g);
 }
 
-function checkAndNotify(manual = false) {
+/*
+ * 밴드를 벗어났으면 브라우저 알림을 띄운다. 화면 갱신은 하지 않는다 —
+ * 주문 지시서는 입력이 바뀔 때마다(refreshSignalCells) 그리고 시세를 새로
+ * 받을 때마다(renderSignal) 이미 다시 그려진다.
+ *
+ * 예전에는 '지금 점검하기' 버튼이 이 함수를 manual=true 로 불렀다. 그 플래그가
+ * 하는 일은 '같은 이탈에 대해 알림을 다시 띄우는 것' 하나뿐이었는데, 버튼을
+ * 누르는 사람은 이미 화면을 보고 있으므로 알림이 의미가 없었다. 계산과 표
+ * 갱신은 그때도 중복이었다. 그래서 버튼과 함께 걷어냈다.
+ */
+function notifyIfBreached() {
   if (!state.holdings.length) return;
   const res = currentOrders();
-  renderOrders(res);
 
   if (!res.breached) { lastNotifyKey = ''; return; }
   const breached = res.rows.filter((r) => r.breached);
   const worst = breached.reduce((a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), null) || res.rows[0];
   const key = breached.map((r) => r.code + Math.round(r.driftRel)).join('|');
-  if (!manual && key === lastNotifyKey) return;
+  if (key === lastNotifyKey) return;      // 같은 이탈을 반복해 알리지 않는다
   lastNotifyKey = key;
 
   if ('Notification' in window && Notification.permission === 'granted') {
@@ -992,7 +1001,7 @@ function checkAndNotify(manual = false) {
 
 /* ───────────────────── 장중 자동 갱신 (실시간) ───────────────────── */
 /*
- * 예전 구현은 10분마다 checkAndNotify 만 불렀다. 가격을 새로 받지 않으니
+ * 예전 구현은 10분마다 이탈 판정만 다시 했다. 가격을 새로 받지 않으니
  * 같은 값으로 같은 계산을 반복할 뿐 아무 의미가 없었다. 이제는 장 시간에만
  * 실제로 시세를 다시 받아 오고, 그 값으로 이탈을 판정한다.
  *
@@ -1044,7 +1053,7 @@ async function autoTick(force = false) {
     const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
-      checkAndNotify(false);
+      notifyIfBreached();
       setAutoNote(open
         ? `${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`
         : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 자동으로 갱신합니다. (서울 ${kstClock()})`);
@@ -1422,7 +1431,6 @@ async function init() {
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   }, { allowNegative: true });
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
-  $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked, true, true));
   $('autoSec').addEventListener('change', (e) => {
