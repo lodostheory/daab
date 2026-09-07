@@ -452,7 +452,7 @@
     <div class="card">
       <h2>켈리 비중 계산</h2>
       <p class="hint">
-        ① 포트폴리오 탭에 담은 종목의 과거 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
+        ① 포트폴리오 탭에 담은 종목의 <b>추정 기간</b> 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
         기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
         실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.
       </p>
@@ -482,7 +482,32 @@
           <label class="f" for="kellyMax">최대 주식비중(%)</label>
           <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
         </div>
+        <div class="field">
+          <label class="f" for="kellyPeriod">추정 기간</label>
+          <select id="kellyPeriod">
+            <option value="1y">최근 1년</option>
+            <option value="2y">최근 2년</option>
+            <option value="3y">최근 3년</option>
+            <option value="5y">최근 5년</option>
+            <option value="all" selected>전체 기간</option>
+            <option value="custom">직접 지정</option>
+          </select>
+        </div>
+        <div class="field hide" id="kellyStartWrap">
+          <label class="f" for="kellyStart">시작</label>
+          <input type="date" id="kellyStart">
+        </div>
+        <div class="field hide" id="kellyEndWrap">
+          <label class="f" for="kellyEnd">종료</label>
+          <input type="date" id="kellyEnd">
+        </div>
       </div>
+      <p class="hint" style="margin-top:8px">
+        <b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ② 백테스트 기간과는 <b>별개</b>로 동작합니다.
+        길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
+        반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
+        <b>날짜와 표본 일수</b>로 표시됩니다.
+      </p>
       <label class="chk" style="margin-top:2px">
         <input type="checkbox" id="kellyLongOnly" checked> 공매도 없이 계산 (음수 비중 종목은 제외)
       </label>
