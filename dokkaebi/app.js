@@ -26,6 +26,37 @@ const PALETTE = ['#3b5bdb', '#c0392b', '#1f7a4d', '#b7791f', '#7b4fbf', '#0e8ea3
 
 const won = (v) => Math.round(v).toLocaleString('ko-KR');
 
+/* ─────────────────── 천 단위 쉼표가 붙는 금액 입력칸 ───────────────────
+ * <input type="number"> 는 쉼표를 표시할 수 없다. 브라우저가 "265,500" 을
+ * 유효한 값으로 인정하지 않아 value 가 통째로 비어 버린다. 그래서 text 로
+ * 두고 서식을 직접 넣는다. 대신 숫자만 통과시키고 inputmode 로 모바일에서
+ * 숫자 키패드가 뜨게 한다.
+ */
+const onlyDigits = (s) => String(s ?? '').replace(/[^\d]/g, '');
+const groupNum = (v) => {
+  const d = onlyDigits(v).replace(/^0+(?=\d)/, '');
+  return d ? Number(d).toLocaleString('ko-KR') : '';
+};
+const parseNum = (s) => Number(onlyDigits(s)) || 0;
+
+/**
+ * 입력 중에도 쉼표를 유지한다. 서식을 다시 넣으면 캐럿이 끝으로 튀므로,
+ * 커서 앞의 '숫자 개수'를 세어 두었다가 같은 자리에 되돌려 놓는다.
+ */
+function attachMoneyInput(el, onChange) {
+  el.addEventListener('input', () => {
+    const before = onlyDigits(el.value.slice(0, el.selectionStart ?? el.value.length)).length;
+    el.value = groupNum(el.value);
+    let pos = 0, seen = 0;
+    while (pos < el.value.length && seen < before) {
+      if (/\d/.test(el.value[pos])) seen++;
+      pos++;
+    }
+    try { el.setSelectionRange(pos, pos); } catch { /* 지원 안 하면 무시 */ }
+    onChange(parseNum(el.value));
+  });
+}
+
 /** 지표 카드처럼 폭이 좁은 곳에서 쓰는 축약 금액 표기 (1,299만원 / 1.25억원) */
 function wonShort(v) {
   const a = Math.abs(v);
@@ -186,6 +217,7 @@ function replaceState(incoming = {}) {
   renderSignal();
   updatePeriodBounds();
   setAutoCheck(state.autoCheck, false);
+  signalRowsKey = '';        // 계정이 바뀌면 표를 새로 만든다
   cloudLoading = false;
   stateDirty = false;
 }
@@ -709,15 +741,78 @@ function drawCharts() {
 
 /* ────────────────────────── 리밸런싱 알림 탭 ────────────────────────── */
 
+/*
+ * 표를 매 입력마다 innerHTML 로 다시 그리면 타이핑 중인 입력칸이 파괴돼
+ * 포커스를 잃는다. 실제로 현재가 칸에 "265500" 을 치면 "2" 만 남았다.
+ * 그래서 행 골격은 종목 구성이 바뀔 때만 다시 만들고, 값과 계산 결과는
+ * 제자리에서 갱신한다.
+ */
+let signalRowsKey = '';
+
+function signalRowHtml(h) {
+  const m = store.meta(h.code);
+  return `<tr data-c="${h.code}">
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
+      <td><input type="number" class="sh-in" data-c="${h.code}" value="0" min="0" step="1" style="width:92px"></td>
+      <td><input type="text" class="px-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
+      <td class="num v-val">-</td>
+      <td class="num v-now">-</td>
+      <td class="num dim v-tgt">-</td>
+      <td class="num dim v-drift">-</td>
+    </tr>`;
+}
+
+function bindSignalInputs(tb) {
+  tb.querySelectorAll('.sh-in').forEach((i) => i.addEventListener('input', () => {
+    state.live.shares[i.dataset.c] = Number(i.value) || 0;
+    saveState();
+    refreshSignalCells();
+  }));
+  tb.querySelectorAll('.px-in').forEach((i) => attachMoneyInput(i, (v) => {
+    state.live.prices[i.dataset.c] = v;
+    saveState();
+    refreshSignalCells();
+  }));
+}
+
+/** 상태 → 입력칸. 지금 타이핑 중인 칸은 건드리지 않는다 */
+function syncSignalInputs(tb) {
+  const focused = document.activeElement;
+  tb.querySelectorAll('.sh-in').forEach((i) => {
+    if (i !== focused) i.value = state.live.shares[i.dataset.c] || 0;
+  });
+  tb.querySelectorAll('.px-in').forEach((i) => {
+    if (i !== focused) i.value = groupNum(state.live.prices[i.dataset.c] || 0);
+  });
+}
+
+/** 계산 결과 칸만 갱신한다. 입력칸은 손대지 않는다 */
+function refreshSignalCells() {
+  const tb = $('holdTable').querySelector('tbody');
+  const res = currentOrders();
+  for (const tr of tb.querySelectorAll('tr[data-c]')) {
+    const row = res.rows.find((r) => r.code === tr.dataset.c);
+    const drift = row ? row.driftRel : 0;
+    tr.querySelector('.v-val').textContent = won(row ? row.value : 0);
+    tr.querySelector('.v-now').textContent = row ? pct(row.weightNow, 1) : '-';
+    tr.querySelector('.v-tgt').textContent = row ? pct(row.weightTarget, 1) : '-';
+    const d = tr.querySelector('.v-drift');
+    d.textContent = `${drift >= 0 ? '+' : ''}${drift.toFixed(1)}%`;
+    d.className = 'num v-drift ' + (row && row.breached ? (drift > 0 ? 'pos' : 'neg') : 'dim');
+    d.title = `절대 편차 ${row ? (row.driftAbs >= 0 ? '+' : '') + row.driftAbs.toFixed(1) : '0'}%p`;
+  }
+  renderOrders(res);
+}
+
 async function renderSignal() {
   const codes = state.holdings.map((h) => h.code);
   $('signalEmpty').classList.toggle('hide', codes.length > 0);
   $('signalBody').classList.toggle('hide', codes.length === 0);
-  if (!codes.length) return;
+  if (!codes.length) { signalRowsKey = ''; return; }
 
   collectConfig();
 
-  // 현재가 기본값 = 최신 종가
+  // 현재가를 비워 두면 저장된 최신 종가로 채운다
   const map = await store.seriesMap(codes);
   for (const c of codes) {
     if (!state.live.prices[c]) {
@@ -728,32 +823,14 @@ async function renderSignal() {
   }
 
   const tb = $('holdTable').querySelector('tbody');
-  const res = currentOrders();
-
-  tb.innerHTML = state.holdings.map((h) => {
-    const m = store.meta(h.code);
-    const row = res.rows.find((r) => r.code === h.code);
-    const drift = row ? row.driftRel : 0;
-    return `<tr>
-      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
-      <td><input type="number" class="sh-in" data-c="${h.code}" value="${state.live.shares[h.code] || 0}" min="0" step="1" style="width:92px"></td>
-      <td><input type="number" class="px-in" data-c="${h.code}" value="${state.live.prices[h.code] || 0}" min="0" step="10" style="width:104px"></td>
-      <td class="num">${won(row ? row.value : 0)}</td>
-      <td class="num">${row ? pct(row.weightNow, 1) : '-'}</td>
-      <td class="num dim">${row ? pct(row.weightTarget, 1) : '-'}</td>
-      <td class="num ${row && row.breached ? (drift > 0 ? 'pos' : 'neg') : 'dim'}"
-          title="절대 편차 ${row ? (row.driftAbs >= 0 ? '+' : '') + row.driftAbs.toFixed(1) : '0'}%p">${drift >= 0 ? '+' : ''}${drift.toFixed(1)}%</td>
-    </tr>`;
-  }).join('');
-
-  tb.querySelectorAll('.sh-in').forEach((i) => i.addEventListener('input', () => {
-    state.live.shares[i.dataset.c] = Number(i.value) || 0; saveState(); renderSignal();
-  }));
-  tb.querySelectorAll('.px-in').forEach((i) => i.addEventListener('input', () => {
-    state.live.prices[i.dataset.c] = Number(i.value) || 0; saveState(); renderSignal();
-  }));
-
-  renderOrders(res);
+  const key = codes.join(',');
+  if (key !== signalRowsKey) {
+    signalRowsKey = key;
+    tb.innerHTML = state.holdings.map(signalRowHtml).join('');
+    bindSignalInputs(tb);
+  }
+  syncSignalInputs(tb);
+  refreshSignalCells();
 }
 
 function currentOrders() {
@@ -954,7 +1031,8 @@ function setAutoCheck(on, save = true) {
 /*
  * 브라우저에서 네이버를 직접 부르면 CORS 에 막힌다. 배포된 워커의 /api/price
  * 가 서버 쪽에서 대신 받아 준다. 이 경로가 없는 환경(로컬 정적 서버, 단일
- * 파일 버전)에서는 실패하므로, 저장된 종가로 채우는 기존 버튼을 남겨 둔다.
+ * 파일 버전)에서는 실패한다. 그때는 저장된 최신 종가가 자동으로 채워져 있으므로
+ * 필요하면 직접 고쳐 쓰면 된다.
  */
 
 function setLiveNote(text, kind = '') {
@@ -1009,7 +1087,7 @@ async function fillLivePrices({ auto = false } = {}) {
     } else {
       setLiveNote(
         `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-        '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
+        '배포된 주소가 아니면 이 기능이 없습니다 — 저장된 최신 종가가 채워져 있으니 직접 고쳐 쓰세요.',
         'err'
       );
     }
@@ -1222,7 +1300,7 @@ function applyStateToInputs() {
   $('taxBps').value = state.costs.taxBps;
   $('slipBps').value = state.costs.slippageBps;
   $('cashYield').value = state.cashYieldPct;
-  $('holdCash').value = state.live.cash;
+  $('holdCash').value = groupNum(state.live.cash);
   const kf = String(state.kelly.fraction);
   const preset = ['1', '0.5', '0.25'].includes(kf);
   $('kellyFraction').value = preset ? kf : 'custom';
@@ -1295,37 +1373,12 @@ async function init() {
   $('applyKelly').addEventListener('click', applyKellyWeights);
   $('logScale').addEventListener('change', drawCharts);
 
-  $('holdCash').addEventListener('input', () => {
-    state.live.cash = Number($('holdCash').value) || 0; saveState(); renderSignal();
+  attachMoneyInput($('holdCash'), (v) => {
+    state.live.cash = v;
+    saveState();
+    refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   });
   $('fillLive').addEventListener('click', () => fillLivePrices());
-  $('fillLatest').addEventListener('click', async () => {
-    const codes = state.holdings.map((h) => h.code);
-    const map = await store.seriesMap(codes);
-    for (const c of codes) state.live.prices[c] = map[c].close[map[c].close.length - 1];
-    saveState(); renderSignal();
-  });
-  $('seedFromTarget').addEventListener('click', () => {
-    // 목표비중대로 보유했다고 가정하고 수량을 채워 넣는다 (처음 써보는 사용자용)
-    const cap = state.capital;
-    const rawPct = {};
-    state.holdings.forEach((h) => { rawPct[h.code] = h.weight || 0; });
-    const { targets } = normalizeWeights(rawPct, state.cashWeight);
-    let spent = 0;
-    for (const h of state.holdings) {
-      const px = state.live.prices[h.code] || 1;
-      const q = Math.floor((targets[h.code] * cap) / px);
-      state.live.shares[h.code] = q;
-      spent += q * px;
-    }
-    // 정수 주수로 내림한 만큼의 잔돈은 현금에 남긴다 (총자산 = 초기자본 유지)
-    state.live.cash = Math.max(0, Math.round(cap - spent));
-    if (Object.values(state.live.shares).some((q) => q === 0)) {
-      alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
-    }
-    $('holdCash').value = state.live.cash;
-    saveState(); renderSignal();
-  });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
