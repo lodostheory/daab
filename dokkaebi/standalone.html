@@ -55,6 +55,8 @@
   .auth-meta span{font-size:12px;font-weight:600}
   .auth-sync{font-size:11px;font-weight:500;opacity:.78}
   .auth-sync.err{color:#ffc9c4;opacity:1}
+  /* 금액·수량 입력은 자릿수를 눈으로 맞출 수 있게 오른쪽 정렬 */
+  .num-in{text-align:right}
   .guest-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
     margin:14px 0 -2px;padding:10px 14px;border-radius:10px;
     background:#fff8e1;border:1px solid #f0d48a;color:#6b4e00;font-size:13px}
@@ -231,8 +233,8 @@
   <nav class="tabs">
     <button data-tab="port" class="on">① 포트폴리오</button>
     <button data-tab="back">② 백테스트</button>
-    <button data-tab="signal">③ 리밸런싱 알림</button>
-    <button data-tab="kelly">④ 켈리 비중</button>
+    <button data-tab="kelly">③ 켈리 비중</button>
+    <button data-tab="signal">④ 리밸런싱</button>
     <button data-tab="about">이론 설명</button>
   </nav>
 
@@ -337,7 +339,7 @@
         <div class="fields">
           <div class="field">
             <label class="f" for="capital">초기 자본(원)</label>
-            <input type="number" id="capital" value="10000000" min="100000" step="1000000">
+            <input type="text" id="capital" inputmode="numeric" value="10,000,000" autocomplete="off" class="num-in">
           </div>
           <div class="field">
             <label class="f" for="buyBps">매수 수수료(bp)</label>
@@ -437,79 +439,7 @@
     </div>
   </section>
 
-  <!-- ═══════════ ③ 리밸런싱 알림 ═══════════ -->
-  <section id="tab-signal" class="hide">
-    <div id="signalEmpty" class="empty">① 포트폴리오 탭에서 종목을 먼저 구성하세요.</div>
-
-    <div id="signalBody" class="hide">
-      <div id="signalStatus" class="status-big ok">
-        <span class="ico">✅</span>
-        <div><div class="t">계산 대기</div><div class="s">아래에 실제 보유 수량과 현금을 입력하세요.</div></div>
-      </div>
-
-      <div class="card">
-        <h2>현재 보유 현황</h2>
-        <p class="hint">
-          실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
-          <b>네이버 현재가 불러오기</b>를 누르면 장중 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
-          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 비워 두면 저장된 최신 종가가 자동으로 채워지고, 직접 고쳐도 됩니다.
-          <b>장중 자동 갱신</b>을 켜 두면 평일 09:00~15:30(서울) 동안 정해진 주기로 현재가를 다시 받아
-          이탈을 판정하고, 밴드를 벗어나면 곧바로 브라우저 알림을 띄웁니다. 장 밖에서는 요청을 보내지 않습니다.
-        </p>
-        <div class="row" style="margin-bottom:10px">
-          <button class="btn sm primary" id="fillLive">🔄 네이버 현재가 불러오기</button>
-          <div class="spacer"></div>
-          <div style="width:190px">
-            <label class="f" for="holdCash">보유 현금(원)</label>
-            <input type="text" id="holdCash" inputmode="numeric" value="4,000,000" autocomplete="off">
-          </div>
-        </div>
-        <div class="tbl-wrap">
-          <table id="holdTable">
-            <thead>
-              <tr><th class="l">종목</th><th>보유 주수</th><th>현재가(원)</th><th>평가금액</th><th>현재비중</th><th>목표</th><th>이탈</th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <span class="dim" id="liveNote" style="font-size:12.5px"></span>
-        </div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn primary" id="checkNow">🔍 지금 점검하기</button>
-          <button class="btn" id="notifyToggle">🔔 브라우저 알림 켜기</button>
-          <label class="chk"><input type="checkbox" id="autoCheck"> 장중 자동 갱신</label>
-          <select id="autoSec" style="width:118px">
-            <option value="15">15초마다</option>
-            <option value="30" selected>30초마다</option>
-            <option value="60">1분마다</option>
-            <option value="180">3분마다</option>
-          </select>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <span class="dim" id="autoNote" style="font-size:12.5px"></span>
-        </div>
-      </div>
-
-      <div class="card" id="orderCard">
-        <h2>주문 지시서</h2>
-        <p class="hint">정수 주수 기준으로 목표비중에 가장 가깝게 맞추는 주문입니다. 매도에는 증권거래세가 포함됩니다.</p>
-        <div class="tbl-wrap">
-          <table id="orderTable">
-            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="metrics" id="orderSummary" style="margin-top:14px"></div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn sm" id="copyOrders">📋 주문 내역 복사</button>
-          <span class="dim" id="copyNote"></span>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ ④ 켈리 비중 ═══════════ -->
+  <!-- ═══════════ ③ 켈리 비중 ═══════════ -->
   <section id="tab-kelly" class="hide">
     <div class="banner warn">
       <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
@@ -607,6 +537,77 @@
     </div>
   </section>
 
+  <!-- ═══════════ ④ 리밸런싱 ═══════════ -->
+  <section id="tab-signal" class="hide">
+    <div id="signalEmpty" class="empty">① 포트폴리오 탭에서 종목을 먼저 구성하세요.</div>
+
+    <div id="signalBody" class="hide">
+      <div id="signalStatus" class="status-big ok">
+        <span class="ico">✅</span>
+        <div><div class="t">계산 대기</div><div class="s">아래에 실제 보유 수량과 현금을 입력하세요.</div></div>
+      </div>
+
+      <div class="card">
+        <h2>현재 보유 현황</h2>
+        <p class="hint">
+          실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
+          현재가는 <b>저장된 최신 종가</b>로 채워져 있으며 직접 고쳐도 됩니다.
+          아래 <b>장중 자동 갱신</b>을 켜면 네이버 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
+          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). <b>켤 때 한 번 즉시 받아오고</b>, 그 뒤로는
+          평일 09:00~15:30(서울) 동안 정해진 주기로 다시 받아 이탈을 판정하며, 밴드를 벗어나면 브라우저
+          알림을 띄웁니다. 장 밖에서는 값이 움직이지 않으므로 요청을 보내지 않습니다.
+        </p>
+        <div class="row" style="margin-bottom:10px">
+          <div style="width:190px">
+            <label class="f" for="holdCash">보유 현금(원)</label>
+            <input type="text" id="holdCash" inputmode="numeric" value="4,000,000" autocomplete="off" class="num-in">
+          </div>
+        </div>
+        <div class="tbl-wrap">
+          <table id="holdTable">
+            <thead>
+              <tr><th class="l">종목</th><th>보유 주수</th><th>현재가(원)</th><th>평가금액</th><th>현재비중</th><th>목표</th><th>이탈</th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="liveNote" style="font-size:12.5px"></span>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary" id="checkNow">🔍 지금 점검하기</button>
+          <button class="btn" id="notifyToggle">🔔 브라우저 알림 켜기</button>
+          <label class="chk"><input type="checkbox" id="autoCheck"> 장중 자동 갱신</label>
+          <select id="autoSec" style="width:118px">
+            <option value="15">15초마다</option>
+            <option value="30" selected>30초마다</option>
+            <option value="60">1분마다</option>
+            <option value="180">3분마다</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="autoNote" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
+      <div class="card" id="orderCard">
+        <h2>주문 지시서</h2>
+        <p class="hint">정수 주수 기준으로 목표비중에 가장 가깝게 맞추는 주문입니다. 매도에는 증권거래세가 포함됩니다.</p>
+        <div class="tbl-wrap">
+          <table id="orderTable">
+            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="metrics" id="orderSummary" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sm" id="copyOrders">📋 주문 내역 복사</button>
+          <span class="dim" id="copyNote"></span>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ═══════════ 이론 설명 ═══════════ -->
   <section id="tab-about" class="hide">
     <div class="card">
@@ -698,7 +699,7 @@
         상관관계가 높은 종목을 함께 담으면 Σ⁻¹ 가 불안정해져 비중이 튀므로 이 앱은
         <b>공분산 축소(shrinkage)</b> 를 겁니다. 국내 개별주는 공매도·레버리지가 제약되므로
         비중은 <b>0 이상, 합계 100% 이하</b>로 자릅니다 — 이 상한에 걸리면 위의
-        <b>2c − c²</b> 항등식은 성립하지 않고, ④ 탭은 이론값 대신 <b>실제 계산값</b>을 보여줍니다.
+        <b>2c − c²</b> 항등식은 성립하지 않고, ③ 탭은 이론값 대신 <b>실제 계산값</b>을 보여줍니다.
         무엇보다 켈리가 파산을 피해 주는 것은 <b>모형이 파산 시나리오를 담고 있을 때</b>뿐입니다.
         일별 수익률에 정규분포를 씌우면 <b>상장폐지는 모형 안에 존재하지 않습니다.</b>
         켈리가 계산해 준 비중은 상한이지 목표가 아니라고 보는 편이 안전합니다.
@@ -2713,7 +2714,7 @@ const PRESETS = {
 
 function collectConfig() {
   state.cashWeight = Number($('cashWeight').value) || 0;
-  state.capital = Number($('capital').value) || 10000000;
+  state.capital = parseNum($('capital').value) || 10000000;
   state.integerShares = $('integerShares').checked;
   state.rule = {
     mode: $('ruleMode').value,
@@ -2888,7 +2889,7 @@ function drawCharts() {
   } else $('sweepChart').innerHTML = '';
 }
 
-/* ────────────────────────── 리밸런싱 알림 탭 ────────────────────────── */
+/* ──────────────────────────── 리밸런싱 탭 ──────────────────────────── */
 
 /*
  * 표를 매 입력마다 innerHTML 로 다시 그리면 타이핑 중인 입력칸이 파괴돼
@@ -2902,8 +2903,8 @@ function signalRowHtml(h) {
   const m = store.meta(h.code);
   return `<tr data-c="${h.code}">
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
-      <td><input type="number" class="sh-in" data-c="${h.code}" value="0" min="0" step="1" style="width:92px"></td>
-      <td><input type="text" class="px-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
+      <td><input type="text" class="sh-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:92px"></td>
+      <td><input type="text" class="px-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
       <td class="num v-val">-</td>
       <td class="num v-now">-</td>
       <td class="num dim v-tgt">-</td>
@@ -2912,8 +2913,8 @@ function signalRowHtml(h) {
 }
 
 function bindSignalInputs(tb) {
-  tb.querySelectorAll('.sh-in').forEach((i) => i.addEventListener('input', () => {
-    state.live.shares[i.dataset.c] = Number(i.value) || 0;
+  tb.querySelectorAll('.sh-in').forEach((i) => attachMoneyInput(i, (v) => {
+    state.live.shares[i.dataset.c] = v;
     saveState();
     refreshSignalCells();
   }));
@@ -2928,7 +2929,7 @@ function bindSignalInputs(tb) {
 function syncSignalInputs(tb) {
   const focused = document.activeElement;
   tb.querySelectorAll('.sh-in').forEach((i) => {
-    if (i !== focused) i.value = state.live.shares[i.dataset.c] || 0;
+    if (i !== focused) i.value = groupNum(state.live.shares[i.dataset.c] || 0);
   });
   tb.querySelectorAll('.px-in').forEach((i) => {
     if (i !== focused) i.value = groupNum(state.live.prices[i.dataset.c] || 0);
@@ -3128,13 +3129,20 @@ function autoIntervalMs() {
   return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
 }
 
-async function autoTick() {
+/**
+ * @param {boolean} force 장 시간이 아니어도 한 번 받아온다.
+ *   스위치를 켜는 순간에만 쓴다. 사용자가 방금 "시세를 달라"고 한 것이므로
+ *   장 밖이라도 한 번은 응답해야 한다. 예전의 '네이버 현재가 불러오기'
+ *   버튼이 하던 일을 이 한 번이 대신한다. 이후 반복 조회는 장 시간에만 돈다.
+ */
+async function autoTick(force = false) {
   if (!state.autoCheck || autoBusy) return;
   // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
-  if (typeof document !== 'undefined' && document.hidden) return;
+  if (!force && typeof document !== 'undefined' && document.hidden) return;
 
   const st = marketStatus();
-  if (!shouldPoll()) {
+  const open = shouldPoll();
+  if (!open && !force) {
     setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
     return;
   }
@@ -3145,11 +3153,13 @@ async function autoTick() {
 
   autoBusy = true;
   try {
-    const ok = await fillLivePrices({ auto: true });
+    const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
       checkAndNotify(false);
-      setAutoNote(`${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`);
+      setAutoNote(open
+        ? `${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`
+        : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 자동으로 갱신합니다. (서울 ${kstClock()})`);
       return;
     }
     autoFails++;
@@ -3166,13 +3176,18 @@ async function autoTick() {
   }
 }
 
-function setAutoCheck(on, save = true) {
+/**
+ * @param {boolean} force 켜는 즉시 장 시간이 아니어도 한 번 받아올지.
+ *   사용자가 스위치를 직접 켰을 때만 true 다. 주기를 바꿔 타이머를 다시
+ *   거는 경우나 저장된 설정을 복원하는 경우에는 불필요한 요청을 만들지 않는다.
+ */
+function setAutoCheck(on, save = true, force = false) {
   state.autoCheck = on;
   if (save) saveState();
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   autoFails = 0;
   if (!on) { setAutoNote(''); return; }
-  autoTick();                                   // 켠 즉시 한 번
+  autoTick(force);                              // 켠 즉시 한 번
   autoTimer = setInterval(autoTick, autoIntervalMs());
 }
 
@@ -3182,6 +3197,9 @@ function setAutoCheck(on, save = true) {
  * 가 서버 쪽에서 대신 받아 준다. 이 경로가 없는 환경(로컬 정적 서버, 단일
  * 파일 버전)에서는 실패한다. 그때는 저장된 최신 종가가 자동으로 채워져 있으므로
  * 필요하면 직접 고쳐 쓰면 된다.
+ *
+ * 부르는 곳은 자동 갱신 하나뿐이다. 예전에는 '네이버 현재가 불러오기' 버튼이
+ * 따로 있었지만, 자동 갱신을 켜는 순간 한 번 받아오게 하면서 없앴다.
  */
 
 function setLiveNote(text, kind = '') {
@@ -3192,17 +3210,9 @@ function setLiveNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-async function fillLivePrices({ auto = false } = {}) {
+async function fillLivePrices() {
   const codes = state.holdings.map((h) => h.code);
   if (!codes.length) return false;
-
-  const btn = $('fillLive');
-  const label = btn.textContent;
-  if (!auto) {
-    btn.disabled = true;
-    btn.textContent = '불러오는 중…';
-    setLiveNote('네이버 시세를 조회하고 있습니다…');
-  }
 
   try {
     const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
@@ -3225,27 +3235,18 @@ async function fillLivePrices({ auto = false } = {}) {
       : '실시간+종가';
     const missed = codes.length - filled;
     setLiveNote(
-      `${auto ? '자동 갱신 · ' : ''}네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
     return true;
   } catch (e) {
-    if (auto) {
-      setLiveNote(`⚠️ 자동 갱신 중 현재가를 받지 못했습니다 (${e.message}).`, 'err');
-    } else {
-      setLiveNote(
-        `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-        '배포된 주소가 아니면 이 기능이 없습니다 — 저장된 최신 종가가 채워져 있으니 직접 고쳐 쓰세요.',
-        'err'
-      );
-    }
+    setLiveNote(
+      `⚠️ 현재가를 받지 못했습니다 (${e.message}). ` +
+      '배포된 주소가 아니면 이 기능이 없습니다 — 저장된 최신 종가가 채워져 있으니 직접 고쳐 쓰세요.',
+      'err'
+    );
     return false;
-  } finally {
-    if (!auto) {
-      btn.disabled = false;
-      btn.textContent = label;
-    }
   }
 }
 
@@ -3426,18 +3427,20 @@ function renderDataBadge() {
 /* ────────────────────────────── 초기화 ────────────────────────────── */
 
 function bindConfigInputs() {
-  const ids = ['cashWeight', 'capital', 'ruleMode', 'rulePeriod', 'absBand', 'relBand', 'minHold',
+  const ids = ['cashWeight', 'ruleMode', 'rulePeriod', 'absBand', 'relBand', 'minHold',
     'buyBps', 'sellBps', 'taxBps', 'slipBps', 'cashYield', 'startDate', 'endDate'];
   for (const id of ids) {
     $(id).addEventListener('change', () => { collectConfig(); updateSum(); });
   }
   $('cashWeight').addEventListener('input', updateSum);
+  // 초기자본은 쉼표가 붙는 text 라 change 목록이 아니라 여기서 따로 받는다
+  attachMoneyInput($('capital'), () => { collectConfig(); updateSum(); });
   $('integerShares').addEventListener('change', () => { state.integerShares = $('integerShares').checked; saveState(); });
 }
 
 function applyStateToInputs() {
   $('cashWeight').value = state.cashWeight;
-  $('capital').value = state.capital;
+  $('capital').value = groupNum(state.capital);
   $('integerShares').checked = state.integerShares;
   $('ruleMode').value = state.rule.mode;
   $('rulePeriod').value = state.rule.period;
@@ -3527,10 +3530,9 @@ async function init() {
     saveState();
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   });
-  $('fillLive').addEventListener('click', () => fillLivePrices());
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
-  $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
+  $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked, true, true));
   $('autoSec').addEventListener('change', (e) => {
     state.autoSec = Number(e.target.value) || 30;
     saveState();
