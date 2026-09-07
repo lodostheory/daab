@@ -115,7 +115,8 @@ const state = {
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   autoCheck: false,
   autoSec: 30,
-  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
+  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true,
+           period: 'all', startDate: '', endDate: '' },
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
@@ -564,6 +565,10 @@ async function updatePeriodBounds() {
     const hi = a.dates[a.dates.length - 1];
     $('startDate').min = lo; $('startDate').max = hi;
     $('endDate').min = lo; $('endDate').max = hi;
+    $('kellyStart').min = lo; $('kellyStart').max = hi;
+    $('kellyEnd').min = lo; $('kellyEnd').max = hi;
+    if (!state.kelly.startDate) $('kellyStart').value = lo;
+    if (!state.kelly.endDate) $('kellyEnd').value = hi;
     if (!state.startDate || state.startDate < lo || state.startDate > hi) { state.startDate = lo; $('startDate').value = lo; }
     if (!state.endDate || state.endDate > hi || state.endDate < lo) { state.endDate = hi; $('endDate').value = hi; }
     note.textContent = `사용 가능 기간: ${lo} ~ ${hi} (공통 거래일 ${a.dates.length.toLocaleString()}일)`;
@@ -1151,6 +1156,13 @@ async function fillLivePrices() {
 
 let lastKelly = null;
 
+/** '직접 지정'일 때만 날짜 칸을 보여 준다 */
+function toggleKellyDates() {
+  const custom = $('kellyPeriod').value === 'custom';
+  $('kellyStartWrap').classList.toggle('hide', !custom);
+  $('kellyEndWrap').classList.toggle('hide', !custom);
+}
+
 function kellyFractionValue() {
   const sel = $('kellyFraction').value;
   return sel === 'custom' ? Math.max(0.01, Number($('kellyCustom').value) || 0.5) : Number(sel);
@@ -1163,10 +1175,33 @@ function collectKellyConfig() {
     shrink: Number($('kellyShrink').value) || 0,
     maxPct: Number($('kellyMax').value) || 100,
     longOnly: $('kellyLongOnly').checked,
+    period: $('kellyPeriod').value,
+    startDate: $('kellyStart').value,
+    endDate: $('kellyEnd').value,
   };
   saveState();
   return state.kelly;
 }
+
+/**
+ * 추정 기간을 실제 날짜 구간으로 바꾼다.
+ *
+ * '최근 N년'의 기준점은 오늘이 아니라 **자료의 마지막 날**이다. 시세가 며칠
+ * 밀려 있어도 표본 길이가 들쭉날쭉해지지 않는다.
+ * 빈 문자열은 alignSeries 에서 '제한 없음'을 뜻한다.
+ */
+function kellyRange(lastDate) {
+  const k = state.kelly;
+  if (k.period === 'custom') return { start: k.startDate || '', end: k.endDate || '' };
+  const yrs = { '1y': 1, '2y': 2, '3y': 3, '5y': 5 }[k.period];
+  if (!yrs || !lastDate) return { start: '', end: '' };
+  const d = new Date(lastDate + 'T00:00:00Z');
+  d.setUTCFullYear(d.getUTCFullYear() - yrs);
+  return { start: d.toISOString().slice(0, 10), end: lastDate };
+}
+
+/** 표본이 이만큼도 안 되면 공분산 추정이 의미가 없다 (약 3개월) */
+const KELLY_MIN_SAMPLES = 60;
 
 async function runKelly() {
   const codes = state.holdings.map((h) => h.code);
@@ -1180,7 +1215,15 @@ async function runKelly() {
 
   try {
     const map = await store.seriesMap(codes);
-    const { dates, prices } = alignSeries(map, codes, { start: state.startDate, end: state.endDate });
+    // ② 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
+    const full = alignSeries(map, codes);
+    const { dates, prices } = alignSeries(map, codes, kellyRange(full.dates[full.dates.length - 1]));
+    if (dates.length < KELLY_MIN_SAMPLES) {
+      throw new Error(
+        `추정 기간의 공통 거래일이 ${dates.length}일뿐입니다 (최소 ${KELLY_MIN_SAMPLES}일). ` +
+        '기간을 늘리거나 상장 기간이 짧은 종목을 빼세요.'
+      );
+    }
     const mom = estimateMoments(prices, codes);
 
     const opts = {
@@ -1216,8 +1259,11 @@ function renderKelly() {
   $('kellyNote').textContent = '';
 
   const years = mom.samples / TRADING_DAYS;
+  const periodLabel = { '1y': '최근 1년', '2y': '최근 2년', '3y': '최근 3년',
+    '5y': '최근 5년', all: '전체 기간', custom: '직접 지정' }[k.period] || '전체 기간';
   $('kellyBasis').textContent =
-    `${dates[0]} ~ ${dates[dates.length - 1]} · 표본 ${mom.samples.toLocaleString()}일(약 ${years.toFixed(1)}년) 기준`;
+    `${periodLabel} · ${dates[0]} ~ ${dates[dates.length - 1]} · ` +
+    `표본 ${mom.samples.toLocaleString()}일(약 ${years.toFixed(1)}년) 기준`;
 
   const label = k.fraction === 0.5 ? '하프 켈리' : k.fraction === 1 ? '전체 켈리'
     : k.fraction === 0.25 ? '쿼터 켈리' : `켈리 비율 ${k.fraction}`;
@@ -1361,6 +1407,10 @@ function applyStateToInputs() {
   $('kellyShrink').value = state.kelly.shrink;
   $('kellyMax').value = state.kelly.maxPct;
   $('kellyLongOnly').checked = state.kelly.longOnly;
+  $('kellyPeriod').value = state.kelly.period || 'all';
+  $('kellyStart').value = state.kelly.startDate || '';
+  $('kellyEnd').value = state.kelly.endDate || '';
+  toggleKellyDates();
   $('autoCheck').checked = state.autoCheck;
   $('autoSec').value = String(state.autoSec);
   if (state.startDate) $('startDate').value = state.startDate;
@@ -1420,6 +1470,7 @@ async function init() {
   $('kellyFraction').addEventListener('change', () => {
     $('kellyCustomWrap').classList.toggle('hide', $('kellyFraction').value !== 'custom');
   });
+  $('kellyPeriod').addEventListener('change', () => { toggleKellyDates(); collectKellyConfig(); });
   $('runKelly').addEventListener('click', runKelly);
   $('applyKelly').addEventListener('click', applyKellyWeights);
   $('logScale').addEventListener('change', drawCharts);
