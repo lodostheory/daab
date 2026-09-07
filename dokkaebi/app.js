@@ -9,6 +9,7 @@ import {
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
+import { shouldPoll, marketStatus, kstClock } from './market.js';
 import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,6 +59,7 @@ const state = {
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
   autoCheck: false,
+  autoSec: 30,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
 };
 
@@ -112,6 +114,7 @@ function syncPayload() {
     endDate: state.endDate,
     live: state.live,
     autoCheck: state.autoCheck,
+    autoSec: state.autoSec,
     kelly: state.kelly,
   };
 }
@@ -748,11 +751,79 @@ function checkAndNotify(manual = false) {
   }
 }
 
-function setAutoCheck(on) {
+/* ───────────────────── 장중 자동 갱신 (실시간) ───────────────────── */
+/*
+ * 예전 구현은 10분마다 checkAndNotify 만 불렀다. 가격을 새로 받지 않으니
+ * 같은 값으로 같은 계산을 반복할 뿐 아무 의미가 없었다. 이제는 장 시간에만
+ * 실제로 시세를 다시 받아 오고, 그 값으로 이탈을 판정한다.
+ *
+ * 장 밖에서는 아예 요청을 보내지 않는다. 마감 뒤에 30초마다 네이버를 두드려
+ * 봐야 얻는 것이 없고, 남의 서버를 괴롭히는 일이기도 하다.
+ */
+
+const AUTO_MAX_FAILS = 5;
+let autoFails = 0;
+let autoBusy = false;      // 응답이 주기보다 느릴 때 요청이 겹치지 않도록
+
+function setAutoNote(text, kind = '') {
+  const el = $('autoNote');
+  if (!el) return;
+  el.textContent = text;
+  el.className = kind === 'err' ? 'pos' : 'dim';
+  el.style.fontSize = '12.5px';
+}
+
+function autoIntervalMs() {
+  const sec = Number(state.autoSec) || 30;
+  return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
+}
+
+async function autoTick() {
+  if (!state.autoCheck || autoBusy) return;
+  // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const st = marketStatus();
+  if (!shouldPoll()) {
+    setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
+    return;
+  }
+  if (!state.holdings.length) {
+    setAutoNote('종목을 담으면 장중에 자동으로 현재가를 갱신합니다.');
+    return;
+  }
+
+  autoBusy = true;
+  try {
+    const ok = await fillLivePrices({ auto: true });
+    if (ok) {
+      autoFails = 0;
+      checkAndNotify(false);
+      setAutoNote(`${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`);
+      return;
+    }
+    autoFails++;
+    if (autoFails >= AUTO_MAX_FAILS) {
+      const el = $('autoCheck');
+      if (el) el.checked = false;
+      setAutoCheck(false);
+      setAutoNote(`⚠️ 현재가 조회가 ${AUTO_MAX_FAILS}회 연속 실패해 자동 갱신을 껐습니다.`, 'err');
+    } else {
+      setAutoNote(`⚠️ 갱신 실패 ${autoFails}/${AUTO_MAX_FAILS} — 계속 재시도합니다.`, 'err');
+    }
+  } finally {
+    autoBusy = false;
+  }
+}
+
+function setAutoCheck(on, save = true) {
   state.autoCheck = on;
-  saveState();
+  if (save) saveState();
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-  if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
+  autoFails = 0;
+  if (!on) { setAutoNote(''); return; }
+  autoTick();                                   // 켠 즉시 한 번
+  autoTimer = setInterval(autoTick, autoIntervalMs());
 }
 
 /* ─────────────────── 네이버 장중 시세 (/api/price) ─────────────────── */
@@ -770,15 +841,17 @@ function setLiveNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-async function fillLivePrices() {
+async function fillLivePrices({ auto = false } = {}) {
   const codes = state.holdings.map((h) => h.code);
-  if (!codes.length) return;
+  if (!codes.length) return false;
 
   const btn = $('fillLive');
-  btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = '불러오는 중…';
-  setLiveNote('네이버 시세를 조회하고 있습니다…');
+  if (!auto) {
+    btn.disabled = true;
+    btn.textContent = '불러오는 중…';
+    setLiveNote('네이버 시세를 조회하고 있습니다…');
+  }
 
   try {
     const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
@@ -801,19 +874,27 @@ async function fillLivePrices() {
       : '실시간+종가';
     const missed = codes.length - filled;
     setLiveNote(
-      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      `${auto ? '자동 갱신 · ' : ''}네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
+    return true;
   } catch (e) {
-    setLiveNote(
-      `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-      '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
-      'err'
-    );
+    if (auto) {
+      setLiveNote(`⚠️ 자동 갱신 중 현재가를 받지 못했습니다 (${e.message}).`, 'err');
+    } else {
+      setLiveNote(
+        `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
+        '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
+        'err'
+      );
+    }
+    return false;
   } finally {
-    btn.disabled = false;
-    btn.textContent = label;
+    if (!auto) {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 }
 
@@ -1049,6 +1130,7 @@ function applyStateToInputs() {
   $('kellyMax').value = state.kelly.maxPct;
   $('kellyLongOnly').checked = state.kelly.longOnly;
   $('autoCheck').checked = state.autoCheck;
+  $('autoSec').value = String(state.autoSec);
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
 }
@@ -1063,7 +1145,12 @@ async function init() {
   renderPort();
   renderDataTab();
   notifyState();
-  if (state.autoCheck) setAutoCheck(true);
+  if (state.autoCheck) setAutoCheck(true, false);   // 불러온 설정 그대로 — 되저장하지 않는다
+
+  // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.autoCheck) autoTick();
+  });
   updatePeriodBounds();
   setupAuth();
 
@@ -1110,7 +1197,7 @@ async function init() {
   $('holdCash').addEventListener('input', () => {
     state.live.cash = Number($('holdCash').value) || 0; saveState(); renderSignal();
   });
-  $('fillLive').addEventListener('click', fillLivePrices);
+  $('fillLive').addEventListener('click', () => fillLivePrices());
   $('fillLatest').addEventListener('click', async () => {
     const codes = state.holdings.map((h) => h.code);
     const map = await store.seriesMap(codes);
@@ -1136,20 +1223,16 @@ async function init() {
       alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
     }
     $('holdCash').value = state.live.cash;
-  const kf = String(state.kelly.fraction);
-  const preset = ['1', '0.5', '0.25'].includes(kf);
-  $('kellyFraction').value = preset ? kf : 'custom';
-  $('kellyCustom').value = state.kelly.fraction;
-  $('kellyCustomWrap').classList.toggle('hide', preset);
-  $('kellyRf').value = state.kelly.rfPct;
-  $('kellyShrink').value = state.kelly.shrink;
-  $('kellyMax').value = state.kelly.maxPct;
-  $('kellyLongOnly').checked = state.kelly.longOnly;
     saveState(); renderSignal();
   });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
+  $('autoSec').addEventListener('change', (e) => {
+    state.autoSec = Number(e.target.value) || 30;
+    saveState();
+    if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
+  });
   $('copyOrders').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(orderText());

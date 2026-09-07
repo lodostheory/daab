@@ -440,6 +440,8 @@
           실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
           <b>네이버 현재가 불러오기</b>를 누르면 장중 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
           이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 직접 입력해도 됩니다.
+          <b>장중 자동 갱신</b>을 켜 두면 평일 09:00~15:30(서울) 동안 정해진 주기로 현재가를 다시 받아
+          이탈을 판정하고, 밴드를 벗어나면 곧바로 브라우저 알림을 띄웁니다. 장 밖에서는 요청을 보내지 않습니다.
         </p>
         <div class="row" style="margin-bottom:10px">
           <button class="btn sm primary" id="fillLive">🔄 네이버 현재가 불러오기</button>
@@ -465,7 +467,16 @@
         <div class="row" style="margin-top:12px">
           <button class="btn primary" id="checkNow">🔍 지금 점검하기</button>
           <button class="btn" id="notifyToggle">🔔 브라우저 알림 켜기</button>
-          <label class="chk"><input type="checkbox" id="autoCheck"> 페이지 열려있을 때 10분마다 자동 점검</label>
+          <label class="chk"><input type="checkbox" id="autoCheck"> 장중 자동 갱신</label>
+          <select id="autoSec" style="width:118px">
+            <option value="15">15초마다</option>
+            <option value="30" selected>30초마다</option>
+            <option value="60">1분마다</option>
+            <option value="180">3분마다</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="autoNote" style="font-size:12.5px"></span>
         </div>
       </div>
 
@@ -1938,6 +1949,80 @@ const store = {
   },
 };
 
+/* ══════════ market.js ══════════ */
+/*
+ * market.js — 한국 거래소 장 시간 판정
+ *
+ * 자동 갱신이 장 마감 뒤에도 계속 돌면 네이버만 두드리고 얻는 게 없다.
+ * 사용자의 기기 시간대가 KST 가 아닐 수 있으므로 Intl 로 서울 시각을 뽑는다.
+ *
+ * ⚠ 공휴일은 알 수 없다. 임시공휴일까지 담은 달력을 앱에 넣어 두면 금방
+ *   틀리기 때문에 넣지 않았다. 휴장일에는 가격이 그대로 돌아올 뿐이라
+ *   해가 되지는 않는다.
+ */
+
+const FMT = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+  hourCycle: 'h23',          // hour12:false 는 자정을 24 로 주는 구현이 있다
+  weekday: 'short',
+});
+
+const WD = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+/** 서울 기준 날짜·시각 조각 */
+function kstFields(date = new Date()) {
+  const p = {};
+  for (const part of FMT.formatToParts(date)) p[part.type] = part.value;
+  const hour = +p.hour % 24;
+  return {
+    year: +p.year, month: +p.month, day: +p.day,
+    hour, minute: +p.minute, second: +p.second,
+    weekday: WD[p.weekday],
+    minutes: hour * 60 + +p.minute,   // 자정부터 흐른 분
+  };
+}
+
+/* KRX 정규장 09:00 ~ 15:30 */
+const OPEN_MIN = 9 * 60;
+const CLOSE_MIN = 15 * 60 + 30;
+
+/** 지금이 정규장 시간인가 (주말 제외, 공휴일은 판단 못 함) */
+function isKrxOpen(date = new Date()) {
+  const t = kstFields(date);
+  if (t.weekday === 0 || t.weekday === 6) return false;
+  return t.minutes >= OPEN_MIN && t.minutes < CLOSE_MIN;
+}
+
+/**
+ * 자동 갱신을 돌려도 되는 구간인가.
+ * 개장 직전 5분과 마감 직후 10분을 포함한다. 동시호가로 결정된 시·종가가
+ * 반영되는 시점을 놓치지 않기 위해서다.
+ */
+function shouldPoll(date = new Date()) {
+  const t = kstFields(date);
+  if (t.weekday === 0 || t.weekday === 6) return false;
+  return t.minutes >= OPEN_MIN - 5 && t.minutes <= CLOSE_MIN + 10;
+}
+
+/** 화면에 보여줄 장 상태 */
+function marketStatus(date = new Date()) {
+  const t = kstFields(date);
+  if (t.weekday === 0 || t.weekday === 6) return { key: 'weekend', label: '주말 휴장' };
+  if (t.minutes < OPEN_MIN - 5) return { key: 'before', label: '장 시작 전' };
+  if (t.minutes < OPEN_MIN) return { key: 'preopen', label: '장 시작 직전' };
+  if (t.minutes < CLOSE_MIN) return { key: 'open', label: '장중' };
+  if (t.minutes <= CLOSE_MIN + 10) return { key: 'closing', label: '장 마감 직후' };
+  return { key: 'after', label: '장 마감' };
+}
+
+/** 'HH:MM' 서울 시각 */
+function kstClock(date = new Date()) {
+  const t = kstFields(date);
+  return String(t.hour).padStart(2, '0') + ':' + String(t.minute).padStart(2, '0');
+}
+
 /* ══════════ firebase-config.js ══════════ */
 // ─────────────────────────────────────────────────────────────
 // Firebase 설정 (도깨비 리밸런서)
@@ -2124,6 +2209,7 @@ const cloud = {
 
 
 
+
 const $ = (id) => document.getElementById(id);
 const LS_STATE = 'dokkaebi.state.v1';
 
@@ -2171,6 +2257,7 @@ const state = {
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
   autoCheck: false,
+  autoSec: 30,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
 };
 
@@ -2225,6 +2312,7 @@ function syncPayload() {
     endDate: state.endDate,
     live: state.live,
     autoCheck: state.autoCheck,
+    autoSec: state.autoSec,
     kelly: state.kelly,
   };
 }
@@ -2861,11 +2949,79 @@ function checkAndNotify(manual = false) {
   }
 }
 
-function setAutoCheck(on) {
+/* ───────────────────── 장중 자동 갱신 (실시간) ───────────────────── */
+/*
+ * 예전 구현은 10분마다 checkAndNotify 만 불렀다. 가격을 새로 받지 않으니
+ * 같은 값으로 같은 계산을 반복할 뿐 아무 의미가 없었다. 이제는 장 시간에만
+ * 실제로 시세를 다시 받아 오고, 그 값으로 이탈을 판정한다.
+ *
+ * 장 밖에서는 아예 요청을 보내지 않는다. 마감 뒤에 30초마다 네이버를 두드려
+ * 봐야 얻는 것이 없고, 남의 서버를 괴롭히는 일이기도 하다.
+ */
+
+const AUTO_MAX_FAILS = 5;
+let autoFails = 0;
+let autoBusy = false;      // 응답이 주기보다 느릴 때 요청이 겹치지 않도록
+
+function setAutoNote(text, kind = '') {
+  const el = $('autoNote');
+  if (!el) return;
+  el.textContent = text;
+  el.className = kind === 'err' ? 'pos' : 'dim';
+  el.style.fontSize = '12.5px';
+}
+
+function autoIntervalMs() {
+  const sec = Number(state.autoSec) || 30;
+  return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
+}
+
+async function autoTick() {
+  if (!state.autoCheck || autoBusy) return;
+  // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const st = marketStatus();
+  if (!shouldPoll()) {
+    setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
+    return;
+  }
+  if (!state.holdings.length) {
+    setAutoNote('종목을 담으면 장중에 자동으로 현재가를 갱신합니다.');
+    return;
+  }
+
+  autoBusy = true;
+  try {
+    const ok = await fillLivePrices({ auto: true });
+    if (ok) {
+      autoFails = 0;
+      checkAndNotify(false);
+      setAutoNote(`${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`);
+      return;
+    }
+    autoFails++;
+    if (autoFails >= AUTO_MAX_FAILS) {
+      const el = $('autoCheck');
+      if (el) el.checked = false;
+      setAutoCheck(false);
+      setAutoNote(`⚠️ 현재가 조회가 ${AUTO_MAX_FAILS}회 연속 실패해 자동 갱신을 껐습니다.`, 'err');
+    } else {
+      setAutoNote(`⚠️ 갱신 실패 ${autoFails}/${AUTO_MAX_FAILS} — 계속 재시도합니다.`, 'err');
+    }
+  } finally {
+    autoBusy = false;
+  }
+}
+
+function setAutoCheck(on, save = true) {
   state.autoCheck = on;
-  saveState();
+  if (save) saveState();
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-  if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
+  autoFails = 0;
+  if (!on) { setAutoNote(''); return; }
+  autoTick();                                   // 켠 즉시 한 번
+  autoTimer = setInterval(autoTick, autoIntervalMs());
 }
 
 /* ─────────────────── 네이버 장중 시세 (/api/price) ─────────────────── */
@@ -2883,15 +3039,17 @@ function setLiveNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-async function fillLivePrices() {
+async function fillLivePrices({ auto = false } = {}) {
   const codes = state.holdings.map((h) => h.code);
-  if (!codes.length) return;
+  if (!codes.length) return false;
 
   const btn = $('fillLive');
-  btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = '불러오는 중…';
-  setLiveNote('네이버 시세를 조회하고 있습니다…');
+  if (!auto) {
+    btn.disabled = true;
+    btn.textContent = '불러오는 중…';
+    setLiveNote('네이버 시세를 조회하고 있습니다…');
+  }
 
   try {
     const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
@@ -2914,19 +3072,27 @@ async function fillLivePrices() {
       : '실시간+종가';
     const missed = codes.length - filled;
     setLiveNote(
-      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      `${auto ? '자동 갱신 · ' : ''}네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
+    return true;
   } catch (e) {
-    setLiveNote(
-      `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-      '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
-      'err'
-    );
+    if (auto) {
+      setLiveNote(`⚠️ 자동 갱신 중 현재가를 받지 못했습니다 (${e.message}).`, 'err');
+    } else {
+      setLiveNote(
+        `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
+        '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
+        'err'
+      );
+    }
+    return false;
   } finally {
-    btn.disabled = false;
-    btn.textContent = label;
+    if (!auto) {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 }
 
@@ -3162,6 +3328,7 @@ function applyStateToInputs() {
   $('kellyMax').value = state.kelly.maxPct;
   $('kellyLongOnly').checked = state.kelly.longOnly;
   $('autoCheck').checked = state.autoCheck;
+  $('autoSec').value = String(state.autoSec);
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
 }
@@ -3176,7 +3343,12 @@ async function init() {
   renderPort();
   renderDataTab();
   notifyState();
-  if (state.autoCheck) setAutoCheck(true);
+  if (state.autoCheck) setAutoCheck(true, false);   // 불러온 설정 그대로 — 되저장하지 않는다
+
+  // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.autoCheck) autoTick();
+  });
   updatePeriodBounds();
   setupAuth();
 
@@ -3223,7 +3395,7 @@ async function init() {
   $('holdCash').addEventListener('input', () => {
     state.live.cash = Number($('holdCash').value) || 0; saveState(); renderSignal();
   });
-  $('fillLive').addEventListener('click', fillLivePrices);
+  $('fillLive').addEventListener('click', () => fillLivePrices());
   $('fillLatest').addEventListener('click', async () => {
     const codes = state.holdings.map((h) => h.code);
     const map = await store.seriesMap(codes);
@@ -3249,20 +3421,16 @@ async function init() {
       alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
     }
     $('holdCash').value = state.live.cash;
-  const kf = String(state.kelly.fraction);
-  const preset = ['1', '0.5', '0.25'].includes(kf);
-  $('kellyFraction').value = preset ? kf : 'custom';
-  $('kellyCustom').value = state.kelly.fraction;
-  $('kellyCustomWrap').classList.toggle('hide', preset);
-  $('kellyRf').value = state.kelly.rfPct;
-  $('kellyShrink').value = state.kelly.shrink;
-  $('kellyMax').value = state.kelly.maxPct;
-  $('kellyLongOnly').checked = state.kelly.longOnly;
     saveState(); renderSignal();
   });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
+  $('autoSec').addEventListener('change', (e) => {
+    state.autoSec = Number(e.target.value) || 30;
+    saveState();
+    if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
+  });
   $('copyOrders').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(orderText());
