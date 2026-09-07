@@ -592,7 +592,14 @@
 
       <div class="card" id="orderCard">
         <h2>주문 지시서</h2>
-        <p class="hint">정수 주수 기준으로 목표비중에 가장 가깝게 맞추는 주문입니다. 매도에는 증권거래세가 포함됩니다.</p>
+        <p class="hint">
+          <b>밴드를 벗어난 종목만</b> 목표비중으로 되돌리는 주문입니다. 밴드 안에 있는 종목은
+          건드리지 않습니다 — 1주 차이로 사고팔면 세금·수수료만 나가고 얻는 것이 없기 때문입니다.
+          정수 주수 기준이며 매도에는 증권거래세가 포함됩니다.
+          <br><span class="dim">참고: ② 백테스트는 밴드가 하나라도 깨지면 <b>전 종목</b>을 목표로 되돌리는
+          방식으로 계산합니다. 이 지시서대로만 매매하면 실제 계좌는 백테스트보다 목표비중에서
+          조금 더 벌어진 상태로 남습니다(대신 매매가 줄어 비용이 적습니다).</span>
+        </p>
         <div class="tbl-wrap">
           <table id="orderTable">
             <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
@@ -1395,6 +1402,8 @@ function computeOrders(o) {
     holdings, cash, prices, targets, cashTarget = 0,
     absBand = 5, relBand = 25,
     costs = DEFAULT_COSTS, integerShares = true,
+    // 밴드를 벗어난 종목만 주문한다(부분 리밸런싱). false 면 전 종목을 목표로 되돌린다.
+    onlyBreached = true,
   } = o;
 
   const codes = Object.keys(targets);
@@ -1419,8 +1428,11 @@ function computeOrders(o) {
       (relBand > 0 && wTgt > 0 && Math.abs(driftRel) >= relBand);
     if (breached) anyBreach = true;
 
+    // 밴드 안에 있는 종목은 건드리지 않는다. 1주 차이로 사고팔면 세금과
+    // 수수료만 나가고 얻는 것이 없다.
     let want = px > 0 ? (wTgt * total) / px : 0;
     if (integerShares) want = Math.floor(want + 1e-9);
+    if (onlyBreached && !breached) want = sh;
     const qty = want - sh;
     const side = qty > 0 ? 'buy' : qty < 0 ? 'sell' : 'hold';
     const amount = Math.abs(qty) * px;

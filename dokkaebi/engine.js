@@ -414,6 +414,8 @@ export function computeOrders(o) {
     holdings, cash, prices, targets, cashTarget = 0,
     absBand = 5, relBand = 25,
     costs = DEFAULT_COSTS, integerShares = true,
+    // 밴드를 벗어난 종목만 주문한다(부분 리밸런싱). false 면 전 종목을 목표로 되돌린다.
+    onlyBreached = true,
   } = o;
 
   const codes = Object.keys(targets);
@@ -438,8 +440,11 @@ export function computeOrders(o) {
       (relBand > 0 && wTgt > 0 && Math.abs(driftRel) >= relBand);
     if (breached) anyBreach = true;
 
+    // 밴드 안에 있는 종목은 건드리지 않는다. 1주 차이로 사고팔면 세금과
+    // 수수료만 나가고 얻는 것이 없다.
     let want = px > 0 ? (wTgt * total) / px : 0;
     if (integerShares) want = Math.floor(want + 1e-9);
+    if (onlyBreached && !breached) want = sh;
     const qty = want - sh;
     const side = qty > 0 ? 'buy' : qty < 0 ? 'sell' : 'hold';
     const amount = Math.abs(qty) * px;
