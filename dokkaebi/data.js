@@ -9,6 +9,7 @@
  * 3번은 어디까지나 엔진 시연용 가짜 데이터이며, UI에서 항상 '데모'로 표시된다.
  */
 
+// 걷어낸 CSV 직접 입력이 쓰던 키. 남아 있으면 init 에서 지우기만 한다.
 const LS_CUSTOM = 'dokkaebi.customSeries.v1';
 
 export const DEMO_START = '2021-09-01';
@@ -146,62 +147,7 @@ export function generateDemoSeries(code, meta = {}) {
 
 /* ────────────────────────── CSV 파싱 ────────────────────────── */
 
-/**
- * 날짜,종가 형태의 CSV/TSV를 파싱한다.
- * 네이버 금융·KRX·증권사에서 받은 표를 그대로 붙여넣어도 되도록
- * 구분자(,/탭/공백)와 날짜 형식(YYYY-MM-DD, YYYY.MM.DD, YYYYMMDD)을 폭넓게 받는다.
- */
-export function parseCsv(text) {
-  const rows = [];
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line) continue;
-    const parts = line.split(/[\t,;]|\s{2,}/).map((s) => s.trim()).filter(Boolean);
-    if (parts.length < 2) continue;
-
-    let d = parts[0].replace(/["']/g, '');
-    if (/^\d{8}$/.test(d)) d = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`;
-    d = d.replace(/[./]/g, '-');
-    const m = d.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-    if (!m) continue; // 헤더 등은 건너뜀
-    d = `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-
-    // 종가는 두 번째 숫자 열에서 찾되, 쉼표 제거
-    let px = NaN;
-    for (let i = 1; i < parts.length; i++) {
-      const v = Number(parts[i].replace(/[,"'원\s]/g, ''));
-      if (Number.isFinite(v) && v > 0) { px = v; break; }
-    }
-    if (!Number.isFinite(px)) continue;
-    rows.push([d, px]);
-  }
-
-  if (rows.length < 30) {
-    throw new Error(`유효한 데이터가 ${rows.length}행뿐입니다. "날짜, 종가" 형식인지 확인하세요.`);
-  }
-  rows.sort((a, b) => (a[0] < b[0] ? -1 : 1));
-
-  // 중복 날짜 제거(마지막 값 우선)
-  const dates = [];
-  const close = [];
-  for (const [d, p] of rows) {
-    if (dates.length && dates[dates.length - 1] === d) { close[close.length - 1] = p; continue; }
-    dates.push(d);
-    close.push(p);
-  }
-  return { dates, close };
-}
-
 /* ────────────────────────── 저장소 ────────────────────────── */
-
-function loadCustom() {
-  try { return JSON.parse(localStorage.getItem(LS_CUSTOM) || '{}'); }
-  catch { return {}; }
-}
-
-function saveCustom(obj) {
-  try { localStorage.setItem(LS_CUSTOM, JSON.stringify(obj)); } catch { /* 용량 초과 무시 */ }
-}
 
 export const store = {
   universe: [],        // [{code,name,market,sector}]
@@ -238,15 +184,10 @@ export const store = {
       this.available = new Set();
     }
 
-    const custom = loadCustom();
-    for (const code in custom) {
-      this.cache[code] = custom[code];
-      if (!this.universe.find((s) => s.code === code)) {
-        this.universe.push({ code, name: custom[code].name || code, market: '직접입력', sector: '' });
-      }
-    }
+    // CSV 직접 입력 기능을 걷어냈다. 예전에 넣어 둔 값이 남아 있으면 지운다.
+    try { localStorage.removeItem(LS_CUSTOM); } catch { /* noop */ }
 
-    const realCount = this.available.size + Object.keys(custom).length;
+    const realCount = this.available.size;
     this.realCount = realCount;
     this.mode = realCount === 0 ? 'demo'
       : this.available.size >= this.universe.length ? 'real'
@@ -258,7 +199,7 @@ export const store = {
     return this.universe.find((s) => s.code === code) || { code, name: code, market: '', sector: '' };
   },
 
-  /** 시세 조회 — 커스텀 → 실데이터 → 데모 순 */
+  /** 시세 조회 — 실데이터가 있으면 그것, 없으면 데모(가상) */
   async series(code) {
     if (this.cache[code]) return this.cache[code];
 
@@ -285,32 +226,7 @@ export const store = {
     return out;
   },
 
-  /** CSV로 들여온 시세를 저장 (실데이터 취급) */
-  importSeries(code, name, parsed) {
-    const s = {
-      code, name: name || code, market: '직접입력', sector: '',
-      source: 'csv', demo: false,
-      dates: parsed.dates, close: parsed.close,
-      updated: new Date().toISOString().slice(0, 10),
-    };
-    this.cache[code] = s;
-    const custom = loadCustom();
-    custom[code] = s;
-    saveCustom(custom);
-    if (!this.universe.find((x) => x.code === code)) {
-      this.universe.push({ code, name: s.name, market: '직접입력', sector: '' });
-    }
-    return s;
-  },
-
-  removeImported(code) {
-    const custom = loadCustom();
-    delete custom[code];
-    saveCustom(custom);
-    delete this.cache[code];
-  },
-
   isDemo(code) {
-    return !this.available.has(code) && !loadCustom()[code];
+    return !this.available.has(code);
   },
 };

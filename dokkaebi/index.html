@@ -231,8 +231,7 @@
     <button data-tab="port" class="on">① 포트폴리오</button>
     <button data-tab="back">② 백테스트</button>
     <button data-tab="signal">③ 리밸런싱 알림</button>
-    <button data-tab="data">④ 데이터</button>
-    <button data-tab="kelly">⑤ 켈리 비중</button>
+    <button data-tab="kelly">④ 켈리 비중</button>
     <button data-tab="about">이론 설명</button>
   </nav>
 
@@ -386,7 +385,7 @@
     <div id="backResult" class="hide">
       <div id="demoWarn" class="banner warn hide">
         <b>⚠️ 데모(가상) 데이터로 계산된 결과입니다.</b> 실제 시세가 아니므로 수치 자체에 의미를 두지 마세요.
-        엔진 동작을 확인하는 용도이며, 실데이터 연결 방법은 <b>④ 데이터</b> 탭에 있습니다.
+        엔진 동작을 확인하는 용도이며, 실데이터를 새로 붙이는 방법은 <code>dokkaebi/README.md</code> 에 있습니다.
       </div>
 
       <div class="card">
@@ -511,53 +510,7 @@
     </div>
   </section>
 
-  <!-- ═══════════ ④ 데이터 ═══════════ -->
-  <section id="tab-data" class="hide">
-    <div id="dataBanner" class="banner info"></div>
-
-    <details class="help" id="howToReal">
-      <summary>실제 시세 데이터 연결하기 (3가지 방법)</summary>
-      <div class="body">
-        <p><b>방법 1 — 자동 갱신 (권장).</b> 저장소에 포함된 GitHub Actions가 매 거래일 장 마감 후
-        시세를 내려받아 <code>dokkaebi/data/</code>에 커밋합니다.
-        저장소 <b>Actions</b> 탭에서 <code>시세 데이터 갱신</code> 워크플로를 한 번 <b>Run workflow</b>로 실행하면 바로 채워집니다.</p>
-
-        <p><b>방법 2 — 내 PC에서 직접 수집.</b> 저장소를 받은 뒤 아래를 실행하세요. 별도 패키지 설치가 필요 없습니다.</p>
-        <p><code>node scripts/fetch-prices.mjs --start 20200101</code><br>
-        특정 종목만: <code>node scripts/fetch-prices.mjs --codes 005930,000660,042700</code></p>
-
-        <p><b>방법 3 — CSV 붙여넣기.</b> 아래 입력창에 <code>날짜, 종가</code> 두 열을 붙여넣으면 됩니다.
-        네이버 금융 일별시세, KRX 정보데이터시스템, 증권사 HTS에서 받은 표를 그대로 붙여넣어도 인식합니다.
-        (구분자 <code>,</code>/탭 모두 가능, 날짜는 <code>2026-09-01</code>·<code>2026.09.01</code>·<code>20260901</code> 모두 인식)</p>
-      </div>
-    </details>
-
-    <div class="card">
-      <h2>CSV 직접 입력</h2>
-      <p class="hint">이 브라우저에만 저장되며(localStorage), 해당 종목은 데모 대신 이 데이터를 사용합니다.</p>
-      <div class="row" style="margin-bottom:10px">
-        <div style="width:170px"><label class="f" for="csvCode">종목코드(6자리)</label><input type="text" id="csvCode" placeholder="005930" maxlength="6"></div>
-        <div style="width:200px"><label class="f" for="csvName">종목명(선택)</label><input type="text" id="csvName" placeholder="삼성전자"></div>
-      </div>
-      <textarea id="csvText" rows="7" placeholder="2026-08-25, 71500&#10;2026-08-26, 72300&#10;2026-08-27, 71800&#10;…"></textarea>
-      <div class="row" style="margin-top:10px">
-        <button class="btn primary" id="csvImport">가져오기</button>
-        <span class="dim" id="csvNote"></span>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>종목별 데이터 상태</h2>
-      <div class="tbl-wrap">
-        <table id="dataTable">
-          <thead><tr><th class="l">종목</th><th class="l">코드</th><th class="l">출처</th><th class="l">기간</th><th>일수</th><th></th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ ⑤ 켈리 비중 ═══════════ -->
+  <!-- ═══════════ ④ 켈리 비중 ═══════════ -->
   <section id="tab-kelly" class="hide">
     <div class="banner warn">
       <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
