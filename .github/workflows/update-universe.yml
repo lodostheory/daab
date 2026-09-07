@@ -1,0 +1,69 @@
+name: 종목 목록 갱신
+
+# 고를 수 있는 종목 목록(universe.json)을 네이버 시가총액 순으로 다시 만들고,
+# 새로 들어온 종목의 시세까지 받아 커밋한다.
+#
+# 자주 돌릴 일은 아니다. 종목 수를 늘리거나 상장/폐지를 반영할 때 수동으로 실행한다.
+# 일별 시세 갱신은 update-prices.yml 이 매 거래일 자동으로 한다.
+on:
+  workflow_dispatch:
+    inputs:
+      kospi:
+        description: 'KOSPI 상위 몇 종목'
+        required: false
+        default: '200'
+      kosdaq:
+        description: 'KOSDAQ 상위 몇 종목'
+        required: false
+        default: '100'
+      start:
+        description: '시세 수집 시작일 (YYYYMMDD)'
+        required: false
+        default: '20180101'
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths:
+      - 'scripts/fetch-universe.mjs'
+      - '.github/workflows/update-universe.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-universe-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      - name: 엔진 테스트 (데이터 건드리기 전에)
+        run: node scripts/test-engine.mjs
+
+      - name: 종목 목록 수집
+        run: node scripts/fetch-universe.mjs
+          --kospi ${{ github.event.inputs.kospi || '200' }}
+          --kosdaq ${{ github.event.inputs.kosdaq || '100' }}
+
+      - name: 시세 수집 (목록 전체)
+        run: node scripts/fetch-prices.mjs --start ${{ github.event.inputs.start || '20180101' }}
+
+      - name: 단일 파일 버전 다시 빌드
+        run: node scripts/build-standalone.mjs
+
+      - name: 커밋
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dokkaebi/data dokkaebi/standalone.html
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "chore(data): 종목 목록 갱신 ($(date -u +%Y-%m-%d))"
+            git push
+          fi

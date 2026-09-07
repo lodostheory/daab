@@ -168,6 +168,27 @@ async function main() {
     'utf8'
   );
 
+  /*
+   * 시세를 못 받은 종목이 유니버스에 남아 있으면, 앱이 그 종목을 조용히
+   * 데모(가상) 데이터로 계산한다. 화면에 '데모' 칩이 붙긴 하지만 고를 수
+   * 있는 목록에 남아 있는 것 자체가 함정이므로 목록에서 뺀다.
+   * (해외 상장 Reg.S 종목처럼 siseJson 에 일봉이 없는 경우가 있다.)
+   */
+  const have = new Set(stocks.map((s) => s.code));
+  try {
+    const uniPathAfter = path.join(DATA, 'universe.json');
+    const uni = JSON.parse(await readFile(uniPathAfter, 'utf8'));
+    const before = (uni.stocks || []).length;
+    const kept = (uni.stocks || []).filter((s) => have.has(s.code));
+    if (kept.length !== before) {
+      const gone = (uni.stocks || []).filter((s) => !have.has(s.code));
+      uni.stocks = kept;
+      await writeFile(uniPathAfter, JSON.stringify(uni, null, 2) + '\n', 'utf8');
+      console.log(`\n시세를 받지 못해 목록에서 제외: ${gone.length}종목`);
+      for (const g of gone) console.log(`  ${g.code} ${g.name}`);
+    }
+  } catch { /* 유니버스가 없으면 넘어간다 */ }
+
   console.log(`\n${'─'.repeat(50)}`);
   console.log(`성공 ${ok.length} / 실패 ${failed.length} · index.json 총 ${stocks.length}종목`);
   if (failed.length) {
