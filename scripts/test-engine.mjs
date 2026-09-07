@@ -161,6 +161,52 @@ console.log('\n[5] computeOrders — 주문 실행 후 비중이 목표에 수�
   ok('잔여 현금이 음수가 아님', afterCash >= -1e-6, `현금=${afterCash}`);
 }
 
+console.log('\n[5-2] computeOrders — 밴드를 벗어난 종목만 주문하는가');
+{
+  /*
+   * 세 종목 중 하나만 상대밴드(±25%)를 벗어나게 만든다.
+   * 나머지 둘은 목표에서 조금 어긋나 있어 "전 종목 되돌리기" 였다면
+   * 주문이 나왔을 상태다.
+   */
+  const targets = { A: 0.3, B: 0.3, C: 0.3 };
+  const prices = { A: 10000, B: 10000, C: 10000 };
+  // 총 1,000만원 기준: 목표는 각 300주(300만원)
+  const holdings = { A: 450, B: 310, C: 290 };   // A만 +50% 이탈, B/C 는 ±3.3%
+  const cash = 1000000 - 0;                       // 100만
+  const base = { holdings, cash, prices, targets, cashTarget: 0.1, absBand: 0, relBand: 25 };
+
+  const res = computeOrders(base);
+  const byCode = Object.fromEntries(res.rows.map((r) => [r.code, r]));
+
+  ok('A 만 밴드를 벗어났다', byCode.A.breached === true && !byCode.B.breached && !byCode.C.breached,
+    `A=${byCode.A.driftRel.toFixed(1)}% B=${byCode.B.driftRel.toFixed(1)}% C=${byCode.C.driftRel.toFixed(1)}%`);
+  ok('A 에만 주문이 난다', byCode.A.side === 'sell' && byCode.A.qty > 0);
+  ok('B 는 건드리지 않는다', byCode.B.side === 'hold' && byCode.B.qty === 0, `side=${byCode.B.side} qty=${byCode.B.qty}`);
+  ok('C 도 건드리지 않는다', byCode.C.side === 'hold' && byCode.C.qty === 0, `side=${byCode.C.side} qty=${byCode.C.qty}`);
+  ok('건드리지 않은 종목의 목표주수 = 현재주수', byCode.B.targetShares === 310 && byCode.C.targetShares === 290);
+  ok('이탈 종목은 목표비중으로 수렴', Math.abs((byCode.A.targetShares * prices.A) / res.total - 0.3) < 0.02,
+    `w=${((byCode.A.targetShares * prices.A) / res.total).toFixed(4)}`);
+
+  // 비용과 잔여 현금이 실제로 낼 주문만 반영해야 한다 — 안 내는 주문의 비용이 섞이면 안 된다
+  const all = computeOrders({ ...base, onlyBreached: false });
+  ok('부분 리밸런싱 비용 < 전 종목 리밸런싱 비용', res.estCost < all.estCost,
+    `부분=${res.estCost.toFixed(0)} 전체=${all.estCost.toFixed(0)}`);
+  const sold = byCode.A.amount;
+  ok('주문 후 현금이 A 매도분만 반영', Math.abs(res.cashAfter - (cash + sold - res.estCost)) < 1e-6,
+    `cashAfter=${res.cashAfter.toFixed(2)}`);
+
+  // onlyBreached:false 는 종전대로 전 종목을 되돌린다
+  const allBy = Object.fromEntries(all.rows.map((r) => [r.code, r]));
+  ok('onlyBreached:false 면 B/C 에도 주문이 난다', allBy.B.side !== 'hold' && allBy.C.side !== 'hold',
+    `B=${allBy.B.side} C=${allBy.C.side}`);
+
+  // 아무것도 벗어나지 않으면 주문이 없다
+  const calm = computeOrders({ ...base, holdings: { A: 300, B: 305, C: 295 } });
+  ok('밴드 안이면 주문 없음', calm.rows.every((r) => r.side === 'hold' && r.qty === 0));
+  ok('그때 예상 비용은 0', calm.estCost === 0, `estCost=${calm.estCost}`);
+  ok('그때 breached 도 false', calm.breached === false);
+}
+
 /* ───────────────── 6. 밴드 판정 / 비중 정규화 ───────────────── */
 console.log('\n[6] 유틸 — checkBands, normalizeWeights');
 {

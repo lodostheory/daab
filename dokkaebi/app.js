@@ -33,27 +33,43 @@ const won = (v) => Math.round(v).toLocaleString('ko-KR');
  * 숫자 키패드가 뜨게 한다.
  */
 const onlyDigits = (s) => String(s ?? '').replace(/[^\d]/g, '');
-const groupNum = (v) => {
-  const d = onlyDigits(v).replace(/^0+(?=\d)/, '');
-  return d ? Number(d).toLocaleString('ko-KR') : '';
+
+/**
+ * 보유 현금은 마이너스가 될 수 있다. 주수를 늘리면 그만큼 현금이 줄어드는데,
+ * 가진 돈보다 많이 사면 음수가 된다. 그 사실을 감추지 않고 그대로 보여 준다.
+ * (감추려고 0 으로 자르면 총평가금액이 맞지 않게 되고, 주수를 되돌려도
+ *  현금이 복구되지 않는다.)
+ */
+const groupNum = (v, allowNeg = false) => {
+  const s = String(v ?? '');
+  const neg = allowNeg && /^\s*-/.test(s);
+  const d = onlyDigits(s).replace(/^0+(?=\d)/, '');
+  if (!d) return neg ? '-' : '';
+  return (neg ? '-' : '') + Number(d).toLocaleString('ko-KR');
 };
-const parseNum = (s) => Number(onlyDigits(s)) || 0;
+const parseNum = (s, allowNeg = false) => {
+  const neg = allowNeg && /^\s*-/.test(String(s ?? ''));
+  const n = Number(onlyDigits(s)) || 0;
+  return neg ? -n : n;
+};
 
 /**
  * 입력 중에도 쉼표를 유지한다. 서식을 다시 넣으면 캐럿이 끝으로 튀므로,
  * 커서 앞의 '숫자 개수'를 세어 두었다가 같은 자리에 되돌려 놓는다.
  */
-function attachMoneyInput(el, onChange) {
+function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
   el.addEventListener('input', () => {
-    const before = onlyDigits(el.value.slice(0, el.selectionStart ?? el.value.length)).length;
-    el.value = groupNum(el.value);
+    const head = el.value.slice(0, el.selectionStart ?? el.value.length);
+    const before = onlyDigits(head).length;
+    el.value = groupNum(el.value, allowNegative);
     let pos = 0, seen = 0;
+    if (el.value.startsWith('-')) pos = 1;
     while (pos < el.value.length && seen < before) {
       if (/\d/.test(el.value[pos])) seen++;
       pos++;
     }
     try { el.setSelectionRange(pos, pos); } catch { /* 지원 안 하면 무시 */ }
-    onChange(parseNum(el.value));
+    onChange(parseNum(el.value, allowNegative));
   });
 }
 
@@ -96,6 +112,7 @@ const state = {
   startDate: '',
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
+  autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   autoCheck: false,
   autoSec: 30,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
@@ -177,6 +194,7 @@ function syncPayload() {
     startDate: state.startDate,
     endDate: state.endDate,
     live: state.live,
+    autoCash: state.autoCash,
     autoCheck: state.autoCheck,
     autoSec: state.autoSec,
     kelly: state.kelly,
@@ -762,9 +780,28 @@ function signalRowHtml(h) {
     </tr>`;
 }
 
+/**
+ * 보유 현금 칸을 상태에 맞춰 다시 그린다. 마이너스면 눈에 띄게 표시한다.
+ * 타이핑 중인 칸은 건드리지 않는다.
+ */
+function syncCashInput() {
+  const el = $('holdCash');
+  if (!el || el === document.activeElement) return;
+  el.value = groupNum(Math.round(state.live.cash), true);
+  el.classList.toggle('neg-val', state.live.cash < 0);
+}
+
 function bindSignalInputs(tb) {
   tb.querySelectorAll('.sh-in').forEach((i) => attachMoneyInput(i, (v) => {
-    state.live.shares[i.dataset.c] = v;
+    const code = i.dataset.c;
+    const prev = state.live.shares[code] || 0;
+    state.live.shares[code] = v;
+    // 주수를 늘린 만큼 현금이 나가고, 줄인 만큼 들어온다. 총평가금액은 그대로다.
+    // 한 글자씩 칠 때마다 증분으로 계산하므로 되돌리면 현금도 정확히 복구된다.
+    if (state.autoCash) {
+      state.live.cash = Math.round(state.live.cash - (v - prev) * (state.live.prices[code] || 0));
+      syncCashInput();
+    }
     saveState();
     refreshSignalCells();
   }));
@@ -830,6 +867,7 @@ async function renderSignal() {
     bindSignalInputs(tb);
   }
   syncSignalInputs(tb);
+  syncCashInput();
   refreshSignalCells();
 }
 
@@ -1302,7 +1340,9 @@ function applyStateToInputs() {
   $('taxBps').value = state.costs.taxBps;
   $('slipBps').value = state.costs.slippageBps;
   $('cashYield').value = state.cashYieldPct;
-  $('holdCash').value = groupNum(state.live.cash);
+  $('holdCash').value = groupNum(Math.round(state.live.cash), true);
+  $('holdCash').classList.toggle('neg-val', state.live.cash < 0);
+  $('autoCash').checked = state.autoCash !== false;
   const kf = String(state.kelly.fraction);
   const preset = ['1', '0.5', '0.25'].includes(kf);
   $('kellyFraction').value = preset ? kf : 'custom';
@@ -1377,9 +1417,11 @@ async function init() {
 
   attachMoneyInput($('holdCash'), (v) => {
     state.live.cash = v;
+    $('holdCash').classList.toggle('neg-val', v < 0);
     saveState();
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
-  });
+  }, { allowNegative: true });
+  $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked, true, true));

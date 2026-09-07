@@ -56,6 +56,7 @@
   .auth-sync.err{color:#ffc9c4;opacity:1}
   /* 금액·수량 입력은 자릿수를 눈으로 맞출 수 있게 오른쪽 정렬 */
   .num-in{text-align:right}
+  .num-in.neg-val{color:#c0392b;font-weight:600}
   .guest-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
     margin:14px 0 -2px;padding:10px 14px;border-radius:10px;
     background:#fff8e1;border:1px solid #f0d48a;color:#6b4e00;font-size:13px}
@@ -551,16 +552,22 @@
         <p class="hint">
           실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
           현재가는 <b>저장된 최신 종가</b>로 채워져 있으며 직접 고쳐도 됩니다.
+          <b>주수를 바꾸면 현금도 자동으로 조정</b>됩니다 — 늘린 만큼 현금이 나가고 줄인 만큼 들어와
+          총 평가금액은 그대로 유지됩니다. 가진 돈보다 많이 사면 현금이 <b>마이너스</b>로 표시됩니다.
+          실제 계좌를 처음 옮겨 적을 때처럼 현금을 그대로 두고 싶으면 체크를 해제하세요.
           아래 <b>장중 자동 갱신</b>을 켜면 네이버 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
           이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). <b>켤 때 한 번 즉시 받아오고</b>, 그 뒤로는
           평일 09:00~15:30(서울) 동안 정해진 주기로 다시 받아 이탈을 판정하며, 밴드를 벗어나면 브라우저
           알림을 띄웁니다. 장 밖에서는 값이 움직이지 않으므로 요청을 보내지 않습니다.
         </p>
-        <div class="row" style="margin-bottom:10px">
+        <div class="row" style="margin-bottom:10px;align-items:flex-end">
           <div style="width:190px">
             <label class="f" for="holdCash">보유 현금(원)</label>
             <input type="text" id="holdCash" inputmode="numeric" value="4,000,000" autocomplete="off" class="num-in">
           </div>
+          <label class="chk" style="padding-bottom:7px">
+            <input type="checkbox" id="autoCash" checked> 주수를 바꾸면 현금도 자동 조정
+          </label>
         </div>
         <div class="tbl-wrap">
           <table id="holdTable">
@@ -591,7 +598,14 @@
 
       <div class="card" id="orderCard">
         <h2>주문 지시서</h2>
-        <p class="hint">정수 주수 기준으로 목표비중에 가장 가깝게 맞추는 주문입니다. 매도에는 증권거래세가 포함됩니다.</p>
+        <p class="hint">
+          <b>밴드를 벗어난 종목만</b> 목표비중으로 되돌리는 주문입니다. 밴드 안에 있는 종목은
+          건드리지 않습니다 — 1주 차이로 사고팔면 세금·수수료만 나가고 얻는 것이 없기 때문입니다.
+          정수 주수 기준이며 매도에는 증권거래세가 포함됩니다.
+          <br><span class="dim">참고: ② 백테스트는 밴드가 하나라도 깨지면 <b>전 종목</b>을 목표로 되돌리는
+          방식으로 계산합니다. 이 지시서대로만 매매하면 실제 계좌는 백테스트보다 목표비중에서
+          조금 더 벌어진 상태로 남습니다(대신 매매가 줄어 비용이 적습니다).</span>
+        </p>
         <div class="tbl-wrap">
           <table id="orderTable">
             <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
