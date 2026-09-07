@@ -54,6 +54,13 @@
   .auth-meta span{font-size:12px;font-weight:600}
   .auth-sync{font-size:11px;font-weight:500;opacity:.78}
   .auth-sync.err{color:#ffc9c4;opacity:1}
+  .guest-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+    margin:14px 0 -2px;padding:10px 14px;border-radius:10px;
+    background:#fff8e1;border:1px solid #f0d48a;color:#6b4e00;font-size:13px}
+  .guest-bar b{color:#5a3d00}
+  .guest-bar .g-msg{flex:1 1 320px;line-height:1.5}
+  .guest-bar.err{background:#fdecea;border-color:#f3b7b0;color:#7a2820}
+  .guest-bar.err b{color:#7a2820}
 
   /* ── 탭 ── */
   nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
@@ -213,6 +220,13 @@
 </header>
 
 <div class="wrap">
+  <div id="guestBar" class="guest-bar" hidden>
+    <span class="g-msg"><b>로그인해야 저장됩니다.</b>
+      지금 입력하는 내용은 이 화면에서만 쓰이고 <b>새로고침하면 사라집니다</b>.
+      Google로 로그인하면 계정에 저장되고, 다른 기기에서도 이어서 볼 수 있습니다.</span>
+    <button class="btn sm primary" id="guestSignIn">Google로 로그인</button>
+  </div>
+
   <nav class="tabs">
     <button data-tab="port" class="on">① 포트폴리오</button>
     <button data-tab="back">② 백테스트</button>
@@ -439,6 +453,8 @@
           실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
           <b>네이버 현재가 불러오기</b>를 누르면 장중 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
           이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 직접 입력해도 됩니다.
+          <b>장중 자동 갱신</b>을 켜 두면 평일 09:00~15:30(서울) 동안 정해진 주기로 현재가를 다시 받아
+          이탈을 판정하고, 밴드를 벗어나면 곧바로 브라우저 알림을 띄웁니다. 장 밖에서는 요청을 보내지 않습니다.
         </p>
         <div class="row" style="margin-bottom:10px">
           <button class="btn sm primary" id="fillLive">🔄 네이버 현재가 불러오기</button>
@@ -464,7 +480,16 @@
         <div class="row" style="margin-top:12px">
           <button class="btn primary" id="checkNow">🔍 지금 점검하기</button>
           <button class="btn" id="notifyToggle">🔔 브라우저 알림 켜기</button>
-          <label class="chk"><input type="checkbox" id="autoCheck"> 페이지 열려있을 때 10분마다 자동 점검</label>
+          <label class="chk"><input type="checkbox" id="autoCheck"> 장중 자동 갱신</label>
+          <select id="autoSec" style="width:118px">
+            <option value="15">15초마다</option>
+            <option value="30" selected>30초마다</option>
+            <option value="60">1분마다</option>
+            <option value="180">3분마다</option>
+          </select>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="autoNote" style="font-size:12.5px"></span>
         </div>
       </div>
 

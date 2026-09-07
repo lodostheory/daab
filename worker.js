@@ -29,38 +29,81 @@ export function normalizeCodes(raw) {
 /**
  * 네이버 실시간 폴링 응답 파싱.
  *
- * 응답 형태가 문서화돼 있지 않고 바뀔 수 있어 방어적으로 훑는다.
- * 알려진 키를 우선 보되, 못 찾으면 아래 siseJson 폴백이 받아준다.
- *   nv/closePrice = 현재가, cv = 전일대비, cr = 등락률, nm = 종목명
+ * 실제 응답(scripts/fixtures/naver-realtime-005930.json, 2026-09-07 장중 채취):
+ *
+ *   { "pollingInterval": 7000,
+ *     "datas": [ { "itemCode": "005930", "stockName": "삼성전자",
+ *                  "closePrice": "265,500", "closePriceRaw": "265500",
+ *                  "compareToPreviousClosePrice": "10,000",
+ *                  "compareToPreviousPrice": { "code": "2", "text": "상승" },
+ *                  "fluctuationsRatio": "3.91", "marketStatus": "OPEN",
+ *                  "localTradedAt": "2026-09-07T10:46:48.966129+09:00",
+ *                  "overMarketPriceInfo": { ... }, ... } ],
+ *     "time": "20260907104648" }
+ *
+ * ⚠ 처음에는 키를 cd/nv 로 추측해서 짰다. 실제로는 itemCode/closePrice 라
+ *   한 종목도 못 건지고 매번 일봉 폴백으로 떨어졌다(source: naver-daily).
+ *   지금은 실제 응답을 픽스처로 두고 그것에 맞춰 검증한다.
+ *
+ * 알아둘 점 두 가지:
+ *  - 값이 "265,500" 처럼 쉼표 섞인 문자열이다. Raw 접미사가 붙은 키가
+ *    쉼표 없는 값이라 그쪽을 먼저 본다.
+ *  - compareToPreviousClosePrice 에는 부호가 없다. 방향은
+ *    compareToPreviousPrice.code 로만 알 수 있다(4 하한 · 5 하락이 마이너스).
+ *    이걸 놓치면 하락한 날에 상승으로 표시된다.
  */
+
+/** 등락 방향 코드: 1 상한 · 2 상승 · 3 보합 · 4 하한 · 5 하락 */
+const FALLING = new Set(['4', '5']);
+
+const numOf = (...vals) => {
+  for (const v of vals) {
+    if (v === undefined || v === null || v === '') continue;
+    const n = Number(String(v).replace(/[,\s]/g, ''));
+    if (Number.isFinite(n)) return n;
+  }
+  return NaN;
+};
+
 export function parseRealtime(json) {
   const out = {};
   const rows = [];
 
+  // 종목코드와 가격을 함께 가진 노드만 고른다. overMarketPriceInfo 같은
+  // 중첩된 시간외 블록에는 itemCode 가 없어 자연히 걸러진다.
   const walk = (node, depth = 0) => {
     if (!node || depth > 6) return;
     if (Array.isArray(node)) { node.forEach((n) => walk(n, depth + 1)); return; }
     if (typeof node !== 'object') return;
-    if (node.cd && (node.nv !== undefined || node.closePrice !== undefined)) rows.push(node);
+    const code = node.itemCode || node.symbolCode || node.cd;
+    const hasPrice = node.closePriceRaw !== undefined
+      || node.closePrice !== undefined
+      || node.nv !== undefined;
+    if (code && hasPrice) rows.push(node);
     for (const k of Object.keys(node)) walk(node[k], depth + 1);
   };
   walk(json);
 
-  const num = (v) => {
-    if (v === undefined || v === null) return NaN;
-    const n = Number(String(v).replace(/[,\s]/g, ''));
-    return Number.isFinite(n) ? n : NaN;
-  };
-
   for (const r of rows) {
-    const code = String(r.cd);
-    const price = num(r.nv !== undefined ? r.nv : r.closePrice);
-    if (!/^\d{6}$/.test(code) || !(price > 0)) continue;
+    const code = String(r.itemCode || r.symbolCode || r.cd);
+    if (!/^\d{6}$/.test(code) || out[code]) continue;
+
+    const price = numOf(r.closePriceRaw, r.closePrice, r.nv);
+    if (!(price > 0)) continue;
+
+    // 크기와 방향이 따로 온다. 부호를 직접 붙여 준다.
+    const dirCode = (r.compareToPreviousPrice && r.compareToPreviousPrice.code) ?? r.rf;
+    const sign = dirCode !== undefined && dirCode !== null && FALLING.has(String(dirCode)) ? -1 : 1;
+    const change = numOf(r.compareToPreviousClosePriceRaw, r.compareToPreviousClosePrice, r.cv);
+    const ratio = numOf(r.fluctuationsRatioRaw, r.fluctuationsRatio, r.cr);
+
     out[code] = {
       price,
-      change: num(r.cv !== undefined ? r.cv : r.compareToPreviousClosePrice) || 0,
-      ratio: num(r.cr !== undefined ? r.cr : r.fluctuationsRatio) || 0,
-      name: r.nm || r.stockName || undefined,
+      change: Number.isFinite(change) ? sign * Math.abs(change) : 0,
+      ratio: Number.isFinite(ratio) ? sign * Math.abs(ratio) : 0,
+      name: r.stockName || r.nm || undefined,
+      marketStatus: r.marketStatus || r.ms || undefined,
+      at: r.localTradedAt || undefined,
     };
   }
   return out;
@@ -111,7 +154,13 @@ export async function collectPrices(codes, f = fetch) {
   let source = 'naver-realtime';
 
   try {
-    Object.assign(prices, await fetchRealtime(codes, f));
+    const live = await fetchRealtime(codes, f);
+    Object.assign(prices, live);
+    // 200 이 왔는데 한 건도 못 뽑았다면 응답 형태가 바뀐 것이다.
+    // 조용히 일봉으로 떨어지면 원인을 찾을 수 없으므로 반드시 남긴다.
+    if (!Object.keys(live).length) {
+      errors._realtime = '실시간 응답에서 종목을 하나도 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)';
+    }
   } catch (e) {
     errors._realtime = String(e.message || e);
   }

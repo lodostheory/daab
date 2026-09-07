@@ -34,7 +34,7 @@ async function main() {
   const universe = JSON.parse(await readFile(path.join(APP, 'data', 'universe.json'), 'utf8'));
 
   // 의존성 순서대로 이어붙인다. app.js 가 나머지를 모두 참조하므로 마지막.
-  const order = ['chart.js', 'engine.js', 'data.js', 'firebase-config.js', 'auth.js', 'app.js'];
+  const order = ['chart.js', 'engine.js', 'data.js', 'market.js', 'firebase-config.js', 'auth.js', 'app.js'];
   const parts = [];
   for (const f of order) {
     const src = await readFile(path.join(APP, f), 'utf8');

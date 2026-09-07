@@ -6,6 +6,7 @@
  * 파서가 여러 모양을 견디는지와 실패 시 일봉으로 폴백하는지를 중점적으로 본다.
  */
 
+import { readFileSync } from 'node:fs';
 import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices } from '../worker.js';
 
 let pass = 0, fail = 0;
@@ -22,23 +23,55 @@ console.log('\n[1] 종목코드 정규화 — 프록시가 아무 주소나 부�
   ok('경로 주입 시도 차단', normalizeCodes('../../etc/passwd,005930').join() === '005930');
 }
 
-console.log('\n[2] 실시간 응답 파싱 — 형태가 달라도 견디는가');
+console.log('\n[2] 실시간 응답 파싱 — 실제로 받은 응답으로 검증한다');
 {
-  // 알려진 폴링 형태 (nv/cv/cr/nm 중첩)
-  const a = parseRealtime({ result: { areas: [{ name:'SERVICE_ITEM',
-    datas: [{ cd:'005930', nv:260250, cv:250, cr:0.1, nm:'삼성전자' }] }] } });
-  ok('중첩 구조에서 추출', a['005930'] && a['005930'].price === 260250, JSON.stringify(a));
-  ok('전일대비·등락률', a['005930'].change === 250 && a['005930'].ratio === 0.1);
-  ok('종목명', a['005930'].name === '삼성전자');
+  // ⚠ 이 픽스처는 추측이 아니라 2026-09-07 장중에 실제로 받은 원문이다.
+  //   처음에는 응답 형태를 cd/nv 로 추측해 짰고 그 추측대로 만든 테스트는
+  //   전부 통과했지만, 실제 서비스에서는 한 종목도 파싱하지 못했다.
+  const real = JSON.parse(readFileSync(
+    new URL('./fixtures/naver-realtime-005930.json', import.meta.url), 'utf8'));
 
-  // 문자열·쉼표 형태
-  const b = parseRealtime({ datas: [{ cd:'000660', closePrice:'1,234,000', compareToPreviousClosePrice:'-5,000', fluctuationsRatio:'-0.40' }] });
-  ok('쉼표 문자열 숫자 변환', b['000660'].price === 1234000, JSON.stringify(b));
-  ok('음수 등락', b['000660'].change === -5000 && b['000660'].ratio === -0.4);
+  const r = parseRealtime(real);
+  ok('실제 응답에서 현재가 추출', r['005930'] && r['005930'].price === 265500, JSON.stringify(r));
+  ok('쉼표 없는 Raw 값을 우선 사용', r['005930'].price === 265500);
+  ok('전일대비', r['005930'].change === 10000);
+  ok('등락률', r['005930'].ratio === 3.91);
+  ok('종목명', r['005930'].name === '삼성전자');
+  ok('장 상태', r['005930'].marketStatus === 'OPEN');
+  ok('체결 시각', String(r['005930'].at).startsWith('2026-09-07T10:46:48'));
+  ok('종목 하나만 나온다 (중첩 블록을 종목으로 세지 않음)', Object.keys(r).length === 1, Object.keys(r).join());
+
+  // overMarketPriceInfo(시간외/대체거래소) 가격을 정규장 가격으로 오인하면 안 된다.
+  // 픽스처에서는 둘이 우연히 같으므로, 구분되도록 시간외 값을 바꿔서 확인한다.
+  const nxt = JSON.parse(JSON.stringify(real));
+  nxt.datas[0].overMarketPriceInfo.overPrice = '999,000';
+  nxt.datas[0].overMarketPriceInfo.compareToPreviousClosePrice = '733,500';
+  ok('시간외 가격을 정규장 가격으로 쓰지 않는다',
+    parseRealtime(nxt)['005930'].price === 265500, JSON.stringify(parseRealtime(nxt)));
+
+  // 하락한 날: 크기는 양수로 오고 방향은 code 로만 온다
+  const falling = JSON.parse(JSON.stringify(real));
+  falling.datas[0].compareToPreviousPrice = { code: '5', text: '하락', name: 'FALLING' };
+  falling.datas[0].compareToPreviousClosePrice = '10,000';
+  falling.datas[0].compareToPreviousClosePriceRaw = '10000';
+  falling.datas[0].fluctuationsRatioRaw = '3.91';
+  const f = parseRealtime(falling);
+  ok('하락일에는 전일대비가 음수', f['005930'].change === -10000, JSON.stringify(f['005930']));
+  ok('하락일에는 등락률도 음수', f['005930'].ratio === -3.91);
+
+  const flat = JSON.parse(JSON.stringify(real));
+  flat.datas[0].compareToPreviousPrice = { code: '3', text: '보합' };
+  ok('보합은 부호를 뒤집지 않는다', parseRealtime(flat)['005930'].change === 10000);
+
+  // 구형 query 형식(cd/nv/cv/cr)도 계속 받아 준다
+  const legacy = parseRealtime({ result: { areas: [{ name: 'SERVICE_ITEM',
+    datas: [{ cd: '005930', nv: 265250, cv: 9750, cr: 3.82, rf: '2', nm: '삼성전자' }] }] } });
+  ok('구형 cd/nv 형식도 지원', legacy['005930'] && legacy['005930'].price === 265250, JSON.stringify(legacy));
+  ok('구형 형식의 하락 부호(rf=5)', parseRealtime({ datas: [{ cd: '000660', nv: 100, cv: 5, cr: 1, rf: '5' }] })['000660'].change === -5);
 
   ok('빈 응답은 빈 객체', Object.keys(parseRealtime({})).length === 0);
-  ok('가격 0/누락은 제외', Object.keys(parseRealtime({ datas:[{cd:'005930', nv:0}] })).length === 0);
-  ok('코드 형식 이상은 제외', Object.keys(parseRealtime({ datas:[{cd:'ABC', nv:100}] })).length === 0);
+  ok('가격 0/누락은 제외', Object.keys(parseRealtime({ datas: [{ itemCode: '005930', closePrice: 0 }] })).length === 0);
+  ok('코드 형식 이상은 제외', Object.keys(parseRealtime({ datas: [{ itemCode: 'ABC', closePrice: 100 }] })).length === 0);
 }
 
 console.log('\n[3] 일봉 응답 파싱 — 수집 스크립트와 같은 형식');
@@ -90,6 +123,22 @@ console.log('\n[4] 수집 흐름 — 실시간 실패 시 일봉으로 메우는
   r = await collectPrices(['005930'], async () => ({ ok: false, status: 500 }));
   ok('둘 다 실패하면 가격 없음', Object.keys(r.prices).length === 0);
   ok('종목별 오류 기록', typeof r.errors['005930'] === 'string');
+}
+
+console.log('\n[4-2] 실시간이 200 인데 한 건도 못 뽑는 경우 — 이번 버그 그대로');
+{
+  // 형태가 바뀌어 파싱이 0건이 되면, 조용히 일봉으로 떨어지지 말고 이유를 남겨야 한다.
+  // 남기지 않았기 때문에 source=naver-daily 만 보이고 원인을 찾기 어려웠다.
+  const f = async (url) => {
+    if (url.includes('polling.finance')) {
+      return { ok: true, json: async () => ({ pollingInterval: 7000, datas: [{ 알수없는키: 1 }] }) };
+    }
+    return { ok: true, text: async () => `[['날짜','시가','고가','저가','종가'],\n["20260907", 267000, 268000, 264000, 265250]]` };
+  };
+  const res = await collectPrices(['005930'], f);
+  ok('일봉으로 메운다', res.prices['005930'].price === 265250, JSON.stringify(res));
+  ok('source=naver-daily', res.source === 'naver-daily');
+  ok('이유를 반드시 남긴다', /찾지 못했습니다/.test(res.errors._realtime || ''), JSON.stringify(res.errors));
 }
 
 console.log('\n[5] 라우팅 — /api 외에는 자산으로 넘기는가');

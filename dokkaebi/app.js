@@ -9,10 +9,18 @@ import {
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
+import { shouldPoll, marketStatus, kstClock } from './market.js';
 import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
-const LS_STATE = 'dokkaebi.state.v1';
+/*
+ * 저장은 로그인한 계정에만 붙는다.
+ *   dokkaebi.state.v1.<uid>  로그인한 사용자별 캐시 (클라우드가 원본, 이건 사본)
+ *   dokkaebi.state.v1        로그인 도입 이전의 공용 키 — 계정으로 옮기는 용도로만 읽는다
+ * 로그아웃 상태에서는 어느 쪽에도 쓰지 않는다.
+ */
+const LS_LEGACY = 'dokkaebi.state.v1';
+const lsKey = (uid) => `${LS_LEGACY}.${uid}`;
 
 const PALETTE = ['#3b5bdb', '#c0392b', '#1f7a4d', '#b7791f', '#7b4fbf', '#0e8ea3', '#d1568d', '#5a6b7a', '#8a6d3b', '#2c8c5a'];
 
@@ -58,34 +66,61 @@ const state = {
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
   autoCheck: false,
+  autoSec: 30,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true },
 };
 
+/** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
+let stateDirty = false;
+
+/** 아무것도 입력하지 않은 처음 상태. 로그아웃할 때 이 값으로 되돌린다. */
+const DEFAULT_STATE = JSON.parse(JSON.stringify(state));
+
+const freshState = () => JSON.parse(JSON.stringify(DEFAULT_STATE));
+
+/**
+ * 저장한다 — 단, 로그인한 경우에만.
+ * 로그아웃 상태에서는 디스크에 아무것도 남기지 않는다. 공용 PC 에서 앞사람이
+ * 넣은 보유 수량·현금이 다음 사람에게 그대로 보이던 문제를 막기 위해서다.
+ */
 function saveState() {
-  try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
+  stateDirty = true;          // 로그아웃 상태의 입력도 '건드렸다'로 친다
+  if (!cloud.user) return;
+  cacheLocal();
   scheduleCloudSave();
 }
 
-function loadState() {
+/** 지금 상태를 이 기기의 계정 사본에 적어 둔다 */
+function cacheLocal() {
+  if (!cloud.user) return;
+  try { localStorage.setItem(lsKey(cloud.user.uid), JSON.stringify(syncPayload())); } catch { /* noop */ }
+}
+
+/** 이 기기에 남아 있는 해당 계정의 사본 (클라우드보다 먼저 화면을 채우는 용도) */
+function loadLocal(uid) {
+  try { return JSON.parse(localStorage.getItem(lsKey(uid)) || 'null'); } catch { return null; }
+}
+
+function dropLocal(uid) {
+  try { localStorage.removeItem(lsKey(uid)); } catch { /* noop */ }
+}
+
+/** 로그인 도입 이전에 이 기기에 저장돼 있던 설정 */
+function loadLegacy() {
   try {
-    const s = JSON.parse(localStorage.getItem(LS_STATE) || 'null');
-    if (!s) return;
-    Object.assign(state, s, {
-      rule: { ...state.rule, ...(s.rule || {}) },
-      costs: { ...state.costs, ...(s.costs || {}) },
-      live: { ...state.live, ...(s.live || {}) },
-      kelly: { ...state.kelly, ...(s.kelly || {}) },
-    });
-  } catch { /* noop */ }
+    const s = JSON.parse(localStorage.getItem(LS_LEGACY) || 'null');
+    return s && (s.holdings || []).length ? s : null;
+  } catch { return null; }
 }
 
 let lastResult = null; // 마지막 백테스트 결과 (리사이즈 시 재그리기)
 
 /* ──────────────────── 구글 로그인 · 클라우드 동기화 ──────────────────── */
 /*
- * 로그인은 어디까지나 덤이다. 로그인하지 않아도 앱은 지금까지처럼 localStorage
- * 만으로 완전히 동작하고, 로그인하면 그 위에 기기 간 동기화가 얹힌다.
- * 네트워크나 Firebase 설정이 잘못돼 있어도 앱 본체는 멈추지 않아야 한다.
+ * 저장은 로그인한 계정에만 붙는다. 로그인하지 않아도 계산은 전부 되지만 아무것도
+ * 남지 않는다 — 공용 PC 에서 앞사람의 보유 수량·현금이 다음 사람에게 보이지
+ * 않게 하려는 것이다.
+ * 네트워크나 Firebase 설정이 잘못돼 있어도 앱 본체(계산)는 멈추지 않아야 한다.
  */
 
 let cloudTimer = null;
@@ -112,6 +147,7 @@ function syncPayload() {
     endDate: state.endDate,
     live: state.live,
     autoCheck: state.autoCheck,
+    autoSec: state.autoSec,
     kelly: state.kelly,
   };
 }
@@ -132,20 +168,32 @@ function scheduleCloudSave() {
   }, 1200);
 }
 
-/** 클라우드 설정을 현재 상태에 반영 */
-function adoptState(incoming) {
-  cloudLoading = true;
-  Object.assign(state, incoming, {
-    rule: { ...state.rule, ...(incoming.rule || {}) },
-    costs: { ...state.costs, ...(incoming.costs || {}) },
-    live: { ...state.live, ...(incoming.live || {}) },
-    kelly: { ...state.kelly, ...(incoming.kelly || {}) },
+/**
+ * 화면 상태를 통째로 갈아 끼운다. 기존 값에 얹지 않고 기본값에서 다시 쌓기
+ * 때문에, 앞 사용자의 보유 수량이 남아 있는 일이 없다.
+ */
+function replaceState(incoming = {}) {
+  cloudLoading = true;                 // 이 과정에서 되쓰기가 일어나지 않도록
+  const d = freshState();
+  Object.assign(state, d, incoming, {
+    rule: { ...d.rule, ...(incoming.rule || {}) },
+    costs: { ...d.costs, ...(incoming.costs || {}) },
+    live: { ...d.live, ...(incoming.live || {}) },
+    kelly: { ...d.kelly, ...(incoming.kelly || {}) },
   });
-  try { localStorage.setItem(LS_STATE, JSON.stringify(state)); } catch { /* noop */ }
   applyStateToInputs();
   renderPort();
+  renderSignal();
   updatePeriodBounds();
+  setAutoCheck(state.autoCheck, false);
   cloudLoading = false;
+  stateDirty = false;
+}
+
+/** 클라우드 설정을 현재 상태에 반영하고, 이 기기 사본도 갱신 */
+function adoptState(incoming) {
+  replaceState(incoming);
+  cacheLocal();
 }
 
 function describeState(st) {
@@ -164,6 +212,14 @@ async function reconcileOnSignIn() {
   } catch (e) {
     setSync('불러오기 실패 — 이 기기 설정을 씁니다', true);
     console.warn('[sync] 불러오기 실패', e);
+    return;
+  }
+
+  // 화면이 이 기기 사본 그대로라면(사용자가 건드리지 않았다면) 클라우드가 원본이다.
+  // 같은 계정끼리 물어볼 일이 아니다.
+  if (!stateDirty && remote && remote.state) {
+    adoptState(remote.state);
+    setSync('클라우드에서 불러왔습니다');
     return;
   }
 
@@ -214,7 +270,74 @@ async function reconcileOnSignIn() {
   }
 }
 
+/** 로그아웃 상태에서 "저장되지 않는다"는 사실을 숨기지 않는다 */
+function renderGuestBar(user) {
+  const bar = $('guestBar');
+  if (!bar) return;
+  bar.hidden = !!user;
+  if (user) return;
+
+  const btn = $('guestSignIn');
+  const msg = bar.querySelector('.g-msg');
+  if (cloud.error) {
+    bar.classList.add('err');
+    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> ' +
+      '로그인 기능을 불러오지 못했습니다 — 입력한 내용은 새로고침하면 사라집니다. ' +
+      '(' + cloud.error + ')';
+    if (btn) btn.disabled = true;
+  } else {
+    bar.classList.remove('err');
+    if (btn) btn.disabled = false;
+  }
+}
+
+/**
+ * 로그인 직후. 이 기기에 남은 사본으로 먼저 화면을 채우고(빠르게),
+ * 이어서 클라우드와 맞춘다(정확하게).
+ */
+async function onSignedIn(user) {
+  // 로그인 전에 입력해 둔 내용이 있으면 캐시로 덮지 않는다 — 아래 reconcile 이 물어본다
+  const cached = loadLocal(user.uid);
+  if (cached && !stateDirty) replaceState(cached);
+  await reconcileOnSignIn();
+  await migrateLegacy(user);
+  cacheLocal();               // 어느 경로로 정리됐든 이 기기 사본을 맞춰 둔다
+}
+
+/**
+ * 로그인 이전 공용 키에 남아 있던 설정을 계정으로 옮긴다.
+ * 남의 기기일 수도 있으므로 무엇을 옮기는지 보여 주고 물어본다.
+ */
+async function migrateLegacy(user) {
+  const legacy = loadLegacy();
+  if (!legacy) return;
+
+  const move = confirm(
+    '이 브라우저에 로그인 이전 방식으로 저장된 설정이 남아 있습니다.\n\n' +
+    `남아 있는 설정: ${describeState(legacy)}\n` +
+    `현재 계정: ${user.displayName || user.email || user.uid}\n\n` +
+    '[확인] 이 계정으로 옮기기 (지금 화면을 덮어씁니다)\n' +
+    '[취소] 옮기지 않고 이 기기에서 지우기'
+  );
+  try { localStorage.removeItem(LS_LEGACY); } catch { /* noop */ }
+  if (!move) return;
+
+  adoptState(legacy);
+  try {
+    await cloud.save(syncPayload());
+    setSync('이전 설정을 계정으로 옮겼습니다');
+  } catch { setSync('저장 실패', true); }
+}
+
+/** 로그아웃(또는 처음부터 비로그인). 화면을 처음 상태로 되돌린다. */
+function onSignedOut() {
+  clearTimeout(cloudTimer);
+  replaceState();
+  setSync('동기화 대기');
+}
+
 function renderAuth(user) {
+  renderGuestBar(user);
   const inBtn = $('signInBtn');
   const box = $('authUser');
   if (!inBtn || !box) return;
@@ -249,15 +372,20 @@ async function setupAuth() {
     }
   });
 
+  $('guestSignIn').addEventListener('click', () => $('signInBtn').click());
+
   $('signOutBtn').addEventListener('click', async () => {
     clearTimeout(cloudTimer);
+    // 직접 로그아웃한다는 건 이 기기를 떠난다는 뜻으로 본다. 사본까지 지운다.
+    // 클라우드에는 그대로 있으므로 다시 로그인하면 되돌아온다.
+    if (cloud.user) dropLocal(cloud.user.uid);
     try { await cloud.signOut(); } catch { /* noop */ }
-    // 로그아웃해도 이 기기 설정은 그대로 남는다
   });
 
   await cloud.watch(async (user) => {
     renderAuth(user);
-    if (user) await reconcileOnSignIn();
+    if (user) await onSignedIn(user);
+    else onSignedOut();
   });
 }
 
@@ -748,11 +876,79 @@ function checkAndNotify(manual = false) {
   }
 }
 
-function setAutoCheck(on) {
+/* ───────────────────── 장중 자동 갱신 (실시간) ───────────────────── */
+/*
+ * 예전 구현은 10분마다 checkAndNotify 만 불렀다. 가격을 새로 받지 않으니
+ * 같은 값으로 같은 계산을 반복할 뿐 아무 의미가 없었다. 이제는 장 시간에만
+ * 실제로 시세를 다시 받아 오고, 그 값으로 이탈을 판정한다.
+ *
+ * 장 밖에서는 아예 요청을 보내지 않는다. 마감 뒤에 30초마다 네이버를 두드려
+ * 봐야 얻는 것이 없고, 남의 서버를 괴롭히는 일이기도 하다.
+ */
+
+const AUTO_MAX_FAILS = 5;
+let autoFails = 0;
+let autoBusy = false;      // 응답이 주기보다 느릴 때 요청이 겹치지 않도록
+
+function setAutoNote(text, kind = '') {
+  const el = $('autoNote');
+  if (!el) return;
+  el.textContent = text;
+  el.className = kind === 'err' ? 'pos' : 'dim';
+  el.style.fontSize = '12.5px';
+}
+
+function autoIntervalMs() {
+  const sec = Number(state.autoSec) || 30;
+  return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
+}
+
+async function autoTick() {
+  if (!state.autoCheck || autoBusy) return;
+  // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
+  if (typeof document !== 'undefined' && document.hidden) return;
+
+  const st = marketStatus();
+  if (!shouldPoll()) {
+    setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
+    return;
+  }
+  if (!state.holdings.length) {
+    setAutoNote('종목을 담으면 장중에 자동으로 현재가를 갱신합니다.');
+    return;
+  }
+
+  autoBusy = true;
+  try {
+    const ok = await fillLivePrices({ auto: true });
+    if (ok) {
+      autoFails = 0;
+      checkAndNotify(false);
+      setAutoNote(`${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`);
+      return;
+    }
+    autoFails++;
+    if (autoFails >= AUTO_MAX_FAILS) {
+      const el = $('autoCheck');
+      if (el) el.checked = false;
+      setAutoCheck(false);
+      setAutoNote(`⚠️ 현재가 조회가 ${AUTO_MAX_FAILS}회 연속 실패해 자동 갱신을 껐습니다.`, 'err');
+    } else {
+      setAutoNote(`⚠️ 갱신 실패 ${autoFails}/${AUTO_MAX_FAILS} — 계속 재시도합니다.`, 'err');
+    }
+  } finally {
+    autoBusy = false;
+  }
+}
+
+function setAutoCheck(on, save = true) {
   state.autoCheck = on;
-  saveState();
+  if (save) saveState();
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
-  if (on) autoTimer = setInterval(() => checkAndNotify(false), 10 * 60 * 1000);
+  autoFails = 0;
+  if (!on) { setAutoNote(''); return; }
+  autoTick();                                   // 켠 즉시 한 번
+  autoTimer = setInterval(autoTick, autoIntervalMs());
 }
 
 /* ─────────────────── 네이버 장중 시세 (/api/price) ─────────────────── */
@@ -770,15 +966,17 @@ function setLiveNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-async function fillLivePrices() {
+async function fillLivePrices({ auto = false } = {}) {
   const codes = state.holdings.map((h) => h.code);
-  if (!codes.length) return;
+  if (!codes.length) return false;
 
   const btn = $('fillLive');
-  btn.disabled = true;
   const label = btn.textContent;
-  btn.textContent = '불러오는 중…';
-  setLiveNote('네이버 시세를 조회하고 있습니다…');
+  if (!auto) {
+    btn.disabled = true;
+    btn.textContent = '불러오는 중…';
+    setLiveNote('네이버 시세를 조회하고 있습니다…');
+  }
 
   try {
     const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
@@ -801,19 +999,27 @@ async function fillLivePrices() {
       : '실시간+종가';
     const missed = codes.length - filled;
     setLiveNote(
-      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      `${auto ? '자동 갱신 · ' : ''}네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
+    return true;
   } catch (e) {
-    setLiveNote(
-      `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-      '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
-      'err'
-    );
+    if (auto) {
+      setLiveNote(`⚠️ 자동 갱신 중 현재가를 받지 못했습니다 (${e.message}).`, 'err');
+    } else {
+      setLiveNote(
+        `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
+        '배포된 주소가 아니면 이 기능이 없습니다 — "저장된 종가로 채우기"를 쓰거나 직접 입력하세요.',
+        'err'
+      );
+    }
+    return false;
   } finally {
-    btn.disabled = false;
-    btn.textContent = label;
+    if (!auto) {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 }
 
@@ -1049,12 +1255,13 @@ function applyStateToInputs() {
   $('kellyMax').value = state.kelly.maxPct;
   $('kellyLongOnly').checked = state.kelly.longOnly;
   $('autoCheck').checked = state.autoCheck;
+  $('autoSec').value = String(state.autoSec);
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
 }
 
 async function init() {
-  loadState();
+  // 상태는 로그인해야 들어온다. 여기서는 기본값으로 시작한다.
   await store.init();
   renderStockList();
   applyStateToInputs();
@@ -1063,7 +1270,10 @@ async function init() {
   renderPort();
   renderDataTab();
   notifyState();
-  if (state.autoCheck) setAutoCheck(true);
+  // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && state.autoCheck) autoTick();
+  });
   updatePeriodBounds();
   setupAuth();
 
@@ -1110,7 +1320,7 @@ async function init() {
   $('holdCash').addEventListener('input', () => {
     state.live.cash = Number($('holdCash').value) || 0; saveState(); renderSignal();
   });
-  $('fillLive').addEventListener('click', fillLivePrices);
+  $('fillLive').addEventListener('click', () => fillLivePrices());
   $('fillLatest').addEventListener('click', async () => {
     const codes = state.holdings.map((h) => h.code);
     const map = await store.seriesMap(codes);
@@ -1136,20 +1346,16 @@ async function init() {
       alert('일부 종목은 주가가 높아 목표비중만큼 1주도 살 수 없습니다.\n초기 자본을 늘리거나 해당 종목의 목표비중을 높여 보세요.');
     }
     $('holdCash').value = state.live.cash;
-  const kf = String(state.kelly.fraction);
-  const preset = ['1', '0.5', '0.25'].includes(kf);
-  $('kellyFraction').value = preset ? kf : 'custom';
-  $('kellyCustom').value = state.kelly.fraction;
-  $('kellyCustomWrap').classList.toggle('hide', preset);
-  $('kellyRf').value = state.kelly.rfPct;
-  $('kellyShrink').value = state.kelly.shrink;
-  $('kellyMax').value = state.kelly.maxPct;
-  $('kellyLongOnly').checked = state.kelly.longOnly;
     saveState(); renderSignal();
   });
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
   $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
+  $('autoSec').addEventListener('change', (e) => {
+    state.autoSec = Number(e.target.value) || 30;
+    saveState();
+    if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
+  });
   $('copyOrders').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(orderText());
