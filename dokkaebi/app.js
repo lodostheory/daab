@@ -2,7 +2,7 @@
  * app.js — 화면 로직
  */
 
-import { store, parseCsv } from './data.js';
+import { store } from './data.js';
 import {
   alignSeries, runComparison, sweepBands, computeOrders,
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
@@ -396,11 +396,10 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'data', 'kelly', 'about'].forEach((t) => {
+      ['port', 'back', 'signal', 'kelly', 'about'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       if (b.dataset.tab === 'signal') renderSignal();
-      if (b.dataset.tab === 'data') renderDataTab();
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
@@ -1177,45 +1176,24 @@ function applyKellyWeights() {
 
 /* ────────────────────────── 데이터 탭 ────────────────────────── */
 
-function renderDataTab() {
+/*
+ * 헤더의 데이터 배지. 예전에는 ④ 데이터 탭이 이 배지와 종목별 데이터 상태표를
+ * 함께 그렸는데, 탭을 없애면서 배지만 남겼다. 어느 종목이 데모(가상)인지는
+ * ① 포트폴리오 표의 칩과 ② 백테스트의 경고가 이미 알려 준다.
+ */
+function renderDataBadge() {
   const badge = $('dataBadge');
-  const banner = $('dataBanner');
+  if (!badge) return;
   if (store.mode === 'demo') {
     badge.className = 'badge demo';
     badge.textContent = '데모 데이터';
-    banner.className = 'banner warn';
-    banner.innerHTML = '<b>현재 데모(가상) 데이터로 동작 중입니다.</b> 실제 한국 시세가 아직 저장소에 없습니다. ' +
-      '아래 안내대로 실데이터를 연결하면 같은 화면이 실제 시세로 계산됩니다.';
-  } else {
-    const n = store.realCount || store.available.size;
-    badge.className = 'badge ' + (store.mode === 'real' ? 'real' : 'mixed');
-    badge.textContent = store.mode === 'real' ? `실데이터 (${store.updated || '갱신일 미상'})` : `실데이터 ${n}종목`;
-    banner.className = 'banner ok';
-    banner.innerHTML = `<b>실제 시세 데이터가 연결되어 있습니다.</b> ${n}개 종목 · 최종 갱신 ${store.updated || '미상'}. ` +
-      '목록에 없는 종목은 데모(가상) 데이터로 대체됩니다.';
-  }
-
-  const tb = $('dataTable').querySelector('tbody');
-  const codes = state.holdings.map((h) => h.code);
-  if (!codes.length) {
-    tb.innerHTML = '<tr><td colspan="6" class="dim l">포트폴리오에 종목을 추가하면 여기에 표시됩니다.</td></tr>';
+    badge.title = '실제 시세가 연결돼 있지 않습니다. 백테스트 결과는 가상 데이터 기준입니다.';
     return;
   }
-  Promise.all(codes.map((c) => store.series(c))).then((list) => {
-    tb.innerHTML = list.map((s) => {
-      const src = s.source === 'demo' ? '<span class="pill demo">데모(가상)</span>'
-        : s.source === 'csv' ? '<span class="pill sell">CSV 직접입력</span>'
-        : '<span class="pill hold">실시세</span>';
-      const rm = s.source === 'csv' ? `<button class="btn sm danger rm" data-c="${s.code}">삭제</button>` : '';
-      return `<tr><td class="l"><b>${s.name}</b></td><td class="l num">${s.code}</td><td class="l">${src}</td>` +
-        `<td class="l num dim">${s.dates[0]} ~ ${s.dates[s.dates.length - 1]}</td>` +
-        `<td class="num">${s.dates.length.toLocaleString()}</td><td>${rm}</td></tr>`;
-    }).join('');
-    tb.querySelectorAll('.rm').forEach((b) => b.addEventListener('click', () => {
-      store.removeImported(b.dataset.c);
-      renderDataTab(); renderPort();
-    }));
-  });
+  const n = store.realCount || store.available.size;
+  badge.className = 'badge ' + (store.mode === 'real' ? 'real' : 'mixed');
+  badge.textContent = store.mode === 'real' ? `실데이터 (${store.updated || '갱신일 미상'})` : `실데이터 ${n}종목`;
+  badge.title = `${n}개 종목 · 최종 갱신 ${store.updated || '미상'}. 목록에 없는 종목은 데모(가상) 데이터로 대체됩니다.`;
 }
 
 /* ────────────────────────────── 초기화 ────────────────────────────── */
@@ -1268,7 +1246,7 @@ async function init() {
   setupTabs();
   bindConfigInputs();
   renderPort();
-  renderDataTab();
+  renderDataBadge();
   notifyState();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
@@ -1364,20 +1342,6 @@ async function init() {
       $('copyNote').textContent = '복사 실패 — 표를 직접 선택해 복사하세요.';
     }
     setTimeout(() => { $('copyNote').textContent = ''; }, 2500);
-  });
-
-  $('csvImport').addEventListener('click', () => {
-    const code = ($('csvCode').value || '').trim();
-    if (!/^\d{6}$/.test(code)) { $('csvNote').textContent = '6자리 종목코드를 입력하세요.'; return; }
-    try {
-      const parsed = parseCsv($('csvText').value);
-      store.importSeries(code, $('csvName').value.trim(), parsed);
-      $('csvNote').textContent = `✅ ${parsed.dates.length.toLocaleString()}일 저장 (${parsed.dates[0]} ~ ${parsed.dates[parsed.dates.length - 1]})`;
-      $('csvText').value = '';
-      renderDataTab(); renderPort(); updatePeriodBounds();
-    } catch (e) {
-      $('csvNote').textContent = '⚠️ ' + e.message;
-    }
   });
 
   let rt = null;
