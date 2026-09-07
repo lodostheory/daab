@@ -550,14 +550,13 @@
         <h2>현재 보유 현황</h2>
         <p class="hint">
           실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
-          <b>네이버 현재가 불러오기</b>를 누르면 장중 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
-          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 비워 두면 저장된 최신 종가가 자동으로 채워지고, 직접 고쳐도 됩니다.
-          <b>장중 자동 갱신</b>을 켜 두면 평일 09:00~15:30(서울) 동안 정해진 주기로 현재가를 다시 받아
-          이탈을 판정하고, 밴드를 벗어나면 곧바로 브라우저 알림을 띄웁니다. 장 밖에서는 요청을 보내지 않습니다.
+          현재가는 <b>저장된 최신 종가</b>로 채워져 있으며 직접 고쳐도 됩니다.
+          아래 <b>장중 자동 갱신</b>을 켜면 네이버 시세를 받아 채웁니다(브라우저가 네이버를 직접 부를 수 없어
+          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). <b>켤 때 한 번 즉시 받아오고</b>, 그 뒤로는
+          평일 09:00~15:30(서울) 동안 정해진 주기로 다시 받아 이탈을 판정하며, 밴드를 벗어나면 브라우저
+          알림을 띄웁니다. 장 밖에서는 값이 움직이지 않으므로 요청을 보내지 않습니다.
         </p>
         <div class="row" style="margin-bottom:10px">
-          <button class="btn sm primary" id="fillLive">🔄 네이버 현재가 불러오기</button>
-          <div class="spacer"></div>
           <div style="width:190px">
             <label class="f" for="holdCash">보유 현금(원)</label>
             <input type="text" id="holdCash" inputmode="numeric" value="4,000,000" autocomplete="off" class="num-in">

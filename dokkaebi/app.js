@@ -979,13 +979,20 @@ function autoIntervalMs() {
   return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
 }
 
-async function autoTick() {
+/**
+ * @param {boolean} force 장 시간이 아니어도 한 번 받아온다.
+ *   스위치를 켜는 순간에만 쓴다. 사용자가 방금 "시세를 달라"고 한 것이므로
+ *   장 밖이라도 한 번은 응답해야 한다. 예전의 '네이버 현재가 불러오기'
+ *   버튼이 하던 일을 이 한 번이 대신한다. 이후 반복 조회는 장 시간에만 돈다.
+ */
+async function autoTick(force = false) {
   if (!state.autoCheck || autoBusy) return;
   // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
-  if (typeof document !== 'undefined' && document.hidden) return;
+  if (!force && typeof document !== 'undefined' && document.hidden) return;
 
   const st = marketStatus();
-  if (!shouldPoll()) {
+  const open = shouldPoll();
+  if (!open && !force) {
     setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
     return;
   }
@@ -996,11 +1003,13 @@ async function autoTick() {
 
   autoBusy = true;
   try {
-    const ok = await fillLivePrices({ auto: true });
+    const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
       checkAndNotify(false);
-      setAutoNote(`${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`);
+      setAutoNote(open
+        ? `${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`
+        : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 자동으로 갱신합니다. (서울 ${kstClock()})`);
       return;
     }
     autoFails++;
@@ -1017,13 +1026,18 @@ async function autoTick() {
   }
 }
 
-function setAutoCheck(on, save = true) {
+/**
+ * @param {boolean} force 켜는 즉시 장 시간이 아니어도 한 번 받아올지.
+ *   사용자가 스위치를 직접 켰을 때만 true 다. 주기를 바꿔 타이머를 다시
+ *   거는 경우나 저장된 설정을 복원하는 경우에는 불필요한 요청을 만들지 않는다.
+ */
+function setAutoCheck(on, save = true, force = false) {
   state.autoCheck = on;
   if (save) saveState();
   if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
   autoFails = 0;
   if (!on) { setAutoNote(''); return; }
-  autoTick();                                   // 켠 즉시 한 번
+  autoTick(force);                              // 켠 즉시 한 번
   autoTimer = setInterval(autoTick, autoIntervalMs());
 }
 
@@ -1033,6 +1047,9 @@ function setAutoCheck(on, save = true) {
  * 가 서버 쪽에서 대신 받아 준다. 이 경로가 없는 환경(로컬 정적 서버, 단일
  * 파일 버전)에서는 실패한다. 그때는 저장된 최신 종가가 자동으로 채워져 있으므로
  * 필요하면 직접 고쳐 쓰면 된다.
+ *
+ * 부르는 곳은 자동 갱신 하나뿐이다. 예전에는 '네이버 현재가 불러오기' 버튼이
+ * 따로 있었지만, 자동 갱신을 켜는 순간 한 번 받아오게 하면서 없앴다.
  */
 
 function setLiveNote(text, kind = '') {
@@ -1043,17 +1060,9 @@ function setLiveNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-async function fillLivePrices({ auto = false } = {}) {
+async function fillLivePrices() {
   const codes = state.holdings.map((h) => h.code);
   if (!codes.length) return false;
-
-  const btn = $('fillLive');
-  const label = btn.textContent;
-  if (!auto) {
-    btn.disabled = true;
-    btn.textContent = '불러오는 중…';
-    setLiveNote('네이버 시세를 조회하고 있습니다…');
-  }
 
   try {
     const res = await fetch(`./api/price?codes=${codes.join(',')}`, { cache: 'no-store' });
@@ -1076,27 +1085,18 @@ async function fillLivePrices({ auto = false } = {}) {
       : '실시간+종가';
     const missed = codes.length - filled;
     setLiveNote(
-      `${auto ? '자동 갱신 · ' : ''}네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
+      `네이버 ${src} · ${t} 기준 · ${filled}/${codes.length}종목 반영` +
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
     return true;
   } catch (e) {
-    if (auto) {
-      setLiveNote(`⚠️ 자동 갱신 중 현재가를 받지 못했습니다 (${e.message}).`, 'err');
-    } else {
-      setLiveNote(
-        `⚠️ 현재가를 불러오지 못했습니다 (${e.message}). ` +
-        '배포된 주소가 아니면 이 기능이 없습니다 — 저장된 최신 종가가 채워져 있으니 직접 고쳐 쓰세요.',
-        'err'
-      );
-    }
+    setLiveNote(
+      `⚠️ 현재가를 받지 못했습니다 (${e.message}). ` +
+      '배포된 주소가 아니면 이 기능이 없습니다 — 저장된 최신 종가가 채워져 있으니 직접 고쳐 쓰세요.',
+      'err'
+    );
     return false;
-  } finally {
-    if (!auto) {
-      btn.disabled = false;
-      btn.textContent = label;
-    }
   }
 }
 
@@ -1380,10 +1380,9 @@ async function init() {
     saveState();
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   });
-  $('fillLive').addEventListener('click', () => fillLivePrices());
   $('checkNow').addEventListener('click', () => checkAndNotify(true));
   $('notifyToggle').addEventListener('click', toggleNotify);
-  $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked));
+  $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked, true, true));
   $('autoSec').addEventListener('change', (e) => {
     state.autoSec = Number(e.target.value) || 30;
     saveState();
