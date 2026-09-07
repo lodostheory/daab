@@ -282,12 +282,7 @@
           </tfoot>
         </table>
       </div>
-      <div id="portEmpty" class="empty">종목을 추가하세요. 아래 <b>예시 불러오기</b>로 바로 시작할 수도 있습니다.</div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn sm" data-preset="volatile">예시: 고변동 4종목</button>
-        <button class="btn sm" data-preset="bluechip">예시: 대형주 5종목</button>
-        <button class="btn sm" data-preset="barbell">예시: 반도체+방산+바이오</button>
-      </div>
+      <div id="portEmpty" class="empty">위에서 종목을 검색해 추가하세요. 종목명 또는 6자리 코드로 찾을 수 있습니다.</div>
     </div>
 
     <div class="grid2">
@@ -370,9 +365,20 @@
 
     <div class="card">
       <h2>백테스트 기간</h2>
-      <div class="fields" style="max-width:420px">
-        <div class="field"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
-        <div class="field"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
+      <div class="fields" style="max-width:640px">
+        <div class="field">
+          <label class="f" for="backPeriod">기간</label>
+          <select id="backPeriod">
+            <option value="1y">최근 1년</option>
+            <option value="2y">최근 2년</option>
+            <option value="3y">최근 3년</option>
+            <option value="5y">최근 5년</option>
+            <option value="all" selected>전체 기간</option>
+            <option value="custom">직접 지정</option>
+          </select>
+        </div>
+        <div class="field hide" id="backStartWrap"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
+        <div class="field hide" id="backEndWrap"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
       </div>
       <div class="row">
         <button class="btn primary" id="runBacktest">▶ 백테스트 실행</button>

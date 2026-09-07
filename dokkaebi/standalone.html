@@ -283,12 +283,7 @@
           </tfoot>
         </table>
       </div>
-      <div id="portEmpty" class="empty">종목을 추가하세요. 아래 <b>예시 불러오기</b>로 바로 시작할 수도 있습니다.</div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn sm" data-preset="volatile">예시: 고변동 4종목</button>
-        <button class="btn sm" data-preset="bluechip">예시: 대형주 5종목</button>
-        <button class="btn sm" data-preset="barbell">예시: 반도체+방산+바이오</button>
-      </div>
+      <div id="portEmpty" class="empty">위에서 종목을 검색해 추가하세요. 종목명 또는 6자리 코드로 찾을 수 있습니다.</div>
     </div>
 
     <div class="grid2">
@@ -371,9 +366,20 @@
 
     <div class="card">
       <h2>백테스트 기간</h2>
-      <div class="fields" style="max-width:420px">
-        <div class="field"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
-        <div class="field"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
+      <div class="fields" style="max-width:640px">
+        <div class="field">
+          <label class="f" for="backPeriod">기간</label>
+          <select id="backPeriod">
+            <option value="1y">최근 1년</option>
+            <option value="2y">최근 2년</option>
+            <option value="3y">최근 3년</option>
+            <option value="5y">최근 5년</option>
+            <option value="all" selected>전체 기간</option>
+            <option value="custom">직접 지정</option>
+          </select>
+        </div>
+        <div class="field hide" id="backStartWrap"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
+        <div class="field hide" id="backEndWrap"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
       </div>
       <div class="row">
         <button class="btn primary" id="runBacktest">▶ 백테스트 실행</button>
@@ -2266,6 +2272,31 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
   });
 }
 
+/* ─────────────────────────── 기간 프리셋 ───────────────────────────
+ * ① 백테스트 기간과 ③ 켈리 추정 기간이 같은 방식으로 동작한다.
+ * 다만 두 값은 서로 독립이다 — 하나는 전략을 검증할 구간이고,
+ * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
+ */
+const PERIOD_LABEL = {
+  '1y': '최근 1년', '2y': '최근 2년', '3y': '최근 3년', '5y': '최근 5년',
+  all: '전체 기간', custom: '직접 지정',
+};
+
+/**
+ * 프리셋을 실제 날짜 구간으로 바꾼다.
+ * '최근 N년'의 기준점은 오늘이 아니라 **자료의 마지막 날**이다. 시세가 며칠
+ * 밀려 있어도 표본 길이가 들쭉날쭉해지지 않는다.
+ * 빈 문자열은 alignSeries 에서 '제한 없음'을 뜻한다.
+ */
+function rangeFor(period, lastDate, customStart = '', customEnd = '') {
+  if (period === 'custom') return { start: customStart || '', end: customEnd || '' };
+  const yrs = { '1y': 1, '2y': 2, '3y': 3, '5y': 5 }[period];
+  if (!yrs || !lastDate) return { start: '', end: '' };
+  const d = new Date(lastDate + 'T00:00:00Z');
+  d.setUTCFullYear(d.getUTCFullYear() - yrs);
+  return { start: d.toISOString().slice(0, 10), end: lastDate };
+}
+
 /** 지표 카드처럼 폭이 좁은 곳에서 쓰는 축약 금액 표기 (1,299만원 / 1.25억원) */
 function wonShort(v) {
   const a = Math.abs(v);
@@ -2302,6 +2333,7 @@ const state = {
   rule: { mode: 'band', period: 'monthly', absBand: 0, relBand: 25, minHoldDays: 0 },
   costs: { ...DEFAULT_COSTS },
   cashYieldPct: 3.0,
+  backPeriod: 'all',   // 백테스트 기간 프리셋 ('custom' 일 때만 아래 날짜를 쓴다)
   startDate: '',
   endDate: '',
   live: { shares: {}, prices: {}, cash: 4000000 },
@@ -2385,6 +2417,7 @@ function syncPayload() {
     rule: state.rule,
     costs: state.costs,
     cashYieldPct: state.cashYieldPct,
+    backPeriod: state.backPeriod,
     startDate: state.startDate,
     endDate: state.endDate,
     live: state.live,
@@ -2770,12 +2803,6 @@ async function updatePeriodBounds() {
   }
 }
 
-const PRESETS = {
-  volatile: { name: '고변동 4종목', codes: ['247540', '196170', '042660', '011200'], cash: 40 },
-  bluechip: { name: '대형주 5종목', codes: ['005930', '000660', '005380', '105560', '035420'], cash: 40 },
-  barbell: { name: '반도체+방산+바이오', codes: ['005930', '042700', '012450', '207940', '068270'], cash: 40 },
-};
-
 /* ────────────────────────── 백테스트 실행 ────────────────────────── */
 
 function collectConfig() {
@@ -2796,6 +2823,7 @@ function collectConfig() {
     slippageBps: Number($('slipBps').value) || 0,
   };
   state.cashYieldPct = Number($('cashYield').value) || 0;
+  state.backPeriod = $('backPeriod').value;
   state.startDate = $('startDate').value;
   state.endDate = $('endDate').value;
   saveState();
@@ -2812,7 +2840,9 @@ async function onRunBacktest() {
 
   try {
     const map = await store.seriesMap(codes);
-    const { dates, prices } = alignSeries(map, codes, { start: state.startDate, end: state.endDate });
+    const full = alignSeries(map, codes);
+    const { dates, prices } = alignSeries(map, codes,
+      rangeFor(state.backPeriod, full.dates[full.dates.length - 1], state.startDate, state.endDate));
 
     const rawPct = {};
     state.holdings.forEach((h) => { rawPct[h.code] = h.weight || 0; });
@@ -2855,6 +2885,7 @@ function renderBacktest() {
   const h = cmp.hold.metrics;
 
   $('summaryNote').innerHTML =
+    `<b>${PERIOD_LABEL[state.backPeriod] || '전체 기간'}</b> · ` +
     `${lastResult.dates[0]} ~ ${lastResult.dates[lastResult.dates.length - 1]} · ` +
     `${d.years.toFixed(1)}년 · 초기자본 ${won(d.start)}원 · ` +
     `<b>도깨비 = 목표비중 리밸런싱</b>, <b>단순 보유 = 최초 매수 후 방치</b>`;
@@ -3349,6 +3380,13 @@ async function fillLivePrices() {
 
 let lastKelly = null;
 
+/** 백테스트 기간: '직접 지정'일 때만 날짜 칸을 보여 준다 */
+function toggleBackDates() {
+  const custom = $('backPeriod').value === 'custom';
+  $('backStartWrap').classList.toggle('hide', !custom);
+  $('backEndWrap').classList.toggle('hide', !custom);
+}
+
 /** '직접 지정'일 때만 날짜 칸을 보여 준다 */
 function toggleKellyDates() {
   const custom = $('kellyPeriod').value === 'custom';
@@ -3376,21 +3414,10 @@ function collectKellyConfig() {
   return state.kelly;
 }
 
-/**
- * 추정 기간을 실제 날짜 구간으로 바꾼다.
- *
- * '최근 N년'의 기준점은 오늘이 아니라 **자료의 마지막 날**이다. 시세가 며칠
- * 밀려 있어도 표본 길이가 들쭉날쭉해지지 않는다.
- * 빈 문자열은 alignSeries 에서 '제한 없음'을 뜻한다.
- */
+/** 켈리 추정 기간 → 날짜 구간 */
 function kellyRange(lastDate) {
   const k = state.kelly;
-  if (k.period === 'custom') return { start: k.startDate || '', end: k.endDate || '' };
-  const yrs = { '1y': 1, '2y': 2, '3y': 3, '5y': 5 }[k.period];
-  if (!yrs || !lastDate) return { start: '', end: '' };
-  const d = new Date(lastDate + 'T00:00:00Z');
-  d.setUTCFullYear(d.getUTCFullYear() - yrs);
-  return { start: d.toISOString().slice(0, 10), end: lastDate };
+  return rangeFor(k.period, lastDate, k.startDate, k.endDate);
 }
 
 /** 표본이 이만큼도 안 되면 공분산 추정이 의미가 없다 (약 3개월) */
@@ -3452,10 +3479,8 @@ function renderKelly() {
   $('kellyNote').textContent = '';
 
   const years = mom.samples / TRADING_DAYS;
-  const periodLabel = { '1y': '최근 1년', '2y': '최근 2년', '3y': '최근 3년',
-    '5y': '최근 5년', all: '전체 기간', custom: '직접 지정' }[k.period] || '전체 기간';
   $('kellyBasis').textContent =
-    `${periodLabel} · ${dates[0]} ~ ${dates[dates.length - 1]} · ` +
+    `${PERIOD_LABEL[k.period] || '전체 기간'} · ${dates[0]} ~ ${dates[dates.length - 1]} · ` +
     `표본 ${mom.samples.toLocaleString()}일(약 ${years.toFixed(1)}년) 기준`;
 
   const label = k.fraction === 0.5 ? '하프 켈리' : k.fraction === 1 ? '전체 켈리'
@@ -3569,6 +3594,7 @@ function bindConfigInputs() {
     $(id).addEventListener('change', () => { collectConfig(); updateSum(); });
   }
   $('cashWeight').addEventListener('input', updateSum);
+  $('backPeriod').addEventListener('change', () => { toggleBackDates(); collectConfig(); });
   // 초기자본은 쉼표가 붙는 text 라 change 목록이 아니라 여기서 따로 받는다
   attachMoneyInput($('capital'), () => { collectConfig(); updateSum(); });
   $('integerShares').addEventListener('change', () => { state.integerShares = $('integerShares').checked; saveState(); });
@@ -3606,6 +3632,8 @@ function applyStateToInputs() {
   toggleKellyDates();
   $('autoCheck').checked = state.autoCheck;
   $('autoSec').value = String(state.autoSec);
+  $('backPeriod').value = state.backPeriod || 'all';
+  toggleBackDates();
   if (state.startDate) $('startDate').value = state.startDate;
   if (state.endDate) $('endDate').value = state.endDate;
 }
@@ -3643,19 +3671,6 @@ async function init() {
     state.cashWeight = Math.round((state.cashWeight / sum) * 1000) / 10;
     $('cashWeight').value = state.cashWeight;
     renderPort(); saveState();
-  });
-
-  document.querySelectorAll('[data-preset]').forEach((b) => {
-    b.addEventListener('click', () => {
-      const p = PRESETS[b.dataset.preset];
-      state.holdings = p.codes.map((c) => ({ code: c, weight: 0 }));
-      state.cashWeight = p.cash;
-      $('cashWeight').value = p.cash;
-      equalizeIfNeeded();
-      state.live.shares = {};
-      state.live.prices = {};
-      renderPort(); saveState(); updatePeriodBounds();
-    });
   });
 
   $('runBacktest').addEventListener('click', onRunBacktest);
