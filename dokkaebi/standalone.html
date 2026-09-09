@@ -394,6 +394,13 @@
     <div id="backEmpty" class="empty">① 포트폴리오 탭에서 종목과 목표비중을 정한 뒤 위의 <b>백테스트 실행</b>을 눌러주세요.</div>
 
     <div id="backResult" class="hide">
+      <div id="shortWarn" class="banner alert hide">
+        <b>⚠️ 기간이 짧아 연율화 지표는 의미가 없습니다.</b>
+        <span id="shortWarnDetail"></span>
+        며칠치 수익률을 1년으로 늘려 잡은 값이라 <b>CAGR·연변동성·샤프·칼마</b>는 숫자만 그럴듯합니다.
+        이 구간에서는 <b>총수익률</b>과 <b>최종자산</b>, 그리고 아래 리밸런싱 이력만 보세요.
+      </div>
+
       <div id="demoWarn" class="banner warn hide">
         <b>⚠️ 데모(가상) 데이터로 계산된 결과입니다.</b> 실제 시세가 아니므로 수치 자체에 의미를 두지 마세요.
         엔진 동작을 확인하는 용도이며, 실데이터를 새로 붙이는 방법은 <code>dokkaebi/README.md</code> 에 있습니다.
@@ -438,12 +445,12 @@
       <div class="card">
         <h2>리밸런싱 이력 <span class="dim" style="font-weight:400;font-size:12px" id="eventCount"></span></h2>
         <p class="hint"><b>자산</b>은 그날 <b>매매 직전</b> 총평가금액입니다(비용을 빼기 전).
-        <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지이고, 도깨비가 그 구간에서
-        수확한 결과입니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
+        <b>증감액</b>과 <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지를
+        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
         이 전략이 비용을 감당하고 있는지를 보는 숫자입니다.</p>
         <div class="tbl-wrap">
           <table id="eventTable">
-            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>직전 대비</th><th>비용</th></tr></thead>
+            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>비용</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -854,6 +861,17 @@ function niceTicks(min, max, count = 5) {
  * @param {boolean} [o.log]  로그 스케일 (자산곡선 비교에 적합)
  * @param {Function} [o.format]
  */
+/**
+ * x축 라벨 만들기.
+ * 기본은 '연-월'인데, 구간이 짧으면 고른 지점이 전부 같은 달이라 라벨이
+ * 모두 같은 값이 되어 아무 정보도 주지 못한다. 중복이 생기면 '월-일'로 내린다.
+ */
+function axisLabeler(dates, idxs) {
+  const ym = idxs.map((i) => dates[i].slice(2, 7));
+  return new Set(ym).size < ym.length
+    ? (i) => dates[i].slice(5, 10)
+    : (i) => dates[i].slice(2, 7);
+}
 function lineChart(host, o) {
   host.innerHTML = '';
   const { dates, series, log = false, format = fmtWon, height = 320 } = o;
@@ -914,9 +932,10 @@ function lineChart(host, o) {
     if (last - xLabels[xLabels.length - 1] < stepGuess * 0.6) xLabels.pop();
     xLabels.push(last);
   }
+  const labelOf = axisLabeler(dates, xLabels);
   for (const i of xLabels) {
     const t = el('text', { x: x(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg);
-    t.textContent = dates[i].slice(2, 7);
+    t.textContent = labelOf(i);
   }
 
   // 선
@@ -1026,9 +1045,12 @@ function stackedArea(host, o) {
   }
 
   const step2 = Math.max(1, Math.floor(dates.length / 6));
-  for (let i = 0; i < dates.length; i += step2) {
+  const idxs2 = [];
+  for (let i = 0; i < dates.length; i += step2) idxs2.push(i);
+  const labelOf2 = axisLabeler(dates, idxs2);
+  for (const i of idxs2) {
     const t = el('text', { x: x(i), y: H - 6, class: 'axis', 'text-anchor': 'middle' }, svg);
-    t.textContent = dates[i].slice(2, 7);
+    t.textContent = labelOf2(i);
   }
 }
 
@@ -1124,8 +1146,14 @@ function alignSeries(seriesMap, codes, { start, end } = {}) {
   let dates = [...common].sort();
   if (start) dates = dates.filter((d) => d >= start);
   if (end) dates = dates.filter((d) => d <= end);
-  if (dates.length < 30) {
-    throw new Error(`공통 거래일이 ${dates.length}일뿐입니다. 기간이나 종목 구성을 조정하세요.`);
+  /*
+   * 최소 2일. 예전에는 30일이었는데, 며칠짜리 구간을 직접 지정해 보고 싶다는
+   * 요구가 있어 낮췄다. 대신 '짧아서 무의미한 지표'를 계산기가 막는 대신
+   * 화면이 경고한다 — 며칠치로 연율화한 CAGR·변동성·샤프는 숫자만 그럴듯하고
+   * 아무 뜻이 없기 때문이다(app.js 의 짧은 기간 경고 참고).
+   */
+  if (dates.length < 2) {
+    throw new Error(`공통 거래일이 ${dates.length}일뿐입니다. 최소 2일이 필요합니다.`);
   }
 
   const prices = {};
@@ -2911,6 +2939,21 @@ function renderBacktest() {
   const anyDemo = codes.some((c) => store.isDemo(c));
   $('demoWarn').classList.toggle('hide', !anyDemo);
 
+  /*
+   * 며칠짜리 구간도 돌려볼 수 있게 엔진의 최소 거래일을 2일로 낮췄다.
+   * 그러면 CAGR = (총수익)^(1/기간) 이 폭주한다 — 5거래일에 +2% 면 연 330% 가
+   * 되어 버린다. 계산을 막는 대신, 짧으면 그 지표를 믿지 말라고 화면이 말한다.
+   * 기준은 3개월(0.25년). 그보다 짧으면 연율화가 표본보다 훨씬 긴 기간을
+   * 추정하는 셈이 된다.
+   */
+  const short = lastResult.cmp.demon.metrics.years < 0.25;
+  $('shortWarn').classList.toggle('hide', !short);
+  if (short) {
+    const n = lastResult.dates.length;
+    $('shortWarnDetail').textContent =
+      `이 구간은 거래일 ${n.toLocaleString()}일(약 ${(lastResult.cmp.demon.metrics.years * 12).toFixed(1)}개월)입니다.`;
+  }
+
   const d = cmp.demon.metrics;
   const h = cmp.hold.metrics;
 
@@ -2991,9 +3034,14 @@ function renderBacktest() {
     }).join(' ');
 
     const base = prevValue.get(e);
+    const diff = base > 0 ? e.valueBefore - base : 0;
     const chg = base > 0 ? e.valueBefore / base - 1 : 0;
+    const cls = chg >= 0 ? 'pos' : 'neg';
+    const diffCell = base > 0
+      ? `<td class="num ${cls}">${diff >= 0 ? '+' : '-'}${won(Math.abs(diff))}</td>`
+      : '<td class="num dim">-</td>';
     const chgCell = base > 0
-      ? `<td class="num ${chg >= 0 ? 'pos' : 'neg'}">${signPct(chg, 1)}</td>`
+      ? `<td class="num ${cls}">${signPct(chg, 1)}</td>`
       : '<td class="num dim">-</td>';
     const bp = e.valueBefore > 0 ? (e.cost / e.valueBefore) * 1e4 : 0;
 
@@ -3001,9 +3049,9 @@ function renderBacktest() {
       `<td class="l" style="white-space:normal;line-height:2">${orders}</td>` +
       `<td class="num">${won(e.turnover)}</td>` +
       `<td class="num" title="매매 직전 총평가금액">${won(e.valueBefore)}</td>` +
-      chgCell +
+      diffCell + chgCell +
       `<td class="num">${won(e.cost)} <span class="dim" style="font-size:11px">(${bp.toFixed(1)}bp)</span></td></tr>`;
-  }).join('') || '<tr><td colspan="7" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
 
   drawCharts();
 }
