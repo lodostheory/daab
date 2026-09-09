@@ -1498,6 +1498,34 @@ async function init() {
     saveState();
     if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
   });
+  $('exportNotify').addEventListener('click', async () => {
+    /*
+     * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
+     * 로그인 정보나 알림 설정은 넣지 않는다 — 시크릿에 들어갈 내용은 적을수록 좋다.
+     */
+    collectConfig();
+    const cfg = {
+      v: 1,
+      exportedAt: new Date().toISOString(),
+      holdings: state.holdings.map((h) => ({ code: h.code, weight: h.weight })),
+      cashWeight: state.cashWeight,
+      shares: state.live.shares,
+      cash: state.live.cash,
+      rule: { absBand: state.rule.absBand, relBand: state.rule.relBand },
+      costs: state.costs,
+      integerShares: state.integerShares,
+    };
+    const json = JSON.stringify(cfg);
+    try {
+      await navigator.clipboard.writeText(json);
+      $('copyNote').textContent = `복사되었습니다 (${cfg.holdings.length}종목). GitHub Secret DOKKAEBI_PORTFOLIO 에 붙여넣으세요.`;
+    } catch {
+      $('copyNote').textContent = '복사 실패 — 콘솔에 출력했습니다.';
+      console.log(json);
+    }
+    setTimeout(() => { $('copyNote').textContent = ''; }, 8000);
+  });
+
   $('copyOrders').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(orderText());
