@@ -755,6 +755,13 @@ function renderBacktest() {
    * '직전 대비'는 지난 리밸런싱 이후 자산이 얼마나 움직였는지다. 첫 이벤트는
    * 비교 대상이 없으므로 최초 매수 직후 자산(equity[0])을 기준으로 삼는다.
    * 누적 비용은 자르기 전에 전체를 훑어야 하므로 slice 앞에서 계산한다.
+   *
+   * '누적 수익률'은 시작부터 그날까지다. 기준은 위 요약의 총수익률과 같은
+   * equity[0] 이라 두 숫자를 나란히 놓고 볼 수 있다. 분자로 valueBefore 를
+   * 그대로 쓰는 이유는 옆 칸의 '자산'과 같은 값이어야 하기 때문이다 —
+   * 자산을 최초 자산으로 나누면 이 숫자가 나와야 독자가 검산할 수 있다.
+   * 그래서 마지막 행의 누적은 요약의 총수익률과 미세하게 다르다. 요약은
+   * 마지막 '날'의 비용까지 뺀 값이고 여기는 그 매매 '직전'이기 때문이다.
    */
   const ev = cmp.demon.events;
   const totalCost = ev.reduce((a, e) => a + e.cost, 0);
@@ -764,8 +771,9 @@ function renderBacktest() {
       + (endValue > 0 ? ` (최종자산의 ${pct(totalCost / endValue, 2)})` : '')
     : '';
 
+  const startValue = cmp.demon.equity[0];
   const prevValue = new Map();
-  let prev = cmp.demon.equity[0];
+  let prev = startValue;
   for (const e of ev) { prevValue.set(e, prev); prev = e.valueBefore - e.cost; }
 
   const eb = $('eventTable').querySelector('tbody');
@@ -786,15 +794,21 @@ function renderBacktest() {
     const chgCell = base > 0
       ? `<td class="num ${cls}">${signPct(chg, 1)}</td>`
       : '<td class="num dim">-</td>';
+
+    const cum = startValue > 0 ? e.valueBefore / startValue - 1 : 0;
+    const cumCell = startValue > 0
+      ? `<td class="num ${cum >= 0 ? 'pos' : 'neg'}">${signPct(cum, 1)}</td>`
+      : '<td class="num dim">-</td>';
+
     const bp = e.valueBefore > 0 ? (e.cost / e.valueBefore) * 1e4 : 0;
 
     return `<tr><td class="l num">${e.date}</td><td class="l dim">${e.trigger}</td>` +
       `<td class="l" style="white-space:normal;line-height:2">${orders}</td>` +
       `<td class="num">${won(e.turnover)}</td>` +
       `<td class="num" title="매매 직전 총평가금액">${won(e.valueBefore)}</td>` +
-      diffCell + chgCell +
+      diffCell + chgCell + cumCell +
       `<td class="num">${won(e.cost)} <span class="dim" style="font-size:11px">(${bp.toFixed(1)}bp)</span></td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="9" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
 
   drawCharts();
 }

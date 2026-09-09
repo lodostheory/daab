@@ -446,11 +446,13 @@
         <h2>리밸런싱 이력 <span class="dim" style="font-weight:400;font-size:12px" id="eventCount"></span></h2>
         <p class="hint"><b>자산</b>은 그날 <b>매매 직전</b> 총평가금액입니다(비용을 빼기 전).
         <b>증감액</b>과 <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지를
-        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
+        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다.
+        <b>누적 수익률</b>은 시작부터 그날까지입니다 — 옆의 <b>자산</b>을 최초 매수 직후 자산으로 나눈 값이라
+        직접 검산됩니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
         이 전략이 비용을 감당하고 있는지를 보는 숫자입니다.</p>
         <div class="tbl-wrap">
           <table id="eventTable">
-            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>비용</th></tr></thead>
+            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>누적 수익률</th><th>비용</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -3012,6 +3014,13 @@ function renderBacktest() {
    * '직전 대비'는 지난 리밸런싱 이후 자산이 얼마나 움직였는지다. 첫 이벤트는
    * 비교 대상이 없으므로 최초 매수 직후 자산(equity[0])을 기준으로 삼는다.
    * 누적 비용은 자르기 전에 전체를 훑어야 하므로 slice 앞에서 계산한다.
+   *
+   * '누적 수익률'은 시작부터 그날까지다. 기준은 위 요약의 총수익률과 같은
+   * equity[0] 이라 두 숫자를 나란히 놓고 볼 수 있다. 분자로 valueBefore 를
+   * 그대로 쓰는 이유는 옆 칸의 '자산'과 같은 값이어야 하기 때문이다 —
+   * 자산을 최초 자산으로 나누면 이 숫자가 나와야 독자가 검산할 수 있다.
+   * 그래서 마지막 행의 누적은 요약의 총수익률과 미세하게 다르다. 요약은
+   * 마지막 '날'의 비용까지 뺀 값이고 여기는 그 매매 '직전'이기 때문이다.
    */
   const ev = cmp.demon.events;
   const totalCost = ev.reduce((a, e) => a + e.cost, 0);
@@ -3021,8 +3030,9 @@ function renderBacktest() {
       + (endValue > 0 ? ` (최종자산의 ${pct(totalCost / endValue, 2)})` : '')
     : '';
 
+  const startValue = cmp.demon.equity[0];
   const prevValue = new Map();
-  let prev = cmp.demon.equity[0];
+  let prev = startValue;
   for (const e of ev) { prevValue.set(e, prev); prev = e.valueBefore - e.cost; }
 
   const eb = $('eventTable').querySelector('tbody');
@@ -3043,15 +3053,21 @@ function renderBacktest() {
     const chgCell = base > 0
       ? `<td class="num ${cls}">${signPct(chg, 1)}</td>`
       : '<td class="num dim">-</td>';
+
+    const cum = startValue > 0 ? e.valueBefore / startValue - 1 : 0;
+    const cumCell = startValue > 0
+      ? `<td class="num ${cum >= 0 ? 'pos' : 'neg'}">${signPct(cum, 1)}</td>`
+      : '<td class="num dim">-</td>';
+
     const bp = e.valueBefore > 0 ? (e.cost / e.valueBefore) * 1e4 : 0;
 
     return `<tr><td class="l num">${e.date}</td><td class="l dim">${e.trigger}</td>` +
       `<td class="l" style="white-space:normal;line-height:2">${orders}</td>` +
       `<td class="num">${won(e.turnover)}</td>` +
       `<td class="num" title="매매 직전 총평가금액">${won(e.valueBefore)}</td>` +
-      diffCell + chgCell +
+      diffCell + chgCell + cumCell +
       `<td class="num">${won(e.cost)} <span class="dim" style="font-size:11px">(${bp.toFixed(1)}bp)</span></td></tr>`;
-  }).join('') || '<tr><td colspan="8" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="9" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
 
   drawCharts();
 }

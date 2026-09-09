@@ -445,11 +445,13 @@
         <h2>리밸런싱 이력 <span class="dim" style="font-weight:400;font-size:12px" id="eventCount"></span></h2>
         <p class="hint"><b>자산</b>은 그날 <b>매매 직전</b> 총평가금액입니다(비용을 빼기 전).
         <b>증감액</b>과 <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지를
-        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
+        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다.
+        <b>누적 수익률</b>은 시작부터 그날까지입니다 — 옆의 <b>자산</b>을 최초 매수 직후 자산으로 나눈 값이라
+        직접 검산됩니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
         이 전략이 비용을 감당하고 있는지를 보는 숫자입니다.</p>
         <div class="tbl-wrap">
           <table id="eventTable">
-            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>비용</th></tr></thead>
+            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>누적 수익률</th><th>비용</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
