@@ -1,0 +1,32 @@
+name: KB증권 창구 연결 확인 (진단)
+
+# KB 운영 서버는 https://developer.kbsec.com:32484 로 443 이 아닌 비표준 포트다.
+# Cloudflare Workers 의 outbound fetch 가 그 포트로 나갈 수 있는지가 KB 시세 도입의
+# 첫 관문인데, 문서로는 알 수 없고 개발 컨테이너는 외부망이 막혀 있어 확인이 안 된다.
+#
+# 이 워크플로는 두 곳에서 같은 곳을 찔러 본다:
+#   ① 러너에서 직접        — 호스트·포트가 인터넷에서 살아 있는가
+#   ② 배포된 Worker 를 통해 — Cloudflare 런타임에서도 나갈 수 있는가 (이게 본론)
+# ①이 되고 ②가 안 되면 막은 쪽은 Cloudflare 다. 둘 다 안 되면 창구 자체 문제다.
+#
+# 자격증명을 쓰지 않는다. 더미 키로 거절당하는지만 본다 — 거절 응답이 온 것 자체가
+# 연결 성공의 증거다. 아무것도 커밋하지 않고 로그만 남긴다. 확인이 끝나면 지운다.
+on:
+  workflow_dispatch:
+    inputs:
+      worker_url:
+        description: '배포된 Worker 진단 주소 (비우면 러너에서 직접만 확인)'
+        required: false
+        default: 'https://dokkaebi.lodostheory.workers.dev/api/_probe-kb'
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: KB 창구 연결 확인
+        env:
+          PROBE_WORKER_URL: ${{ github.event.inputs.worker_url }}
+        run: node scripts/probe-kb.mjs

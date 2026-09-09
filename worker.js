@@ -224,6 +224,67 @@ export default {
       return res;
     }
 
+    /*
+     * 일회성 진단 — KB증권 OpenAPI 창구가 Workers 런타임에서 열리는가.
+     *
+     * KB 운영 서버는 https://developer.kbsec.com:32484 로 443 이 아닌 비표준
+     * 포트다. Workers 의 outbound fetch 가 그 포트로 나갈 수 있는지 문서로는
+     * 알 수 없다. 러너(깃허브 액션)에서 되는 것과 Workers 에서 되는 것은
+     * 별개라 여기서 직접 확인한다.
+     *
+     * 자격증명은 쓰지 않는다. 더미 값을 보내 '거절당하는지'만 본다 — 거절이
+     * 돌아왔다면 DNS·TLS·포트가 살아 있다는 뜻이고, 그것이 알고 싶은 전부다.
+     * 주소는 코드에 박혀 있어 이 경로가 임의의 곳으로 요청을 대신 보내 주는
+     * 통로가 되지는 않는다. 확인이 끝나면 지운다.
+     */
+    if (url.pathname === '/api/_probe-kb') {
+      const targets = [
+        ['port-32484', 'https://developer.kbsec.com:32484/oauth2/token'],
+        ['port-443', 'https://developer.kbsec.com/oauth2/token'],
+      ];
+      const probeBody = JSON.stringify({
+        dataHeader: { ipAddr: '', macAddr: '' },
+        dataBody: {
+          appKey: 'PROBE-NOT-A-REAL-KEY',
+          appSecret: 'PROBE-NOT-A-REAL-SECRET',
+          grantType: 'client_credentials',
+        },
+      });
+
+      const out = [];
+      for (const [name, target] of targets) {
+        const t0 = Date.now();
+        try {
+          const r = await fetch(target, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: probeBody,
+          });
+          const text = await r.text();
+          out.push({
+            target: name,
+            connected: true,
+            status: r.status,
+            ms: Date.now() - t0,
+            contentType: r.headers.get('content-type'),
+            bodyHead: text.slice(0, 300),
+          });
+        } catch (e) {
+          out.push({
+            target: name,
+            connected: false,
+            ms: Date.now() - t0,
+            error: String(e.message || e),
+          });
+        }
+      }
+      return json({
+        note: 'KB 창구 연결 확인용 일회성 진단. 자격증명을 쓰지 않으므로 400/401 이 정상이며, 응답이 온 것 자체가 연결 성공을 뜻합니다.',
+        runtime: 'cloudflare-workers',
+        results: out,
+      });
+    }
+
     // 그 외는 기존대로 정적 자산
     return env.ASSETS.fetch(request);
   },
