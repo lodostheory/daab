@@ -647,8 +647,33 @@
         <div class="metrics" id="orderSummary" style="margin-top:14px"></div>
         <div class="row" style="margin-top:12px">
           <button class="btn sm" id="copyOrders">📋 주문 내역 복사</button>
+          <button class="btn sm" id="exportNotify">🔔 알림 설정 내보내기</button>
           <span class="dim" id="copyNote"></span>
         </div>
+        <details class="help" style="margin-top:12px">
+          <summary>탭을 닫아 놓고도 텔레그램으로 알림 받기</summary>
+          <div class="body">
+            <p>이 화면의 <b>장중 자동 갱신</b>과 브라우저 알림은 <b>탭이 열려 있을 때만</b> 동작합니다.
+            탭을 닫아도 알림을 받으려면, 저장소의 GitHub Actions 가 장중 30분마다 대신 검사하게 하면 됩니다.
+            계산은 이 화면과 <b>같은 코드</b>를 쓰므로 결과가 달라지지 않습니다.</p>
+            <p><b>1) 텔레그램 봇 만들기.</b> 텔레그램에서 <code>@BotFather</code> 에게 <code>/newbot</code> →
+            봇 토큰을 받습니다. 그 봇에게 아무 말이나 한 번 보낸 뒤
+            <code>https://api.telegram.org/bot&lt;토큰&gt;/getUpdates</code> 를 열면
+            <code>chat.id</code> 가 보입니다.</p>
+            <p><b>2) 설정 내보내기.</b> 위 <b>🔔 알림 설정 내보내기</b> 를 누르면 지금의 종목·목표비중·보유
+            수량·현금·밴드가 JSON 으로 복사됩니다.</p>
+            <p><b>3) 저장소에 넣기.</b> GitHub 저장소 → <b>Settings → Secrets and variables → Actions</b> 에서
+            <code>DOKKAEBI_PORTFOLIO</code>(복사한 JSON), <code>TELEGRAM_TOKEN</code>,
+            <code>TELEGRAM_CHAT_ID</code> 세 개를 추가합니다.</p>
+            <p class="pos"><b>⚠️ 보유 수량과 현금은 개인 재무정보입니다.</b> 저장소가 공개이므로
+            <b>파일로 커밋하지 말고 반드시 시크릿으로만</b> 넣으세요. 시크릿은 저장소에도 실행 로그에도
+            드러나지 않습니다.</p>
+            <p><b>보유 수량이나 목표비중을 바꾸면 이 JSON을 다시 내보내 시크릿을 갱신</b>해야 합니다.
+            알림은 앱이 아니라 시크릿에 든 값으로 계산합니다.</p>
+            <p>동작 확인은 <b>Actions → 리밸런싱 알림 (텔레그램) → Run workflow</b> 에서
+            <code>dry_run</code> 또는 <code>force</code> 로 해볼 수 있습니다.</p>
+          </div>
+        </details>
       </div>
     </div>
   </section>
@@ -3698,6 +3723,34 @@ async function init() {
     saveState();
     if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
   });
+  $('exportNotify').addEventListener('click', async () => {
+    /*
+     * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
+     * 로그인 정보나 알림 설정은 넣지 않는다 — 시크릿에 들어갈 내용은 적을수록 좋다.
+     */
+    collectConfig();
+    const cfg = {
+      v: 1,
+      exportedAt: new Date().toISOString(),
+      holdings: state.holdings.map((h) => ({ code: h.code, weight: h.weight })),
+      cashWeight: state.cashWeight,
+      shares: state.live.shares,
+      cash: state.live.cash,
+      rule: { absBand: state.rule.absBand, relBand: state.rule.relBand },
+      costs: state.costs,
+      integerShares: state.integerShares,
+    };
+    const json = JSON.stringify(cfg);
+    try {
+      await navigator.clipboard.writeText(json);
+      $('copyNote').textContent = `복사되었습니다 (${cfg.holdings.length}종목). GitHub Secret DOKKAEBI_PORTFOLIO 에 붙여넣으세요.`;
+    } catch {
+      $('copyNote').textContent = '복사 실패 — 콘솔에 출력했습니다.';
+      console.log(json);
+    }
+    setTimeout(() => { $('copyNote').textContent = ''; }, 8000);
+  });
+
   $('copyOrders').addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(orderText());

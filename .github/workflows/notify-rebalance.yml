@@ -1,0 +1,71 @@
+name: 리밸런싱 알림 (텔레그램)
+
+# 앱의 이탈 판정은 브라우저에서만 돈다. 탭을 닫으면 아무 일도 일어나지 않는다.
+# 이 워크플로가 장중에 대신 검사해 밴드를 벗어나면 텔레그램으로 주문 지시서를 보낸다.
+#
+# 필요한 시크릿 (Settings → Secrets and variables → Actions)
+#   DOKKAEBI_PORTFOLIO  앱 ④ 탭의 '알림 설정 내보내기' 로 만든 JSON
+#   TELEGRAM_TOKEN      @BotFather 가 준 봇 토큰
+#   TELEGRAM_CHAT_ID    받을 대화방 id
+#
+# ⚠ 보유 수량·현금은 개인 재무정보다. 저장소가 공개이므로 파일로 커밋하지 말고
+#   반드시 시크릿으로만 넣는다. 시크릿은 저장소에도 로그에도 드러나지 않는다.
+on:
+  schedule:
+    # 평일 09:00~15:30 KST 를 30분 간격으로. UTC 로는 00:00~06:30.
+    # GitHub 의 cron 은 부하에 따라 몇 분씩 늦게 뜰 수 있다(보장된 시각이 아니다).
+    - cron: '0,30 0-6 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: '보내지 않고 메시지만 확인'
+        type: boolean
+        default: false
+      force:
+        description: '중복 억제를 무시하고 전송'
+        type: boolean
+        default: false
+
+concurrency:
+  group: notify-rebalance
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      # 직전에 보낸 신호를 기억해 같은 이탈을 30분마다 반복해 보내지 않는다.
+      # 저장소에 커밋하지 않으려고 캐시를 쓴다. 캐시 키는 불변이라 매번 새로 만들고,
+      # restore-keys 로 가장 최근 것을 가져온다.
+      - name: 직전 신호 불러오기
+        uses: actions/cache/restore@v4
+        with:
+          path: .notify-state
+          key: notify-state-${{ github.run_id }}
+          restore-keys: notify-state-
+
+      - name: 검사 및 전송
+        env:
+          DOKKAEBI_PORTFOLIO: ${{ secrets.DOKKAEBI_PORTFOLIO }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$DOKKAEBI_PORTFOLIO" ]; then
+            echo "DOKKAEBI_PORTFOLIO 시크릿이 없습니다. 설정 전까지는 아무것도 하지 않습니다."
+            exit 0
+          fi
+          node scripts/notify-rebalance.mjs \
+            ${{ github.event.inputs.dry_run == 'true' && '--dry-run' || '' }} \
+            ${{ github.event.inputs.force  == 'true' && '--force'   || '' }}
+
+      - name: 신호 기억하기
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .notify-state
+          key: notify-state-${{ github.run_id }}
