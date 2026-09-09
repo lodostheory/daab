@@ -1,0 +1,45 @@
+name: 업종 정보 갱신
+
+# universe.json 의 sector 를 네이버 업종 분류로 채운다.
+# 업종은 자주 바뀌지 않으므로 수동 실행이 기본이다.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths:
+      - 'scripts/fetch-sectors.mjs'
+      - '.github/workflows/update-sectors.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-sectors-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+
+      - name: 업종 수집
+        run: node scripts/fetch-sectors.mjs
+
+      - name: 단일 파일 버전 다시 빌드
+        run: node scripts/build-standalone.mjs
+
+      - name: 커밋
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dokkaebi/data/universe.json dokkaebi/standalone.html
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+          else
+            git commit -m "chore(data): 업종 정보 갱신 ($(date -u +%Y-%m-%d))"
+            git push
+          fi
