@@ -207,6 +207,43 @@ console.log('\n[5-2] computeOrders — 밴드를 벗어난 종목만 주문하�
   ok('그때 breached 도 false', calm.breached === false);
 }
 
+console.log('\n[5-3] 리밸런싱 이력의 자산 기록 — 화면에 올리기 전에 의미를 못박는다');
+{
+  /*
+   * 이력 표에 '자산'을 표시하려면 events[].valueBefore 가 정확히 무엇인지
+   * 정해져 있어야 한다. 라벨을 잘못 붙이면 사용자가 매매 후 잔액으로 오해한다.
+   *
+   * 회계상 성립해야 하는 식:  valueBefore − cost = equity[그날]
+   * (매매 자체는 자산을 옮길 뿐이고, 줄어드는 것은 비용뿐이다)
+   */
+  const n = 240;
+  // 실제로 이어지는 날짜여야 한다. %12/%28 같은 식으로 만들면 날짜가 중복되고
+  // 역순이 섞여서, 날짜로 인덱스를 찾는 검증 자체가 성립하지 않는다.
+  const dates = Array.from({ length: n }, (_, i) =>
+    new Date(Date.UTC(2020, 0, 2 + i)).toISOString().slice(0, 10));
+  // 서로 반대로 움직이게 만들어 리밸런싱이 자주 일어나게 한다
+  const A = [], B = [];
+  for (let i = 0; i < n; i++) { A.push(10000 * (1 + 0.6 * Math.sin(i / 7))); B.push(10000 * (1 + 0.6 * Math.cos(i / 5))); }
+  const r = runBacktest({
+    dates, prices: { A, B }, targets: { A: 0.3, B: 0.3 }, cashTarget: 0.4,
+    initialCapital: 10000000,
+    rule: { mode: 'band', period: 'monthly', absBand: 0, relBand: 10, minHoldDays: 0 },
+  });
+  ok('리밸런싱이 여러 번 일어난다', r.events.length >= 5, `${r.events.length}회`);
+
+  const idx = Object.fromEntries(dates.map((d, i) => [d, i]));
+  let worst = 0;
+  for (const e of r.events) worst = Math.max(worst, Math.abs(e.valueBefore - e.cost - r.equity[idx[e.date]]));
+  ok('valueBefore − cost = 그날 자산 (매매 직전 자산이 맞다)', worst < 1e-6, `최대 오차 ${worst}`);
+
+  ok('valueBefore 는 모두 양수', r.events.every((e) => e.valueBefore > 0));
+  ok('비용은 자산보다 훨씬 작다', r.events.every((e) => e.cost < e.valueBefore * 0.05));
+
+  // 이력에 표시할 '직전 대비'가 계산 가능한지 — 날짜 순서가 보장되어야 한다
+  const asc = r.events.every((e, i, a) => i === 0 || a[i - 1].date <= e.date);
+  ok('이벤트는 날짜 오름차순', asc);
+}
+
 /* ───────────────── 6. 밴드 판정 / 비중 정규화 ───────────────── */
 console.log('\n[6] 유틸 — checkBands, normalizeWeights');
 {
