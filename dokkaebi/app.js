@@ -682,6 +682,21 @@ function renderBacktest() {
   const anyDemo = codes.some((c) => store.isDemo(c));
   $('demoWarn').classList.toggle('hide', !anyDemo);
 
+  /*
+   * 며칠짜리 구간도 돌려볼 수 있게 엔진의 최소 거래일을 2일로 낮췄다.
+   * 그러면 CAGR = (총수익)^(1/기간) 이 폭주한다 — 5거래일에 +2% 면 연 330% 가
+   * 되어 버린다. 계산을 막는 대신, 짧으면 그 지표를 믿지 말라고 화면이 말한다.
+   * 기준은 3개월(0.25년). 그보다 짧으면 연율화가 표본보다 훨씬 긴 기간을
+   * 추정하는 셈이 된다.
+   */
+  const short = lastResult.cmp.demon.metrics.years < 0.25;
+  $('shortWarn').classList.toggle('hide', !short);
+  if (short) {
+    const n = lastResult.dates.length;
+    $('shortWarnDetail').textContent =
+      `이 구간은 거래일 ${n.toLocaleString()}일(약 ${(lastResult.cmp.demon.metrics.years * 12).toFixed(1)}개월)입니다.`;
+  }
+
   const d = cmp.demon.metrics;
   const h = cmp.hold.metrics;
 
@@ -762,9 +777,14 @@ function renderBacktest() {
     }).join(' ');
 
     const base = prevValue.get(e);
+    const diff = base > 0 ? e.valueBefore - base : 0;
     const chg = base > 0 ? e.valueBefore / base - 1 : 0;
+    const cls = chg >= 0 ? 'pos' : 'neg';
+    const diffCell = base > 0
+      ? `<td class="num ${cls}">${diff >= 0 ? '+' : '-'}${won(Math.abs(diff))}</td>`
+      : '<td class="num dim">-</td>';
     const chgCell = base > 0
-      ? `<td class="num ${chg >= 0 ? 'pos' : 'neg'}">${signPct(chg, 1)}</td>`
+      ? `<td class="num ${cls}">${signPct(chg, 1)}</td>`
       : '<td class="num dim">-</td>';
     const bp = e.valueBefore > 0 ? (e.cost / e.valueBefore) * 1e4 : 0;
 
@@ -772,9 +792,9 @@ function renderBacktest() {
       `<td class="l" style="white-space:normal;line-height:2">${orders}</td>` +
       `<td class="num">${won(e.turnover)}</td>` +
       `<td class="num" title="매매 직전 총평가금액">${won(e.valueBefore)}</td>` +
-      chgCell +
+      diffCell + chgCell +
       `<td class="num">${won(e.cost)} <span class="dim" style="font-size:11px">(${bp.toFixed(1)}bp)</span></td></tr>`;
-  }).join('') || '<tr><td colspan="7" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="8" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
 
   drawCharts();
 }

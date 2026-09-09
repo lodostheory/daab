@@ -36,6 +36,18 @@ function niceTicks(min, max, count = 5) {
  * @param {boolean} [o.log]  로그 스케일 (자산곡선 비교에 적합)
  * @param {Function} [o.format]
  */
+/**
+ * x축 라벨 만들기.
+ * 기본은 '연-월'인데, 구간이 짧으면 고른 지점이 전부 같은 달이라 라벨이
+ * 모두 같은 값이 되어 아무 정보도 주지 못한다. 중복이 생기면 '월-일'로 내린다.
+ */
+function axisLabeler(dates, idxs) {
+  const ym = idxs.map((i) => dates[i].slice(2, 7));
+  return new Set(ym).size < ym.length
+    ? (i) => dates[i].slice(5, 10)
+    : (i) => dates[i].slice(2, 7);
+}
+
 export function lineChart(host, o) {
   host.innerHTML = '';
   const { dates, series, log = false, format = fmtWon, height = 320 } = o;
@@ -96,9 +108,10 @@ export function lineChart(host, o) {
     if (last - xLabels[xLabels.length - 1] < stepGuess * 0.6) xLabels.pop();
     xLabels.push(last);
   }
+  const labelOf = axisLabeler(dates, xLabels);
   for (const i of xLabels) {
     const t = el('text', { x: x(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg);
-    t.textContent = dates[i].slice(2, 7);
+    t.textContent = labelOf(i);
   }
 
   // 선
@@ -208,9 +221,12 @@ export function stackedArea(host, o) {
   }
 
   const step2 = Math.max(1, Math.floor(dates.length / 6));
-  for (let i = 0; i < dates.length; i += step2) {
+  const idxs2 = [];
+  for (let i = 0; i < dates.length; i += step2) idxs2.push(i);
+  const labelOf2 = axisLabeler(dates, idxs2);
+  for (const i of idxs2) {
     const t = el('text', { x: x(i), y: H - 6, class: 'axis', 'text-anchor': 'middle' }, svg);
-    t.textContent = dates[i].slice(2, 7);
+    t.textContent = labelOf2(i);
   }
 }
 

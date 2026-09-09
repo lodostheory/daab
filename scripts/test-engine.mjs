@@ -131,6 +131,22 @@ console.log('\n[4] alignSeries — 상장일이 다른 종목은 공통 거래�
   const a = alignSeries(map, ['A', 'B']);
   ok('교집합 길이가 짧은 쪽과 같음', a.dates.length === d2.length, `${a.dates.length} vs ${d2.length}`);
   ok('두 종목 가격 배열 길이 일치', a.prices.A.length === a.prices.B.length);
+
+  // 며칠짜리 구간을 직접 지정해 보고 싶다는 요구로 하한을 30일 → 2일로 낮췄다.
+  // 대신 '짧아서 무의미한 연율화 지표'는 화면이 경고한다(app.js 의 shortWarn).
+  const wk = mkDates(100).slice(10, 15);              // 5거래일
+  const short = alignSeries(
+    { A: { dates: d1, close: d1.map((_, i) => 1000 + i) } },
+    ['A'], { start: wk[0], end: wk[wk.length - 1] });
+  ok('5거래일 구간도 통과', short.dates.length === 5, `${short.dates.length}일`);
+
+  // 그래도 1일은 수익률이 하나도 안 나오므로 막아야 한다
+  let blocked = '';
+  try {
+    alignSeries({ A: { dates: d1, close: d1.map(() => 1000) } }, ['A'],
+      { start: d1[10], end: d1[10] });
+  } catch (e) { blocked = e.message; }
+  ok('1거래일은 거부', blocked.includes('최소 2일'), blocked || '예외가 안 났다');
 }
 
 /* ───────────────── 5. 실전 주문 계산 ───────────────── */

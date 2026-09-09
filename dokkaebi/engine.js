@@ -68,8 +68,14 @@ export function alignSeries(seriesMap, codes, { start, end } = {}) {
   let dates = [...common].sort();
   if (start) dates = dates.filter((d) => d >= start);
   if (end) dates = dates.filter((d) => d <= end);
-  if (dates.length < 30) {
-    throw new Error(`공통 거래일이 ${dates.length}일뿐입니다. 기간이나 종목 구성을 조정하세요.`);
+  /*
+   * 최소 2일. 예전에는 30일이었는데, 며칠짜리 구간을 직접 지정해 보고 싶다는
+   * 요구가 있어 낮췄다. 대신 '짧아서 무의미한 지표'를 계산기가 막는 대신
+   * 화면이 경고한다 — 며칠치로 연율화한 CAGR·변동성·샤프는 숫자만 그럴듯하고
+   * 아무 뜻이 없기 때문이다(app.js 의 짧은 기간 경고 참고).
+   */
+  if (dates.length < 2) {
+    throw new Error(`공통 거래일이 ${dates.length}일뿐입니다. 최소 2일이 필요합니다.`);
   }
 
   const prices = {};
