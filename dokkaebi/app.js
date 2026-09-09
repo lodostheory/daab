@@ -730,9 +730,29 @@ function renderBacktest() {
     `<td class="num">${s.rebalances}</td><td class="num">${won(s.cost)}</td></tr>`
   ).join('') || '<tr><td colspan="5" class="dim l">리밸런싱 없음 모드에서는 계산하지 않습니다.</td></tr>';
 
-  // 이벤트 표 (최근 40건)
+  /*
+   * 이벤트 표 (최근 40건)
+   *
+   * events[].valueBefore 는 그날 '매매 직전' 총평가금액이다.
+   * valueBefore − cost = equity[그날] 이 정확히 성립한다(엔진 테스트 [5-3]).
+   * 이 값은 기록만 되고 화면에 쓰이지 않고 있었다.
+   *
+   * '직전 대비'는 지난 리밸런싱 이후 자산이 얼마나 움직였는지다. 첫 이벤트는
+   * 비교 대상이 없으므로 최초 매수 직후 자산(equity[0])을 기준으로 삼는다.
+   * 누적 비용은 자르기 전에 전체를 훑어야 하므로 slice 앞에서 계산한다.
+   */
   const ev = cmp.demon.events;
-  $('eventCount').textContent = `총 ${ev.length}회 중 최근 ${Math.min(ev.length, 40)}건`;
+  const totalCost = ev.reduce((a, e) => a + e.cost, 0);
+  const endValue = cmp.demon.equity[cmp.demon.equity.length - 1];
+  $('eventCount').textContent = ev.length
+    ? `총 ${ev.length}회 중 최근 ${Math.min(ev.length, 40)}건 · 누적 비용 ${won(totalCost)}원`
+      + (endValue > 0 ? ` (최종자산의 ${pct(totalCost / endValue, 2)})` : '')
+    : '';
+
+  const prevValue = new Map();
+  let prev = cmp.demon.equity[0];
+  for (const e of ev) { prevValue.set(e, prev); prev = e.valueBefore - e.cost; }
+
   const eb = $('eventTable').querySelector('tbody');
   eb.innerHTML = ev.slice(-40).reverse().map((e) => {
     const orders = e.orders.map((o) => {
@@ -740,10 +760,21 @@ function renderBacktest() {
       const q = state.integerShares ? o.qty.toLocaleString() : o.qty.toFixed(2);
       return `<span class="pill ${o.side}">${nm} ${q}주 ${o.side === 'buy' ? '매수' : '매도'}</span>`;
     }).join(' ');
+
+    const base = prevValue.get(e);
+    const chg = base > 0 ? e.valueBefore / base - 1 : 0;
+    const chgCell = base > 0
+      ? `<td class="num ${chg >= 0 ? 'pos' : 'neg'}">${signPct(chg, 1)}</td>`
+      : '<td class="num dim">-</td>';
+    const bp = e.valueBefore > 0 ? (e.cost / e.valueBefore) * 1e4 : 0;
+
     return `<tr><td class="l num">${e.date}</td><td class="l dim">${e.trigger}</td>` +
       `<td class="l" style="white-space:normal;line-height:2">${orders}</td>` +
-      `<td class="num">${won(e.turnover)}</td><td class="num">${won(e.cost)}</td></tr>`;
-  }).join('') || '<tr><td colspan="5" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
+      `<td class="num">${won(e.turnover)}</td>` +
+      `<td class="num" title="매매 직전 총평가금액">${won(e.valueBefore)}</td>` +
+      chgCell +
+      `<td class="num">${won(e.cost)} <span class="dim" style="font-size:11px">(${bp.toFixed(1)}bp)</span></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="dim l">리밸런싱이 한 번도 발생하지 않았습니다.</td></tr>';
 
   drawCharts();
 }
