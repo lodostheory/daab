@@ -79,7 +79,7 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
  * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
  */
 const PERIOD_LABEL = {
-  '6m': '최근 6개월',
+  '1m': '최근 1개월', '3m': '최근 3개월', '6m': '최근 6개월',
   '1y': '최근 1년', '2y': '최근 2년', '3y': '최근 3년', '5y': '최근 5년',
   all: '전체 기간', custom: '직접 지정',
 };
@@ -93,7 +93,7 @@ const PERIOD_LABEL = {
 function rangeFor(period, lastDate, customStart = '', customEnd = '') {
   if (period === 'custom') return { start: customStart || '', end: customEnd || '' };
   // 개월로 센다. 6개월처럼 해 단위로 떨어지지 않는 구간이 생겼기 때문이다.
-  const months = { '6m': 6, '1y': 12, '2y': 24, '3y': 36, '5y': 60 }[period];
+  const months = { '1m': 1, '3m': 3, '6m': 6, '1y': 12, '2y': 24, '3y': 36, '5y': 60 }[period];
   if (!months || !lastDate) return { start: '', end: '' };
 
   /*
@@ -706,10 +706,12 @@ function renderBacktest() {
    * 며칠짜리 구간도 돌려볼 수 있게 엔진의 최소 거래일을 2일로 낮췄다.
    * 그러면 CAGR = (총수익)^(1/기간) 이 폭주한다 — 5거래일에 +2% 면 연 330% 가
    * 되어 버린다. 계산을 막는 대신, 짧으면 그 지표를 믿지 말라고 화면이 말한다.
-   * 기준은 3개월(0.25년). 그보다 짧으면 연율화가 표본보다 훨씬 긴 기간을
-   * 추정하는 셈이 된다.
+   * 기준은 3개월 이하. 3개월이 딱 0.25년(약 63거래일)이라 '미만'으로 두면
+   * 프리셋 '최근 3개월'이 거래일 하루 차이로 경고를 보였다 안 보였다 한다.
+   * 분기를 연율화하는 것도 충분히 위태로우므로 포함시키고, 거래일 흔들림을
+   * 흡수하도록 경계에 여유를 조금 뒀다. 반년(0.5년)은 걸리지 않는다.
    */
-  const short = lastResult.cmp.demon.metrics.years < 0.25;
+  const short = lastResult.cmp.demon.metrics.years <= 0.26;
   $('shortWarn').classList.toggle('hide', !short);
   if (short) {
     const n = lastResult.dates.length;
