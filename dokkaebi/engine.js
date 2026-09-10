@@ -184,8 +184,8 @@ export function checkBands(weightsNow, targets, absBand, relBand) {
 /* ────────────────────────────── 백테스트 ────────────────────────────── */
 
 export const DEFAULT_COSTS = {
-  buyBps: 1.5,     // 매수 수수료 0.015% (온라인 위탁 기준)
-  sellBps: 1.5,    // 매도 수수료 0.015%
+  buyBps: 1.2,     // 매수 수수료 0.012% (온라인 위탁 기준)
+  sellBps: 1.2,    // 매도 수수료 0.012%
   taxBps: 15,      // 증권거래세 0.15% (매도 시에만)
   slippageBps: 5,  // 슬리피지 0.05%
 };
