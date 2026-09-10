@@ -57,7 +57,9 @@ export function parseConfig(raw) {
     cash: Number(c.cash) || 0,
     rule: { absBand: Number(c.rule?.absBand) || 0, relBand: Number(c.rule?.relBand) || 0 },
     costs: { ...DEFAULT_COSTS, ...(c.costs || {}) },
-    integerShares: c.integerShares !== false,
+    // 국내 주식은 1주 단위다. 앱에서 고를 수 없게 했으므로 여기서도 고정한다 —
+    // 예전에 내보낸 시크릿에 false 가 들어 있어도 화면과 다른 지시가 나오면 안 된다.
+    integerShares: true,
   };
 }
 

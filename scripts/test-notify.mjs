@@ -27,8 +27,10 @@ console.log('\n[1] 설정 파싱 — 잘못된 입력을 조용히 넘기지 않
   const c = parseConfig(JSON.stringify(CFG));
   ok('정상 설정', c.holdings.length === 2 && c.cashWeight === 40 && c.cash === 4000000);
   ok('거래비용 기본값이 채워진다', c.costs.taxBps === 20, JSON.stringify(c.costs));
-  ok('integerShares 기본 true', c.integerShares === true);
-  ok('integerShares:false 는 존중', parseConfig(JSON.stringify({ ...CFG, integerShares: false })).integerShares === false);
+  ok('integerShares 는 항상 true', c.integerShares === true);
+  // 앱에서 고를 수 없게 했으므로, 예전 시크릿이 false 를 들고 있어도 무시한다.
+  ok('예전 시크릿의 integerShares:false 는 무시',
+    parseConfig(JSON.stringify({ ...CFG, integerShares: false })).integerShares === true);
 
   const bad = (raw, why) => {
     try { parseConfig(raw); return false; } catch { return true; }
