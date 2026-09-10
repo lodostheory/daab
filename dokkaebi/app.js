@@ -137,10 +137,11 @@ const state = {
   backPeriod: 'all',   // 백테스트 기간 프리셋 ('custom' 일 때만 아래 날짜를 쓴다)
   startDate: '',
   endDate: '',
-  live: { shares: {}, prices: {}, cash: 4000000 },
+  // prevClose 는 '전일 대비'를 계산하기 위한 전일종가다. 등락률을 그대로
+  // 담아 두지 않는 이유는 사용자가 현재가를 직접 고칠 수 있기 때문이다 —
+  // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
+  live: { shares: {}, prices: {}, prevClose: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
-  autoCheck: false,
-  autoSec: 30,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true,
            period: 'all', startDate: '', endDate: '' },
 };
@@ -223,8 +224,6 @@ function syncPayload() {
     endDate: state.endDate,
     live: state.live,
     autoCash: state.autoCash,
-    autoCheck: state.autoCheck,
-    autoSec: state.autoSec,
     kelly: state.kelly,
   };
 }
@@ -262,10 +261,18 @@ function replaceState(incoming = {}) {
   renderPort();
   renderSignal();
   updatePeriodBounds();
-  setAutoCheck(state.autoCheck, false);
+
   signalRowsKey = '';        // 계정이 바뀌면 표를 새로 만든다
   cloudLoading = false;
   stateDirty = false;
+
+  /*
+   * 종목이 방금 들어왔으므로 곧바로 한 번 받아온다. 타이머는 화면이 뜰 때부터
+   * 돌고 있지만, 그때는 아직 로그인 전이라 담긴 종목이 없어 그냥 지나갔다.
+   * 이걸 빼먹으면 로그인한 뒤 1분을(장 밖이라면 다음 개장까지) 기다려야
+   * 첫 시세가 들어온다. 그래서 여기서는 장 시간을 따지지 않는다.
+   */
+  autoTick(true);
 }
 
 /** 클라우드 설정을 현재 상태에 반영하고, 이 기기 사본도 갱신 */
@@ -477,7 +484,8 @@ function setupTabs() {
       ['port', 'back', 'signal', 'kelly', 'about'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
-      if (b.dataset.tab === 'signal') renderSignal();
+      // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
+      if (b.dataset.tab === 'signal') { ensureNotifyPermission(); renderSignal(); }
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
@@ -867,7 +875,8 @@ function signalRowHtml(h) {
   return `<tr data-c="${h.code}">
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
       <td><input type="text" class="sh-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:92px"></td>
-      <td><input type="text" class="px-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
+      <td class="num v-px">-</td>
+      <td class="num dim v-day">-</td>
       <td class="num v-val">-</td>
       <td class="num v-now">-</td>
       <td class="num dim v-tgt">-</td>
@@ -900,11 +909,6 @@ function bindSignalInputs(tb) {
     saveState();
     refreshSignalCells();
   }));
-  tb.querySelectorAll('.px-in').forEach((i) => attachMoneyInput(i, (v) => {
-    state.live.prices[i.dataset.c] = v;
-    saveState();
-    refreshSignalCells();
-  }));
 }
 
 /** 상태 → 입력칸. 지금 타이핑 중인 칸은 건드리지 않는다 */
@@ -913,8 +917,9 @@ function syncSignalInputs(tb) {
   tb.querySelectorAll('.sh-in').forEach((i) => {
     if (i !== focused) i.value = groupNum(state.live.shares[i.dataset.c] || 0);
   });
-  tb.querySelectorAll('.px-in').forEach((i) => {
-    if (i !== focused) i.value = groupNum(state.live.prices[i.dataset.c] || 0);
+  tb.querySelectorAll('.v-px').forEach((td) => {
+    const v = state.live.prices[td.closest('tr').dataset.c] || 0;
+    td.textContent = v > 0 ? groupNum(v) : '-';
   });
 }
 
@@ -925,6 +930,26 @@ function refreshSignalCells() {
   for (const tr of tb.querySelectorAll('tr[data-c]')) {
     const row = res.rows.find((r) => r.code === tr.dataset.c);
     const drift = row ? row.driftRel : 0;
+
+    /*
+     * 전일 대비. 기준가(전일종가)에서 매번 다시 계산하므로 현재가를 직접
+     * 고치면 곧바로 따라 움직인다. 색은 한국 관행대로 상승 빨강·하락 파랑
+     * (.pos / .neg) 이고, 기준가가 없으면 숫자를 지어내지 않고 '-' 로 둔다.
+     */
+    const day = tr.querySelector('.v-day');
+    const basePx = state.live.prevClose[tr.dataset.c] || 0;
+    const nowPx = state.live.prices[tr.dataset.c] || 0;
+    if (basePx > 0 && nowPx > 0) {
+      const r = nowPx / basePx - 1;
+      day.textContent = `${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%`;
+      day.className = 'num v-day ' + (r > 0 ? 'pos' : r < 0 ? 'neg' : 'dim');
+      day.title = `전일종가 ${won(basePx)}원 대비 ${r >= 0 ? '+' : ''}${won(nowPx - basePx)}원`;
+    } else {
+      day.textContent = '-';
+      day.className = 'num dim v-day';
+      day.title = '전일종가를 받아 두지 못해 계산할 수 없습니다';
+    }
+
     tr.querySelector('.v-val').textContent = won(row ? row.value : 0);
     tr.querySelector('.v-now').textContent = row ? pct(row.weightNow, 1) : '-';
     tr.querySelector('.v-tgt').textContent = row ? pct(row.weightTarget, 1) : '-';
@@ -1000,6 +1025,8 @@ function renderOrders(res) {
       <div class="s">모든 종목이 밴드(${bandLabel()}) 안에 있습니다${worst ? ` · 최대 이탈 ${Math.abs(worst.driftRel).toFixed(1)}% (${store.meta(worst.code).name})` : ''}</div></div>`;
   }
 
+  notifyOrders(res);        // 지시서가 만들어지는 바로 그 자리에서 알린다
+
   const tb = $('orderTable').querySelector('tbody');
   const actionable = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
   tb.innerHTML = actionable.map((r) => {
@@ -1045,44 +1072,44 @@ function orderText() {
 let autoTimer = null;
 let lastNotifyKey = '';
 
-async function toggleNotify() {
-  if (!('Notification' in window)) { alert('이 브라우저는 알림을 지원하지 않습니다.'); return; }
-  if (Notification.permission === 'granted') { notifyState(); return; }
-  const p = await Notification.requestPermission();
-  if (p === 'granted') {
-    new Notification('도깨비 리밸런서', { body: '알림이 켜졌습니다. 밴드를 벗어나면 알려드립니다.' });
-  }
-  notifyState();
-}
+/*
+ * 켜고 끄는 버튼은 없앴다. 주문 지시서가 만들어지면 무조건 알린다.
+ *
+ * 다만 브라우저 권한만은 사용자가 직접 허락해야 하고, requestPermission 은
+ * 사용자 제스처 안에서만 부를 수 있다. 그래서 ④ 탭을 누르는 그 클릭에
+ * 얹어 한 번만 요청한다. 거절했거나 지원하지 않는 브라우저면 조용히
+ * 넘어간다 — 화면의 주문 지시서 자체는 그대로 나오므로 신호를 놓치지 않는다.
+ */
+let notifyAsked = false;
 
-function notifyState() {
-  const b = $('notifyToggle');
-  if (!('Notification' in window)) { b.textContent = '🔕 알림 미지원'; b.disabled = true; return; }
-  const g = Notification.permission === 'granted';
-  b.textContent = g ? '🔔 알림 켜짐' : '🔔 브라우저 알림 켜기';
-  b.classList.toggle('primary', g);
+async function ensureNotifyPermission() {
+  if (notifyAsked) return;
+  notifyAsked = true;
+  if (!('Notification' in window)) return;
+  if (Notification.permission !== 'default') return;
+  try { await Notification.requestPermission(); } catch { /* 무시 */ }
 }
 
 /*
- * 밴드를 벗어났으면 브라우저 알림을 띄운다. 화면 갱신은 하지 않는다 —
- * 주문 지시서는 입력이 바뀔 때마다(refreshSignalCells) 그리고 시세를 새로
- * 받을 때마다(renderSignal) 이미 다시 그려진다.
+ * 주문 지시서가 만들어지면 알린다. 화면 갱신은 하지 않는다 — 지시서는
+ * 이미 renderOrders 가 그려 놓았고, 이 함수는 그 결과를 받아 알리기만 한다.
  *
- * 예전에는 '지금 점검하기' 버튼이 이 함수를 manual=true 로 불렀다. 그 플래그가
- * 하는 일은 '같은 이탈에 대해 알림을 다시 띄우는 것' 하나뿐이었는데, 버튼을
- * 누르는 사람은 이미 화면을 보고 있으므로 알림이 의미가 없었다. 계산과 표
- * 갱신은 그때도 중복이었다. 그래서 버튼과 함께 걷어냈다.
+ * 기준을 '밴드 이탈'이 아니라 '지시서의 내용'으로 잡았다. 사용자가 보는 것은
+ * 이탈률이 아니라 '무엇을 몇 주 사고팔라'는 문장이고, 그 문장이 달라졌을
+ * 때가 다시 알릴 때다. 이탈률이 소수점만 흔들려 지시가 그대로인 경우에는
+ * 알리지 않는다 — 1분마다 같은 말을 반복하면 알림을 꺼 버리게 된다.
  */
-function notifyIfBreached() {
-  if (!state.holdings.length) return;
-  const res = currentOrders();
+function notifyOrders(res) {
+  const actionable = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
+  if (!actionable.length) { lastNotifyKey = ''; return; }
 
-  if (!res.breached) { lastNotifyKey = ''; return; }
-  const breached = res.rows.filter((r) => r.breached);
-  const worst = breached.reduce((a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), null) || res.rows[0];
-  const key = breached.map((r) => r.code + Math.round(r.driftRel)).join('|');
-  if (key === lastNotifyKey) return;      // 같은 이탈을 반복해 알리지 않는다
+  const key = actionable.map((r) => `${r.code}${r.side}${r.qty}`).join('|');
+  if (key === lastNotifyKey) return;
   lastNotifyKey = key;
+
+  const worst = actionable.reduce(
+    (a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), null) || actionable[0];
+  const breached = actionable;
 
   if ('Notification' in window && Notification.permission === 'granted') {
     new Notification('🔔 리밸런싱 신호', {
@@ -1116,30 +1143,34 @@ function setAutoNote(text, kind = '') {
   el.style.fontSize = '12.5px';
 }
 
-function autoIntervalMs() {
-  const sec = Number(state.autoSec) || 30;
-  return Math.max(15, sec) * 1000;   // 15초보다 짧게는 두지 않는다
-}
+/*
+ * 1분 고정. 예전에는 15/30초/1분/3분 중에 고르게 했는데, 고를 이유가 없었다 —
+ * 짧게 두면 네이버를 그만큼 더 부를 뿐이고, 길게 두면 화면이 낡는다.
+ * 타이머 자체는 장 밖에서도 돌지만 조회는 건너뛴다(autoTick 참고).
+ */
+const AUTO_INTERVAL_MS = 60_000;
 
-/**
- * @param {boolean} force 장 시간이 아니어도 한 번 받아온다.
- *   스위치를 켜는 순간에만 쓴다. 사용자가 방금 "시세를 달라"고 한 것이므로
- *   장 밖이라도 한 번은 응답해야 한다. 예전의 '네이버 현재가 불러오기'
- *   버튼이 하던 일을 이 한 번이 대신한다. 이후 반복 조회는 장 시간에만 돈다.
+/*
+ * 시세 한 번 받아오기. 켜고 끄는 스위치는 없지만, 장이 열려 있을 때만 돈다 —
+ * 주말·휴장 시간에는 값이 움직이지 않으므로 부를 이유가 없다.
+ *
+ * @param {boolean} force 장 밖이어도 한 번 받아온다. 화면이 처음 뜰 때와
+ *   종목이 막 들어왔을 때만 쓴다. 현재가를 손으로 고칠 수 없게 된 뒤로는
+ *   이 한 번이 없으면 주말에 연 사용자가 낡은 값만 보고 고칠 방법도 없다.
+ *   반복 조회(타이머·탭 복귀)는 force 없이 돌므로 장 밖에서는 조용하다.
  */
 async function autoTick(force = false) {
-  if (!state.autoCheck || autoBusy) return;
-  // 보이지 않는 탭에서까지 계속 부를 이유가 없다. 돌아오면 곧바로 한 번 돈다.
+  if (autoBusy) return;
   if (!force && typeof document !== 'undefined' && document.hidden) return;
+  if (!state.holdings.length) {
+    setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
+    return;
+  }
 
   const st = marketStatus();
   const open = shouldPoll();
   if (!open && !force) {
-    setAutoNote(`${st.label} — 자동 갱신 대기 중 (서울 ${kstClock()})`);
-    return;
-  }
-  if (!state.holdings.length) {
-    setAutoNote('종목을 담으면 장중에 자동으로 현재가를 갱신합니다.');
+    setAutoNote(`${st.label} — 장이 열리면 1분마다 자동으로 갱신합니다. (서울 ${kstClock()})`);
     return;
   }
 
@@ -1148,39 +1179,32 @@ async function autoTick(force = false) {
     const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
-      notifyIfBreached();
       setAutoNote(open
-        ? `${st.label} · 서울 ${kstClock()} · ${Math.round(autoIntervalMs() / 1000)}초마다 자동 갱신 중`
-        : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 자동으로 갱신합니다. (서울 ${kstClock()})`);
+        ? `${st.label} · 서울 ${kstClock()} · 1분마다 자동 갱신 중`
+        : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 다시 갱신합니다. (서울 ${kstClock()})`);
       return;
     }
+    /*
+     * 예전에는 연속 실패하면 자동 갱신을 껐다. 이제는 다시 켤 스위치가
+     * 없으므로 끄면 그대로 막다른 길이다. 계속 재시도하되 몇 번째인지를
+     * 알려 준다 — 1분 간격이라 실패가 이어져도 부담이 크지 않다.
+     */
     autoFails++;
-    if (autoFails >= AUTO_MAX_FAILS) {
-      const el = $('autoCheck');
-      if (el) el.checked = false;
-      setAutoCheck(false);
-      setAutoNote(`⚠️ 현재가 조회가 ${AUTO_MAX_FAILS}회 연속 실패해 자동 갱신을 껐습니다.`, 'err');
-    } else {
-      setAutoNote(`⚠️ 갱신 실패 ${autoFails}/${AUTO_MAX_FAILS} — 계속 재시도합니다.`, 'err');
-    }
+    setAutoNote(`⚠️ 현재가를 받지 못했습니다 (${autoFails}회 연속) — 1분 뒤 다시 시도합니다.`, 'err');
   } finally {
     autoBusy = false;
   }
 }
 
 /**
- * @param {boolean} force 켜는 즉시 장 시간이 아니어도 한 번 받아올지.
- *   사용자가 스위치를 직접 켰을 때만 true 다. 주기를 바꿔 타이머를 다시
- *   거는 경우나 저장된 설정을 복원하는 경우에는 불필요한 요청을 만들지 않는다.
+ * 화면이 뜨는 순간부터 1분마다 돈다. 멈추는 경로는 없고, 장 밖에서는
+ * 타이머는 계속 돌되 조회를 건너뛴다 — 개장 시각을 따로 기다릴 필요가 없다.
  */
-function setAutoCheck(on, save = true, force = false) {
-  state.autoCheck = on;
-  if (save) saveState();
-  if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+function startAutoRefresh() {
+  if (autoTimer) clearInterval(autoTimer);
   autoFails = 0;
-  if (!on) { setAutoNote(''); return; }
-  autoTick(force);                              // 켠 즉시 한 번
-  autoTimer = setInterval(autoTick, autoIntervalMs());
+  autoTick(true);                 // 열자마자 한 번은 장 밖이어도 받아온다
+  autoTimer = setInterval(autoTick, AUTO_INTERVAL_MS);
 }
 
 /* ─────────────────── 네이버 장중 시세 (/api/price) ─────────────────── */
@@ -1215,6 +1239,17 @@ async function fillLivePrices() {
     for (const c of codes) {
       const p = data.prices && data.prices[c];
       if (p && p.price > 0) { state.live.prices[c] = p.price; filled++; }
+      /*
+       * 전일종가는 실시간 응답에만 들어 있다. 일봉으로 떨어진 종목은 워커가
+       * change/ratio 를 0 으로 채워 보내는데, 그걸 그대로 믿으면 '보합'과
+       * '모름'을 구별할 수 없다. 둘 다 0 인 경우는 모른다고 보고 손대지
+       * 않는다 — 정말 보합인 종목이 '-' 로 보이는 편이, 시세를 못 받은
+       * 종목이 0.0% 로 보이는 것보다 낫다.
+       */
+      if (p && p.price > 0 && Number.isFinite(p.change) && (p.change !== 0 || p.ratio !== 0)) {
+        const base = p.price - p.change;
+        if (base > 0) state.live.prevClose[c] = base;
+      }
     }
     if (!filled) throw new Error('가격을 하나도 받지 못했습니다');
 
@@ -1496,8 +1531,6 @@ function applyStateToInputs() {
   $('kellyStart').value = state.kelly.startDate || '';
   $('kellyEnd').value = state.kelly.endDate || '';
   toggleKellyDates();
-  $('autoCheck').checked = state.autoCheck;
-  $('autoSec').value = String(state.autoSec);
   $('backPeriod').value = state.backPeriod || 'all';
   toggleBackDates();
   if (state.startDate) $('startDate').value = state.startDate;
@@ -1513,11 +1546,11 @@ async function init() {
   bindConfigInputs();
   renderPort();
   renderDataBadge();
-  notifyState();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.autoCheck) autoTick();
+    if (!document.hidden) autoTick();
   });
+  startAutoRefresh();
   updatePeriodBounds();
   setupAuth();
 
@@ -1556,13 +1589,6 @@ async function init() {
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   }, { allowNegative: true });
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
-  $('notifyToggle').addEventListener('click', toggleNotify);
-  $('autoCheck').addEventListener('change', (e) => setAutoCheck(e.target.checked, true, true));
-  $('autoSec').addEventListener('change', (e) => {
-    state.autoSec = Number(e.target.value) || 30;
-    saveState();
-    if (state.autoCheck) setAutoCheck(true);   // 새 주기로 타이머를 다시 건다
-  });
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
