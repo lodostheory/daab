@@ -337,11 +337,16 @@
       <div class="card">
         <h2>거래비용 · 자본</h2>
         <details class="help">
-  <summary>왜 거래비용을 반영해야 하나</summary>
-  <div class="body">
-    <p>한국 주식은 <b>매도 시 증권거래세</b>가 붙습니다. 리밸런싱이 잦을수록 이 비용이 보너스를 갉아먹으니 반드시 반영해서 봐야 합니다.</p>
-  </div>
-</details>
+          <summary>왜 거래비용을 반영해야 하나</summary>
+          <div class="body">
+            <p>한국 주식은 <b>매도 시 증권거래세</b>가 붙습니다. 리밸런싱이 잦을수록 이 비용이
+            보너스를 갉아먹으니 반드시 반영해서 봐야 합니다.</p>
+            <p>옆의 <b>증권거래세(bp)</b> 칸은 <b>증권거래세와 농어촌특별세를 합한 값</b>입니다.
+            기본값 <b>20bp(0.20%)</b> 는 증권거래세 0.15% 에 농어촌특별세 0.05% 를 더한 것입니다.
+            둘 다 매도 대금에 붙고 함께 나가므로 한 칸에 합쳐 두었습니다 — 세율은 바뀔 수 있고
+            시장에 따라 갈리기도 하니, 다르면 직접 고쳐 쓰세요.</p>
+          </div>
+        </details>
         <div class="fields">
           <div class="field">
             <label class="f" for="capital">초기 자본(원)</label>
@@ -357,7 +362,7 @@
           </div>
           <div class="field">
             <label class="f" for="taxBps">증권거래세(bp)</label>
-            <input type="number" id="taxBps" value="15" min="0" step="1">
+            <input type="number" id="taxBps" value="20" min="0" step="1" title="증권거래세와 농어촌특별세를 합한 값입니다 (기본 20bp = 0.20%)">
           </div>
           <div class="field">
             <label class="f" for="slipBps">슬리피지(bp)</label>
@@ -824,7 +829,7 @@
         <table>
           <thead><tr><th class="l">항목</th><th class="l">왜 중요한가</th><th class="l">이 앱의 처리</th></tr></thead>
           <tbody>
-            <tr><td class="l"><b>증권거래세</b></td><td class="l">매도마다 부과. 잦은 리밸런싱의 최대 적</td><td class="l">매도 시에만 부과해 반영</td></tr>
+            <tr><td class="l"><b>증권거래세 · 농특세</b></td><td class="l">매도마다 부과. 잦은 리밸런싱의 최대 적</td><td class="l">둘을 합쳐 매도 시에만 부과해 반영</td></tr>
             <tr><td class="l"><b>정수 주수</b></td><td class="l">국내 개별주는 1주 단위 → 고가주는 목표비중을 정확히 못 맞춤</td><td class="l">정수 주수 모드 기본 적용</td></tr>
             <tr><td class="l"><b>변동성</b></td><td class="l">σ가 클수록 보너스가 커짐 (≈σ²/2)</td><td class="l">밴드 민감도 분석 제공</td></tr>
             <tr><td class="l"><b>상관관계</b></td><td class="l">같이 움직이는 종목만 담으면 보너스가 줄어듦</td><td class="l">섹터 분산 구성 권장</td></tr>
