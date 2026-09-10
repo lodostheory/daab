@@ -79,6 +79,7 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
  * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
  */
 const PERIOD_LABEL = {
+  '6m': '최근 6개월',
   '1y': '최근 1년', '2y': '최근 2년', '3y': '최근 3년', '5y': '최근 5년',
   all: '전체 기간', custom: '직접 지정',
 };
@@ -91,10 +92,21 @@ const PERIOD_LABEL = {
  */
 function rangeFor(period, lastDate, customStart = '', customEnd = '') {
   if (period === 'custom') return { start: customStart || '', end: customEnd || '' };
-  const yrs = { '1y': 1, '2y': 2, '3y': 3, '5y': 5 }[period];
-  if (!yrs || !lastDate) return { start: '', end: '' };
+  // 개월로 센다. 6개월처럼 해 단위로 떨어지지 않는 구간이 생겼기 때문이다.
+  const months = { '6m': 6, '1y': 12, '2y': 24, '3y': 36, '5y': 60 }[period];
+  if (!months || !lastDate) return { start: '', end: '' };
+
+  /*
+   * 달을 빼면 말일이 넘칠 수 있다 — 8월 31일에서 6개월을 빼면 2월 31일이 되고
+   * 자바스크립트는 이를 3월 초로 굴려 버린다. 그러면 구간이 이틀쯤 짧아진다.
+   * 1일로 옮겨 달을 뺀 뒤, 그 달의 말일을 넘지 않게 되돌린다.
+   */
   const d = new Date(lastDate + 'T00:00:00Z');
-  d.setUTCFullYear(d.getUTCFullYear() - yrs);
+  const day = d.getUTCDate();
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - months);
+  const lastOfMonth = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(day, lastOfMonth));
   return { start: d.toISOString().slice(0, 10), end: lastDate };
 }
 
