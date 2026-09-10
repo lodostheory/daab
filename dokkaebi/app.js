@@ -9,7 +9,7 @@ import {
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
-import { kstClock } from './market.js';
+import { shouldPoll, marketStatus, kstClock } from './market.js';
 import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
@@ -269,9 +269,10 @@ function replaceState(incoming = {}) {
   /*
    * 종목이 방금 들어왔으므로 곧바로 한 번 받아온다. 타이머는 화면이 뜰 때부터
    * 돌고 있지만, 그때는 아직 로그인 전이라 담긴 종목이 없어 그냥 지나갔다.
-   * 이걸 빼먹으면 로그인한 뒤 1분을 기다려야 첫 시세가 들어온다.
+   * 이걸 빼먹으면 로그인한 뒤 1분을(장 밖이라면 다음 개장까지) 기다려야
+   * 첫 시세가 들어온다. 그래서 여기서는 장 시간을 따지지 않는다.
    */
-  autoTick();
+  autoTick(true);
 }
 
 /** 클라우드 설정을 현재 상태에 반영하고, 이 기기 사본도 갱신 */
@@ -1145,24 +1146,31 @@ function setAutoNote(text, kind = '') {
 /*
  * 1분 고정. 예전에는 15/30초/1분/3분 중에 고르게 했는데, 고를 이유가 없었다 —
  * 짧게 두면 네이버를 그만큼 더 부를 뿐이고, 길게 두면 화면이 낡는다.
+ * 타이머 자체는 장 밖에서도 돌지만 조회는 건너뛴다(autoTick 참고).
  */
 const AUTO_INTERVAL_MS = 60_000;
 
 /*
- * 시세 한 번 받아오기. 장 시간 판정도, 켜고 끄는 스위치도 없다 — 화면을
- * 열어 두면 1분마다 언제나 돈다. 장 밖에서는 값이 안 움직이니 요청이
- * 아깝긴 하지만, '지금 보이는 숫자가 최신인가'를 사용자가 따져 볼 필요가
- * 없다는 쪽이 낫다고 봤다. 휴일·시간외 단일가처럼 예외를 계속 맞춰 넣느니
- * 그냥 항상 도는 편이 단순하다.
+ * 시세 한 번 받아오기. 켜고 끄는 스위치는 없지만, 장이 열려 있을 때만 돈다 —
+ * 주말·휴장 시간에는 값이 움직이지 않으므로 부를 이유가 없다.
  *
- * 보이지 않는 탭에서만 건너뛴다. 돌아오는 즉시 한 번 돌므로 화면에 보이는
- * 값이 낡아 있는 순간은 없다.
+ * @param {boolean} force 장 밖이어도 한 번 받아온다. 화면이 처음 뜰 때와
+ *   종목이 막 들어왔을 때만 쓴다. 현재가를 손으로 고칠 수 없게 된 뒤로는
+ *   이 한 번이 없으면 주말에 연 사용자가 낡은 값만 보고 고칠 방법도 없다.
+ *   반복 조회(타이머·탭 복귀)는 force 없이 돌므로 장 밖에서는 조용하다.
  */
-async function autoTick() {
+async function autoTick(force = false) {
   if (autoBusy) return;
-  if (typeof document !== 'undefined' && document.hidden) return;
+  if (!force && typeof document !== 'undefined' && document.hidden) return;
   if (!state.holdings.length) {
-    setAutoNote('종목을 담으면 1분마다 자동으로 현재가를 갱신합니다.');
+    setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
+    return;
+  }
+
+  const st = marketStatus();
+  const open = shouldPoll();
+  if (!open && !force) {
+    setAutoNote(`${st.label} — 장이 열리면 1분마다 자동으로 갱신합니다. (서울 ${kstClock()})`);
     return;
   }
 
@@ -1171,7 +1179,9 @@ async function autoTick() {
     const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
-      setAutoNote(`서울 ${kstClock()} · 1분마다 자동 갱신 중`);
+      setAutoNote(open
+        ? `${st.label} · 서울 ${kstClock()} · 1분마다 자동 갱신 중`
+        : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 다시 갱신합니다. (서울 ${kstClock()})`);
       return;
     }
     /*
@@ -1186,11 +1196,14 @@ async function autoTick() {
   }
 }
 
-/** 화면이 뜨는 순간부터 계속 돈다. 멈추는 경로는 없다. */
+/**
+ * 화면이 뜨는 순간부터 1분마다 돈다. 멈추는 경로는 없고, 장 밖에서는
+ * 타이머는 계속 돌되 조회를 건너뛴다 — 개장 시각을 따로 기다릴 필요가 없다.
+ */
 function startAutoRefresh() {
   if (autoTimer) clearInterval(autoTimer);
   autoFails = 0;
-  autoTick();
+  autoTick(true);                 // 열자마자 한 번은 장 밖이어도 받아온다
   autoTimer = setInterval(autoTick, AUTO_INTERVAL_MS);
 }
 
