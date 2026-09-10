@@ -142,7 +142,6 @@ const state = {
   holdings: [],        // [{code, weight}]  weight = 목표비중(%)
   cashWeight: 40,
   capital: 10000000,
-  integerShares: true,
   rule: { mode: 'band', period: 'monthly', absBand: 0, relBand: 25, minHoldDays: 0 },
   costs: { ...DEFAULT_COSTS },
   cashYieldPct: 3.0,
@@ -227,7 +226,6 @@ function syncPayload() {
     holdings: state.holdings,
     cashWeight: state.cashWeight,
     capital: state.capital,
-    integerShares: state.integerShares,
     rule: state.rule,
     costs: state.costs,
     cashYieldPct: state.cashYieldPct,
@@ -629,7 +627,6 @@ async function updatePeriodBounds() {
 function collectConfig() {
   state.cashWeight = Number($('cashWeight').value) || 0;
   state.capital = parseNum($('capital').value) || 10000000;
-  state.integerShares = $('integerShares').checked;
   state.rule = {
     mode: $('ruleMode').value,
     period: $('rulePeriod').value,
@@ -672,7 +669,7 @@ async function onRunBacktest() {
     const opts = {
       dates, prices, targets, cashTarget,
       initialCapital: state.capital,
-      integerShares: state.integerShares,
+      integerShares: true,   // 국내 주식은 1주 단위. 앱에서는 고를 수 없다
       rule: state.rule,
       costs: state.costs,
       cashYieldPct: state.cashYieldPct,
@@ -802,7 +799,7 @@ function renderBacktest() {
   eb.innerHTML = ev.slice(-40).reverse().map((e) => {
     const orders = e.orders.map((o) => {
       const nm = store.meta(o.code).name;
-      const q = state.integerShares ? o.qty.toLocaleString() : o.qty.toFixed(2);
+      const q = o.qty.toLocaleString();
       return `<span class="pill ${o.side}">${nm} ${q}주 ${o.side === 'buy' ? '매수' : '매도'}</span>`;
     }).join(' ');
 
@@ -1017,7 +1014,7 @@ function currentOrders() {
     absBand: state.rule.absBand,
     relBand: state.rule.relBand,
     costs: state.costs,
-    integerShares: state.integerShares,
+    integerShares: true,   // 국내 주식은 1주 단위. 앱에서는 고를 수 없다
   });
 }
 
@@ -1512,13 +1509,11 @@ function bindConfigInputs() {
   $('backPeriod').addEventListener('change', () => { toggleBackDates(); collectConfig(); });
   // 초기자본은 쉼표가 붙는 text 라 change 목록이 아니라 여기서 따로 받는다
   attachMoneyInput($('capital'), () => { collectConfig(); updateSum(); });
-  $('integerShares').addEventListener('change', () => { state.integerShares = $('integerShares').checked; saveState(); });
 }
 
 function applyStateToInputs() {
   $('cashWeight').value = state.cashWeight;
   $('capital').value = groupNum(state.capital);
-  $('integerShares').checked = state.integerShares;
   $('ruleMode').value = state.rule.mode;
   $('rulePeriod').value = state.rule.period;
   $('absBand').value = state.rule.absBand;
@@ -1618,7 +1613,6 @@ async function init() {
       cash: state.live.cash,
       rule: { absBand: state.rule.absBand, relBand: state.rule.relBand },
       costs: state.costs,
-      integerShares: state.integerShares,
     };
     const json = JSON.stringify(cfg);
     try {
