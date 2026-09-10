@@ -137,7 +137,10 @@ const state = {
   backPeriod: 'all',   // 백테스트 기간 프리셋 ('custom' 일 때만 아래 날짜를 쓴다)
   startDate: '',
   endDate: '',
-  live: { shares: {}, prices: {}, cash: 4000000 },
+  // prevClose 는 '전일 대비'를 계산하기 위한 전일종가다. 등락률을 그대로
+  // 담아 두지 않는 이유는 사용자가 현재가를 직접 고칠 수 있기 때문이다 —
+  // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
+  live: { shares: {}, prices: {}, prevClose: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   autoCheck: false,
   autoSec: 30,
@@ -868,6 +871,7 @@ function signalRowHtml(h) {
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
       <td><input type="text" class="sh-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:92px"></td>
       <td><input type="text" class="px-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:104px"></td>
+      <td class="num dim v-day">-</td>
       <td class="num v-val">-</td>
       <td class="num v-now">-</td>
       <td class="num dim v-tgt">-</td>
@@ -925,6 +929,26 @@ function refreshSignalCells() {
   for (const tr of tb.querySelectorAll('tr[data-c]')) {
     const row = res.rows.find((r) => r.code === tr.dataset.c);
     const drift = row ? row.driftRel : 0;
+
+    /*
+     * 전일 대비. 기준가(전일종가)에서 매번 다시 계산하므로 현재가를 직접
+     * 고치면 곧바로 따라 움직인다. 색은 한국 관행대로 상승 빨강·하락 파랑
+     * (.pos / .neg) 이고, 기준가가 없으면 숫자를 지어내지 않고 '-' 로 둔다.
+     */
+    const day = tr.querySelector('.v-day');
+    const basePx = state.live.prevClose[tr.dataset.c] || 0;
+    const nowPx = state.live.prices[tr.dataset.c] || 0;
+    if (basePx > 0 && nowPx > 0) {
+      const r = nowPx / basePx - 1;
+      day.textContent = `${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%`;
+      day.className = 'num v-day ' + (r > 0 ? 'pos' : r < 0 ? 'neg' : 'dim');
+      day.title = `전일종가 ${won(basePx)}원 대비 ${r >= 0 ? '+' : ''}${won(nowPx - basePx)}원`;
+    } else {
+      day.textContent = '-';
+      day.className = 'num dim v-day';
+      day.title = '전일종가를 받아 두지 못해 계산할 수 없습니다';
+    }
+
     tr.querySelector('.v-val').textContent = won(row ? row.value : 0);
     tr.querySelector('.v-now').textContent = row ? pct(row.weightNow, 1) : '-';
     tr.querySelector('.v-tgt').textContent = row ? pct(row.weightTarget, 1) : '-';
@@ -1215,6 +1239,17 @@ async function fillLivePrices() {
     for (const c of codes) {
       const p = data.prices && data.prices[c];
       if (p && p.price > 0) { state.live.prices[c] = p.price; filled++; }
+      /*
+       * 전일종가는 실시간 응답에만 들어 있다. 일봉으로 떨어진 종목은 워커가
+       * change/ratio 를 0 으로 채워 보내는데, 그걸 그대로 믿으면 '보합'과
+       * '모름'을 구별할 수 없다. 둘 다 0 인 경우는 모른다고 보고 손대지
+       * 않는다 — 정말 보합인 종목이 '-' 로 보이는 편이, 시세를 못 받은
+       * 종목이 0.0% 로 보이는 것보다 낫다.
+       */
+      if (p && p.price > 0 && Number.isFinite(p.change) && (p.change !== 0 || p.ratio !== 0)) {
+        const base = p.price - p.change;
+        if (base > 0) state.live.prevClose[c] = base;
+      }
     }
     if (!filled) throw new Error('가격을 하나도 받지 못했습니다');
 
