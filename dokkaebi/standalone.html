@@ -243,10 +243,13 @@
   <section id="tab-port">
     <div class="card">
       <h2>보유(예정) 종목과 목표비중</h2>
-      <p class="hint">
-        도깨비 전략의 핵심은 <b>변동성 큰 개별종목 + 현금</b>을 정해둔 비중으로 계속 되돌리는 것입니다.
-        오르면 자동으로 팔고, 내리면 자동으로 사게 되어 변동성 자체가 수익원이 됩니다.
-      </p>
+      <details class="help">
+  <summary>도깨비 전략이란</summary>
+  <div class="body">
+    <p>도깨비 전략의 핵심은 <b>변동성 큰 개별종목 + 현금</b>을 정해둔 비중으로 계속 되돌리는 것입니다.
+    오르면 자동으로 팔고, 내리면 자동으로 사게 되어 변동성 자체가 수익원이 됩니다.</p>
+  </div>
+</details>
 
       <div class="row" style="margin-bottom:12px">
         <div style="flex:2;min-width:220px">
@@ -289,11 +292,14 @@
     <div class="grid2">
       <div class="card">
         <h2>리밸런싱 규칙</h2>
-        <p class="hint">
-          <b>상대 밴드</b>는 "목표 대비 ○○% 벗어나면 실행"(목표 15% → 25% 밴드면 11.25~18.75%),
-          <b>절대 밴드</b>는 "○○%p 벗어나면 실행"입니다. 목표비중이 제각각인 개별종목에는 상대 밴드가 적합합니다.
-          <b>0으로 두면 해당 기준은 사용하지 않습니다.</b>
-        </p>
+        <details class="help">
+  <summary>상대 밴드와 절대 밴드의 차이</summary>
+  <div class="body">
+    <p><b>상대 밴드</b>는 "목표 대비 ○○% 벗어나면 실행"(목표 15% → 25% 밴드면 11.25~18.75%),
+    <b>절대 밴드</b>는 "○○%p 벗어나면 실행"입니다. 목표비중이 제각각인 개별종목에는 상대 밴드가 적합합니다.
+    <b>0으로 두면 해당 기준은 사용하지 않습니다.</b></p>
+  </div>
+</details>
         <div class="fields">
           <div class="field">
             <label class="f" for="ruleMode">방식</label>
@@ -331,7 +337,17 @@
 
       <div class="card">
         <h2>거래비용 · 자본</h2>
-        <p class="hint">한국 주식은 <b>매도 시 증권거래세 0.15%</b>가 붙습니다. 리밸런싱이 잦을수록 이 비용이 보너스를 갉아먹으니 반드시 반영해서 봐야 합니다.</p>
+        <details class="help">
+          <summary>왜 거래비용을 반영해야 하나</summary>
+          <div class="body">
+            <p>한국 주식은 <b>매도 시 증권거래세</b>가 붙습니다. 리밸런싱이 잦을수록 이 비용이
+            보너스를 갉아먹으니 반드시 반영해서 봐야 합니다.</p>
+            <p>옆의 <b>증권거래세(bp)</b> 칸은 <b>증권거래세와 농어촌특별세를 합한 값</b>입니다.
+            기본값 <b>20bp(0.20%)</b> 는 증권거래세 0.15% 에 농어촌특별세 0.05% 를 더한 것입니다.
+            둘 다 매도 대금에 붙고 함께 나가므로 한 칸에 합쳐 두었습니다 — 세율은 바뀔 수 있고
+            시장에 따라 갈리기도 하니, 다르면 직접 고쳐 쓰세요.</p>
+          </div>
+        </details>
         <div class="fields">
           <div class="field">
             <label class="f" for="capital">초기 자본(원)</label>
@@ -347,7 +363,7 @@
           </div>
           <div class="field">
             <label class="f" for="taxBps">증권거래세(bp)</label>
-            <input type="number" id="taxBps" value="15" min="0" step="1">
+            <input type="number" id="taxBps" value="20" min="0" step="1" title="증권거래세와 농어촌특별세를 합한 값입니다 (기본 20bp = 0.20%)">
           </div>
           <div class="field">
             <label class="f" for="slipBps">슬리피지(bp)</label>
@@ -472,11 +488,14 @@
 
     <div class="card">
       <h2>켈리 비중 계산</h2>
-      <p class="hint">
-        ① 포트폴리오 탭에 담은 종목의 <b>추정 기간</b> 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
-        기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
-        실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.
-      </p>
+      <details class="help">
+  <summary>켈리 비중은 어떻게 구하나</summary>
+  <div class="body">
+    <p>① 포트폴리오 탭에 담은 종목의 <b>추정 기간</b> 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
+    기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
+    실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.</p>
+  </div>
+</details>
       <div class="fields">
         <div class="field">
           <label class="f" for="kellyFraction">켈리 비율</label>
@@ -523,12 +542,15 @@
           <input type="date" id="kellyEnd">
         </div>
       </div>
-      <p class="hint" style="margin-top:8px">
-        <b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ② 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
-        길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
-        반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
-        <b>날짜와 표본 일수</b>로 표시됩니다.
-      </p>
+      <details class="help" style="margin-top:8px">
+  <summary>추정 기간을 어떻게 고르나</summary>
+  <div class="body">
+    <p><b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ② 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
+    길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
+    반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
+    <b>날짜와 표본 일수</b>로 표시됩니다.</p>
+  </div>
+</details>
       <label class="chk" style="margin-top:2px">
         <input type="checkbox" id="kellyLongOnly" checked> 공매도 없이 계산 (음수 비중 종목은 제외)
       </label>
@@ -567,12 +589,15 @@
 
       <div class="card">
         <h2>켈리 비율을 바꾸면 <span class="dim" style="font-weight:400;font-size:12px">성장률은 조금 잃고 변동성은 크게 줄인다</span></h2>
-        <p class="hint">
-          초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
-          하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
-          <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
-          유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.
-        </p>
+        <details class="help">
+  <summary>2c − c² 는 무슨 뜻인가</summary>
+  <div class="body">
+    <p>초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
+    하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
+    <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
+    유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.</p>
+  </div>
+</details>
         <div class="tbl-wrap">
           <table id="kellyLadder">
             <thead><tr><th class="l">켈리 비율</th><th>주식비중</th><th>기대 성장률(연)</th><th>변동성(연)</th><th>초과성장 유지율</th></tr></thead>
@@ -595,22 +620,37 @@
 
       <div class="card">
         <h2>현재 보유 현황</h2>
-        <p class="hint">
-          실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해 <b>주문 지시서</b>를 만들어 줍니다.
-          <b>현재가는 네이버 시세로만 채워지며 직접 고칠 수 없습니다</b> — 화면의 숫자와 실제 시세가
-          어긋나는 일을 없애기 위해서입니다.
-          <b>전일 대비</b>는 전일종가 기준 등락률로, <span style="color:#c0392b;font-weight:600">상승은 빨강</span>
-          <span style="color:#1e64c8;font-weight:600">하락은 파랑</span>입니다 — 현재가를 직접 고치면 그에 맞춰 다시 계산됩니다.
-          전일종가를 받아 두지 못한 종목은 <b>-</b> 로 둡니다(꾸며낸 0.0%를 보여 주지 않기 위해서입니다).
-          <b>주수를 바꾸면 현금도 자동으로 조정</b>됩니다 — 늘린 만큼 현금이 나가고 줄인 만큼 들어와
-          총 평가금액은 그대로 유지됩니다. 가진 돈보다 많이 사면 현금이 <b>마이너스</b>로 표시됩니다.
-          실제 계좌를 처음 옮겨 적을 때처럼 현금을 그대로 두고 싶으면 체크를 해제하세요.
-          시세는 <b>장중에 1분마다 자동으로</b> 다시 받아옵니다(브라우저가 네이버를 직접 부를 수 없어
-          이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 켜고 끄는 스위치는 없습니다 —
-          평일 09:00~15:30(서울) 동안 알아서 돌고, <b>주말·장 밖에서는 값이 움직이지 않으므로
-          부르지 않습니다.</b> 다만 <b>화면을 처음 열 때는 장 밖이어도 한 번</b> 받아옵니다.
-          받아올 때마다 이탈을 다시 판정하고, <b>주문 지시서가 새로 만들어지면 브라우저 알림</b>을 띄웁니다.
-        </p>
+        <details class="help" id="holdHelp">
+          <summary>이 화면 사용법</summary>
+          <div class="body">
+            <p>실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해
+            <b>주문 지시서</b>를 만들어 줍니다.</p>
+
+            <p><b>현재가는 네이버 시세로만 채워지며 직접 고칠 수 없습니다.</b> 손으로 넣을 수 있게
+            두면 화면의 숫자와 실제 시세가 조용히 어긋나고, 그 상태로 만들어진 지시서는
+            틀린 지시가 되기 때문입니다.</p>
+
+            <p><b>전일 대비</b>는 전일종가 기준 등락률로,
+            <span style="color:#c0392b;font-weight:600">상승은 빨강</span>
+            <span style="color:#1e64c8;font-weight:600">하락은 파랑</span>입니다.
+            전일종가를 받아 두지 못한 종목은 <b>-</b> 로 둡니다 — 꾸며낸 0.0%를 보여 주지
+            않기 위해서입니다.</p>
+
+            <p><b>주수를 바꾸면 현금도 자동으로 조정</b>됩니다. 늘린 만큼 현금이 나가고 줄인 만큼
+            들어와 총 평가금액은 그대로 유지됩니다. 가진 돈보다 많이 사면 현금이
+            <b>마이너스</b>로 표시됩니다. 실제 계좌를 처음 옮겨 적을 때처럼 현금을 그대로
+            두고 싶으면 아래 체크를 해제하세요.</p>
+
+            <p>시세는 <b>장중에 1분마다 자동으로</b> 다시 받아옵니다(브라우저가 네이버를 직접
+            부를 수 없어 이 사이트의 <code>/api/price</code> 가 대신 받아옵니다). 켜고 끄는
+            스위치는 없습니다 — 평일 09:00~15:30(서울) 동안 알아서 돌고,
+            <b>주말·장 밖에서는 값이 움직이지 않으므로 부르지 않습니다.</b>
+            다만 <b>화면을 처음 열 때는 장 밖이어도 한 번</b> 받아옵니다.</p>
+
+            <p>받아올 때마다 이탈을 다시 판정하고, <b>주문 지시서가 새로 만들어지면
+            브라우저 알림</b>을 띄웁니다.</p>
+          </div>
+        </details>
         <div class="row" style="margin-bottom:10px;align-items:flex-end">
           <div style="width:190px">
             <label class="f" for="holdCash">보유 현금(원)</label>
@@ -790,7 +830,7 @@
         <table>
           <thead><tr><th class="l">항목</th><th class="l">왜 중요한가</th><th class="l">이 앱의 처리</th></tr></thead>
           <tbody>
-            <tr><td class="l"><b>증권거래세</b></td><td class="l">매도마다 0.15%. 잦은 리밸런싱의 최대 적</td><td class="l">매도 시에만 부과해 반영</td></tr>
+            <tr><td class="l"><b>증권거래세 · 농특세</b></td><td class="l">매도마다 부과. 잦은 리밸런싱의 최대 적</td><td class="l">둘을 합쳐 매도 시에만 부과해 반영</td></tr>
             <tr><td class="l"><b>정수 주수</b></td><td class="l">국내 개별주는 1주 단위 → 고가주는 목표비중을 정확히 못 맞춤</td><td class="l">정수 주수 모드 기본 적용</td></tr>
             <tr><td class="l"><b>변동성</b></td><td class="l">σ가 클수록 보너스가 커짐 (≈σ²/2)</td><td class="l">밴드 민감도 분석 제공</td></tr>
             <tr><td class="l"><b>상관관계</b></td><td class="l">같이 움직이는 종목만 담으면 보너스가 줄어듦</td><td class="l">섹터 분산 구성 권장</td></tr>
@@ -1260,7 +1300,7 @@ function checkBands(weightsNow, targets, absBand, relBand) {
 const DEFAULT_COSTS = {
   buyBps: 1.2,     // 매수 수수료 0.012% (온라인 위탁 기준)
   sellBps: 1.2,    // 매도 수수료 0.012%
-  taxBps: 15,      // 증권거래세 0.15% (매도 시에만)
+  taxBps: 20,      // 증권거래세 + 농어촌특별세 합계 0.20% (매도 시에만)
   slippageBps: 5,  // 슬리피지 0.05%
 };
 
