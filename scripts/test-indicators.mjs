@@ -1,6 +1,7 @@
 /* indicators.js 검증 — `node scripts/test-indicators.mjs` */
 import {
   sma, smaSeries, lastCross, bounceOffMa, trendState, withLivePrice, trendBadges, MA_PERIODS,
+  volumeStats, pivots, supportResistance,
 } from '../dokkaebi/indicators.js';
 
 let pass = 0, fail = 0;
@@ -220,6 +221,200 @@ console.log('\n[7] 실제 종가로 — 계산이 현실에서도 도는가');
     const win = s.close.slice(-120);
     const lo = Math.min(...win), hi = Math.max(...win);
     ok('120일선이 최근 120일 범위 안', t.ma[120] >= lo && t.ma[120] <= hi, `${lo} ≤ ${t.ma[120]} ≤ ${hi}`);
+  }
+}
+
+/* ───────────────── 6. volumeStats ───────────────── */
+console.log('\n[6] volumeStats — 평소보다 많았나 적었나');
+{
+  const flat = new Array(30).fill(1000);
+  const s = volumeStats(flat);
+  ok('평평하면 배율 1', near(s.ratio, 1), String(s.ratio));
+  ok('평평하면 급증도 급감도 아니다', !s.surge && !s.dry);
+
+  const surge = [...new Array(30).fill(1000), 3000];
+  ok('3배면 급증', volumeStats(surge).surge, String(volumeStats(surge).ratio));
+  const dry = [...new Array(30).fill(1000), 300];
+  ok('0.3배면 급감', volumeStats(dry).dry, String(volumeStats(dry).ratio));
+
+  // 중앙값을 쓰는 이유 — 한 번의 폭발이 기준을 끌어올리면 안 된다
+  const spiked = [...new Array(19).fill(1000), 100000, 2500];
+  const r = volumeStats(spiked);
+  ok('과거의 폭발적 하루가 기준을 끌어올리지 않는다 (중앙값)', r.surge,
+    `기준 ${r.base} 배율 ${r.ratio && r.ratio.toFixed(2)}`);
+  ok('그 기준이 평균이었다면 급증을 놓쳤다',
+    2500 / (spiked.slice(0, 20).reduce((a, b) => a + b, 0) / 20) < 2);
+
+  // 0 은 거래정지다. 기준에 섞으면 없는 급증이 보인다
+  const halted = [...new Array(10).fill(0), ...new Array(10).fill(1000), 1100];
+  ok('거래정지(0)인 날은 기준에서 뺀다', !volumeStats(halted).surge,
+    String(volumeStats(halted).ratio));
+
+  // 장중 누적치는 하루가 끝나지 않았다
+  const mid = [...new Array(30).fill(1000), 200];
+  const pm = volumeStats(mid, { partial: 200 });
+  ok('장중 누적치는 판정에서 뺀다', !pm.dry && near(pm.last, 1000), JSON.stringify(pm));
+  ok('장중임을 표시한다', pm.partial === true);
+
+  /*
+   * 마지막 칸이 비어 있는 경우 — 실제로 여기서 한 번 걸렸다.
+   * 일별 파일은 장 마감 뒤에 갱신되므로 오늘 칸이 없고, 장이 닫혀 있으면
+   * 실시간 거래량도 받지 않는다. 그 칸을 0 으로 보면 배율이 통째로 사라진다.
+   */
+  const tailNull = [...new Array(30).fill(1000), null];
+  ok('마지막 칸이 비어 있어도 직전 거래일로 센다', near(volumeStats(tailNull).ratio, 1),
+    JSON.stringify(volumeStats(tailNull)));
+  const tailZero = [...new Array(30).fill(1000), 0];
+  ok('마지막 칸이 0 이어도 마찬가지', near(volumeStats(tailZero).ratio, 1),
+    JSON.stringify(volumeStats(tailZero)));
+  const tailSurge = [...new Array(30).fill(1000), 3000, null];
+  ok('비어 있는 칸 앞의 급증을 놓치지 않는다', volumeStats(tailSurge).surge,
+    JSON.stringify(volumeStats(tailSurge)));
+  ok('끝이 죄다 비어 있으면 배율 없음',
+    volumeStats([...new Array(30).fill(null)]).ratio === null);
+
+  ok('빈 배열도 터지지 않는다', volumeStats([]).ratio === null);
+  ok('자료가 모자라면 배율 없음', volumeStats([1000, 2000]).ratio === null);
+}
+
+/* ───────────────── 7. pivots ───────────────── */
+console.log('\n[7] pivots — 스윙 고점·저점');
+{
+  //            0  1  2  3   4  5  6  7  8   9 10 11 12
+  const v =    [1, 2, 3, 4, 10, 4, 3, 2, 1, 2, 3, 4, 5];
+  const p = pivots(v, { k: 3 });
+  ok('가운데 봉우리를 고점으로 잡는다', p.highs.length === 1 && p.highs[0].i === 4,
+    JSON.stringify(p.highs));
+  ok('그 골짜기를 저점으로 잡는다', p.lows.some((l) => l.i === 8), JSON.stringify(p.lows));
+
+  // 양끝 k일은 오른쪽/왼쪽 어깨가 없어 피벗이 될 수 없다
+  ok('앞뒤 k일은 피벗이 아니다',
+    p.highs.every((h) => h.i >= 3 && h.i < v.length - 3)
+    && p.lows.every((l) => l.i >= 3 && l.i < v.length - 3));
+
+  // 평평한 구간이 통째로 고점이자 저점이 되면 안 된다
+  const flat = new Array(20).fill(500);
+  const pf = pivots(flat, { k: 3 });
+  ok('죽 평평하면 피벗이 없다', pf.highs.length === 0 && pf.lows.length === 0,
+    `${pf.highs.length}/${pf.lows.length}`);
+
+  /*
+   * 고가에 며칠 눌러앉은 구간. 이건 '고점이 아니다'가 아니라 **한 번의 사건**이다.
+   * 날짜마다 하나씩 세면 뒤에서 '일곱 번 부딪힌 단단한 자리'로 둔갑한다.
+   */
+  const halt = [1, 2, 3, 7, 7, 7, 7, 7, 7, 7, 3, 2, 1];
+  const ph = pivots(halt, { k: 3 });
+  ok('눌러앉은 구간은 피벗 하나로 셈한다', ph.highs.length === 1, JSON.stringify(ph.highs));
+  ok('남는 날짜는 마지막으로 시험한 날', ph.highs[0] && ph.highs[0].i === 9,
+    JSON.stringify(ph.highs));
+
+  // 그 중복이 강도로 새어 나가지 않는지 — 실제로 막고 싶은 건 이것이다
+  const plateau = [...new Array(8).fill(0).map((_, i) => 9000 + i * 100),
+    12000, 12000, 12000, 12000,
+    ...new Array(20).fill(0).map((_, i) => 11800 - i * 40)];
+  const srp = supportResistance(plateau, { k: 3 });
+  ok('눌러앉은 천장이 여러 번 부딪힌 자리로 둔갑하지 않는다',
+    srp.resistance.every((l) => l.touches <= 1), JSON.stringify(srp.resistance));
+
+  ok('한 종목이 고점이면서 저점일 수 없다',
+    !p.highs.some((h) => p.lows.some((l) => l.i === h.i)));
+  ok('빈 배열도 터지지 않는다', pivots([], { k: 3 }).highs.length === 0);
+}
+
+/* ───────────────── 8. supportResistance ───────────────── */
+console.log('\n[8] supportResistance — 지지선·저항선');
+{
+  /*
+   * 10,000 과 12,000 사이를 세 번 오간 톱니. 사람 눈에 보이는 자리는
+   * 바닥 10,000 과 천장 12,000 두 곳뿐이다.
+   */
+  const saw = [];
+  for (let c = 0; c < 3; c++) {
+    for (let i = 0; i < 12; i++) saw.push(10000 + (2000 * i) / 11);   // 상승
+    for (let i = 0; i < 12; i++) saw.push(12000 - (2000 * i) / 11);   // 하락
+  }
+  saw.push(11000);   // 지금은 한가운데
+  const sr = supportResistance(saw, { k: 4, price: 11000 });
+
+  ok('지지선을 찾는다', sr.support.length > 0, JSON.stringify(sr.support));
+  ok('저항선을 찾는다', sr.resistance.length > 0, JSON.stringify(sr.resistance));
+  ok('가장 가까운 지지선이 바닥 근처',
+    sr.support.length > 0 && Math.abs(sr.support[0].price / 10000 - 1) < 0.05,
+    String(sr.support[0] && sr.support[0].price));
+  ok('가장 가까운 저항선이 천장 근처',
+    sr.resistance.length > 0 && Math.abs(sr.resistance[0].price / 12000 - 1) < 0.05,
+    String(sr.resistance[0] && sr.resistance[0].price));
+  ok('지지선은 모두 현재가 아래', sr.support.every((l) => l.price < 11000));
+  ok('저항선은 모두 현재가 위', sr.resistance.every((l) => l.price >= 11000));
+  ok('여러 번 부딪힌 자리는 touches 가 2 이상',
+    sr.support[0].touches >= 2 && sr.resistance[0].touches >= 2,
+    `${sr.support[0].touches}/${sr.resistance[0].touches}`);
+  ok('개수 제한을 지킨다', sr.support.length <= 2 && sr.resistance.length <= 2);
+
+  // 가격순 정렬 (화면에 위에서 아래로 그린다)
+  ok('반환값은 가격 내림차순',
+    sr.support.every((l, i, a) => i === 0 || a[i - 1].price >= l.price)
+    && sr.resistance.every((l, i, a) => i === 0 || a[i - 1].price >= l.price));
+
+  // 멀리 있는 자리는 오늘의 판단에 쓸모가 없다
+  const far = supportResistance(saw, { k: 4, price: 11000, range: 0.03 });
+  ok('range 밖의 자리는 버린다',
+    far.support.every((l) => Math.abs(l.price / 11000 - 1) <= 0.03)
+    && far.resistance.every((l) => Math.abs(l.price / 11000 - 1) <= 0.03),
+    JSON.stringify(far));
+
+  // 한 번 뚫린 저항은 지지가 된다 — 고점도 지지 후보에 들어가야 한다
+  const broke = [...saw.slice(0, 72), ...new Array(20).fill(0).map((_, i) => 12000 + i * 60)];
+  const sr2 = supportResistance(broke, { k: 4 });
+  ok('뚫고 올라가면 옛 천장이 지지선이 된다',
+    sr2.support.some((l) => Math.abs(l.price / 12000 - 1) < 0.05),
+    JSON.stringify(sr2.support));
+
+  // 거래량이 실린 자리가 더 무겁다
+  const volFlat = new Array(saw.length).fill(1000);
+  const volHeavy = volFlat.slice();
+  saw.forEach((v, i) => { if (v < 10200) volHeavy[i] = 20000; });   // 바닥에서만 대량
+  const a = supportResistance(saw, { k: 4, price: 11000, volume: volFlat });
+  const b = supportResistance(saw, { k: 4, price: 11000, volume: volHeavy });
+  ok('거래량이 실린 지지선은 강도가 더 높다',
+    b.support[0].strength > a.support[0].strength,
+    `${a.support[0].strength.toFixed(2)} → ${b.support[0].strength.toFixed(2)}`);
+
+  // 한 방향으로만 가면 지지/저항이랄 게 없다
+  const ramp = Array.from({ length: 60 }, (_, i) => 10000 + i * 100);
+  const sr3 = supportResistance(ramp, { k: 4 });
+  ok('내내 오르기만 하면 저항선이 없다', sr3.resistance.length === 0, JSON.stringify(sr3.resistance));
+
+  ok('자료가 모자라면 빈 결과', supportResistance([1, 2, 3], { k: 4 }).support.length === 0);
+  ok('빈 배열도 터지지 않는다', supportResistance([]).support.length === 0);
+}
+
+/* ───────────────── 9. 실데이터 ───────────────── */
+console.log('\n[9] 실데이터 — 삼성전자');
+{
+  const { readFile } = await import('node:fs/promises');
+  const raw = await readFile('dokkaebi/data/prices/005930.json', 'utf8')
+    .then(JSON.parse).catch(() => null);
+  if (!raw) console.log('  (시세 파일 없음 — 건너뜀)');
+  else {
+    const win = raw.close.slice(-250);
+    const sr = supportResistance(win, { k: 5, volume: raw.volume ? raw.volume.slice(-250) : null });
+    const lo = Math.min(...win), hi = Math.max(...win);
+    ok('모든 선이 최근 1년 가격 범위 안',
+      [...sr.support, ...sr.resistance].every((l) => l.price >= lo && l.price <= hi),
+      JSON.stringify([...sr.support, ...sr.resistance].map((l) => Math.round(l.price))));
+    ok('지지선이 저항선보다 낮다',
+      !sr.support.length || !sr.resistance.length
+      || sr.support[0].price < sr.resistance[sr.resistance.length - 1].price);
+    ok('강도는 유한한 양수',
+      [...sr.support, ...sr.resistance].every((l) => Number.isFinite(l.strength) && l.strength > 0));
+
+    if (raw.volume) {
+      const v = volumeStats(raw.volume);
+      ok('거래량 배율이 말이 되는 범위', v.ratio > 0.05 && v.ratio < 50, String(v.ratio));
+    } else {
+      console.log('  (거래량 아직 수집 전 — 워크플로 실행 후 채워짐)');
+    }
   }
 }
 

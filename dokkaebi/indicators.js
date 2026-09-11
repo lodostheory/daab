@@ -185,3 +185,216 @@ export function trendBadges(t) {
   }
   return out;
 }
+
+/* ══════════════════════ 거래량 ══════════════════════ */
+
+/**
+ * 거래량 요약 — 최근 하루가 평소보다 많았나 적었나.
+ *
+ * '평소'는 직전 period 일의 **중앙값**이다. 평균을 쓰면 두어 달 전의 폭발적인
+ * 하루가 기준을 통째로 끌어올려, 그 뒤로는 무슨 일이 나도 '평범한 거래량'이
+ * 되어 버린다. 중앙값은 그런 하루에 흔들리지 않는다.
+ *
+ * 거래정지·정리매매로 0 인 날은 '평소'를 계산할 때 빼고 센다. 0 을 섞으면
+ * 기준이 실제보다 낮아져 없는 급증이 보인다.
+ *
+ * @param {number[]} volume 오래된 것 → 최신
+ * @param {Object} [o]
+ * @param {number} [o.period=20] 비교 기준을 며칠로 잡을지
+ * @param {number} [o.partial]   마지막 칸이 '장중 누적'이면 그 값. 급증 판정에서 뺀다.
+ */
+export function volumeStats(volume, o = {}) {
+  const { period = 20, partial = null } = o;
+  const out = { last: null, base: null, ratio: null, surge: false, dry: false, partial: partial !== null };
+  if (!Array.isArray(volume) || !volume.length) return out;
+
+  // 장중 누적치는 하루가 끝나지 않은 값이라 '적다'가 당연하다. 비교에서 뺀다.
+  const done = partial !== null ? volume.slice(0, -1) : volume;
+  if (!done.length) return out;
+
+  /*
+   * 끝에서부터 '아는 값'을 찾아 내려온다. 마지막 칸이 비어 있는 일이 흔하다 —
+   * 일별 파일은 장 마감 뒤에 갱신되므로 그날 칸이 아직 없고, 장이 닫혀 있으면
+   * 실시간 거래량도 받아 오지 않는다. 그 칸을 0 으로 보면 '거래정지'가 되어
+   * 배율이 통째로 사라진다.
+   */
+  let end = done.length - 1;
+  while (end >= 0 && !(Number.isFinite(done[end]) && done[end] > 0)) end--;
+  if (end < 0) return out;
+
+  out.last = done[end];
+  const prior = done.slice(Math.max(0, end - period), end)
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (prior.length < 5) return out;
+
+  const sorted = prior.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  out.base = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  if (!(out.base > 0)) return out;
+
+  out.ratio = out.last / out.base;
+  out.surge = out.ratio >= 2;
+  out.dry = out.ratio <= 0.5;
+  return out;
+}
+
+/* ══════════════════════ 지지선 · 저항선 ══════════════════════ */
+
+/**
+ * 스윙 피벗 — 앞뒤 k일을 통틀어 가장 높은(낮은) 종가인 날.
+ *
+ * 종가만 쓴다. 장중 꼬리는 지나가는 자국일 뿐 '거기서 장이 끝났다'는 합의가
+ * 아니고, 이 화면의 이평선이 전부 종가 기준이라 섞으면 눈으로 맞춰볼 수 없다.
+ *
+ * 값이 죽 평평한 구간은 피벗이 아니다 — 한쪽이라도 **엄격히** 낮아야 고점이다.
+ * 그러지 않으면 거래정지로 같은 값이 이어진 구간이 통째로 고점이자 저점이 된다.
+ *
+ * 마지막 k일은 오른쪽 어깨가 아직 없어 피벗이 될 수 없다. 당연한 한계다 —
+ * 고점인지는 그 뒤로 며칠을 더 봐야 알 수 있다.
+ */
+export function pivots(closes, { k = 5 } = {}) {
+  const highs = [];
+  const lows = [];
+  if (!Array.isArray(closes)) return { highs, lows };
+
+  for (let i = k; i < closes.length - k; i++) {
+    const v = closes[i];
+    if (!Number.isFinite(v)) continue;
+    let isHigh = true, isLow = true;
+    let strictHigh = false, strictLow = false;
+    for (let j = i - k; j <= i + k; j++) {
+      if (j === i) continue;
+      const w = closes[j];
+      if (!Number.isFinite(w)) { isHigh = isLow = false; break; }
+      if (w > v) { isHigh = false; strictLow = true; }
+      if (w < v) { isLow = false; strictHigh = true; }
+    }
+    if (isHigh && strictHigh) highs.push({ i, price: v });
+    if (isLow && strictLow) lows.push({ i, price: v });
+  }
+  return { highs: thin(highs, k, 1), lows: thin(lows, k, -1) };
+}
+
+/**
+ * 붙어 있는 피벗을 하나로 줄인다 — k일 안에 다시 나온 고점은 **같은 한 번의**
+ * 출렁임이다. 날짜마다 하나씩 세면 뒤에서 가격대를 묶을 때 '여러 번 부딪힌
+ * 단단한 자리'로 둔갑한다. 고가에 며칠 눌러앉은 구간이 대표적이다.
+ *
+ * (그런 구간은 가운데 날이 판정에서 빠져 앞뒤로 갈라지기까지 한다. 이웃한
+ *  날짜만 붙여서는 못 메우고, 이렇게 k일 간격으로 훑어야 하나로 모인다.)
+ *
+ * 남기는 하나는 무리에서 가장 극단인 날 — 고점이면 가장 높은 날이다.
+ * 값이 같으면 **나중 날**을 남긴다. 그 자리를 마지막으로 시험한 날짜라서
+ * 최근성 가중과 ageDays 가 둘 다 맞는다.
+ */
+function thin(list, k, dir) {
+  const out = [];
+  let best = null;
+  for (const p of list) {
+    if (best && p.i - best.i <= k) {
+      // 같은 무리 — 더 극단이거나, 같은 값이면 더 나중 날로 갈아탄다
+      if (dir > 0 ? p.price >= best.price : p.price <= best.price) best = { ...p, i: p.i };
+      continue;
+    }
+    if (best) out.push(best);
+    best = p;
+  }
+  if (best) out.push(best);
+  return out;
+}
+
+/**
+ * 지지선 · 저항선.
+ *
+ * 스윙 고점과 저점을 **한 통에 넣고** 가격대로 묶은 뒤, 지금 가격보다 아래면
+ * 지지, 위면 저항으로 부른다. 고점만 저항이라고 보지 않는 이유는, 한 번 뚫린
+ * 저항이 다음에는 지지 노릇을 하기 때문이다 — 그 자리를 기억하는 건 같은
+ * 사람들이다.
+ *
+ * 각 피벗의 무게는 세 가지를 곱한 것이다.
+ *   · 최근일수록 무겁다 (오래된 자리는 기억하는 사람이 적다)
+ *   · 거래량이 실렸으면 무겁다 (많이 부딪힌 자리일수록 단단하다)
+ * 그리고 마지막에 '지금 가격에서 가까울수록' 점수를 올려 순위를 매긴다.
+ * 30% 떨어진 자리가 아무리 단단해도 오늘의 판단에는 쓸모가 없다.
+ *
+ * @param {number[]} closes
+ * @param {Object} [o]
+ * @param {number}   [o.k=5]          피벗 판정 폭(앞뒤 며칠)
+ * @param {number}   [o.tol=0.02]     이 비율 안에 들면 같은 가격대로 본다
+ * @param {number[]} [o.volume]       같은 길이의 거래량 (없으면 무게를 1 로)
+ * @param {number}   [o.price]        기준가 (기본: 마지막 종가)
+ * @param {number}   [o.maxEach=2]    지지·저항 각각 몇 개까지
+ * @param {number}   [o.range=0.30]   기준가에서 이 비율 밖은 버린다
+ */
+export function supportResistance(closes, o = {}) {
+  const {
+    k = 5, tol = 0.02, volume = null, maxEach = 2, range = 0.30,
+  } = o;
+  const price = Number.isFinite(o.price) ? o.price : closes[closes.length - 1];
+  const out = { support: [], resistance: [], price };
+  if (!Array.isArray(closes) || closes.length < k * 2 + 3 || !(price > 0)) return out;
+
+  const { highs, lows } = pivots(closes, { k });
+  const all = [...highs, ...lows];
+  if (!all.length) return out;
+
+  // 거래량 무게의 기준은 중앙값. 평균은 폭발한 하루에 끌려간다.
+  let volBase = 0;
+  if (Array.isArray(volume) && volume.length === closes.length) {
+    const pos = volume.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    if (pos.length >= 5) volBase = pos[pos.length >> 1];
+  }
+
+  const last = closes.length - 1;
+  for (const p of all) {
+    // 가장 오래된 피벗도 절반의 무게는 남긴다 — 0 이 되면 아예 없는 것과 같다
+    const recency = 0.5 + 0.5 * (p.i / Math.max(last, 1));
+    let volW = 1;
+    if (volBase > 0) {
+      const v = volume[p.i];
+      // 위아래로 잘라 둔다. 거래량 100배인 하루가 레벨 하나를 독점하지 않도록.
+      if (Number.isFinite(v) && v > 0) volW = Math.min(2, Math.max(0.5, v / volBase));
+    }
+    p.w = recency * volW;
+  }
+
+  // 가격순으로 훑으며 묶는다. 묶음의 폭을 tol 로 **고정**해 사슬처럼
+  // 끝없이 이어지는 것을 막는다 (이웃끼리만 보면 띠 전체가 한 덩어리가 된다).
+  all.sort((a, b) => a.price - b.price);
+  const clusters = [];
+  let cur = null;
+  for (const p of all) {
+    if (cur && p.price <= cur.min * (1 + tol)) {
+      cur.items.push(p);
+    } else {
+      cur = { min: p.price, items: [p] };
+      clusters.push(cur);
+    }
+  }
+
+  const levels = [];
+  for (const c of clusters) {
+    let wsum = 0, psum = 0, newest = 0;
+    for (const p of c.items) { wsum += p.w; psum += p.price * p.w; if (p.i > newest) newest = p.i; }
+    if (!(wsum > 0)) continue;
+    const lv = psum / wsum;
+    const dist = Math.abs(lv / price - 1);
+    if (dist > range) continue;
+    levels.push({
+      price: lv,
+      touches: c.items.length,
+      strength: wsum,
+      lastIdx: newest,
+      ageDays: last - newest,
+      // 가까울수록 높은 점수. 10% 떨어지면 절반으로 친다.
+      score: wsum / (1 + dist / 0.10),
+    });
+  }
+
+  const pick = (arr) => arr.sort((a, b) => b.score - a.score).slice(0, maxEach)
+    .sort((a, b) => b.price - a.price);
+
+  out.support = pick(levels.filter((l) => l.price < price));
+  out.resistance = pick(levels.filter((l) => l.price >= price));
+  return out;
+}

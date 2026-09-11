@@ -13,7 +13,7 @@
  * 심어둔 유니버스 + 데모 데이터로 자연스럽게 폴백한다.
  */
 
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, writeFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -34,7 +34,23 @@ async function main() {
   const universe = JSON.parse(await readFile(path.join(APP, 'data', 'universe.json'), 'utf8'));
 
   // 의존성 순서대로 이어붙인다. app.js 가 나머지를 모두 참조하므로 마지막.
-  const order = ['chart.js', 'engine.js', 'data.js', 'market.js', 'firebase-config.js', 'auth.js', 'app.js'];
+  const order = ['chart.js', 'engine.js', 'indicators.js', 'data.js', 'market.js',
+    'firebase-config.js', 'auth.js', 'app.js'];
+
+  /*
+   * 모듈을 하나 새로 만들고 이 목록에 넣는 걸 잊으면, 번들은 아무 불평 없이
+   * 만들어지고 브라우저에서만 ReferenceError 로 죽는다 (실제로 indicators.js 가
+   * 그렇게 빠진 채로 나갔다). 폴더에 있는데 목록에 없는 파일을 여기서 잡는다.
+   */
+  const present = (await readdir(APP)).filter((f) => f.endsWith('.js')).sort();
+  const missing = present.filter((f) => !order.includes(f));
+  if (missing.length) {
+    throw new Error(
+      '번들 목록에 빠진 모듈이 있습니다. scripts/build-standalone.mjs 의 order 에 넣으세요:\n  - '
+      + missing.join('\n  - ')
+    );
+  }
+
   const parts = [];
   for (const f of order) {
     const src = await readFile(path.join(APP, f), 'utf8');
