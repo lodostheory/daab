@@ -52,6 +52,10 @@ export function parseConfig(raw) {
   if (!holdings.length) throw new Error('설정에 종목이 없습니다.');
   return {
     holdings,
+    // 언제 내보낸 설정인지. 시크릿은 스냅샷이라 앱에서 주수·현금·밴드를 고치고
+    // 다시 내보내지 않으면 낡는다. 그러면 텔레그램이 화면과 다른 지시를 보낸다 —
+    // 메시지에 이 날짜를 찍어 사용자가 바로 알아채게 한다.
+    exportedAt: typeof c.exportedAt === 'string' ? c.exportedAt : '',
     cashWeight: Number(c.cashWeight) || 0,
     shares: c.shares || {},
     cash: Number(c.cash) || 0,
@@ -66,13 +70,30 @@ export function parseConfig(raw) {
 /* ─────────────────────────── 메시지 만들기 ─────────────────────────── */
 
 /**
- * 이번 신호를 한 줄로 요약한 키. 같은 이탈이 10분마다 반복해서 오지 않도록
- * 직전에 보낸 키와 비교한다. 앱의 브라우저 알림과 같은 방식이다.
+ * 이번 신호를 한 줄로 요약한 키. 같은 지시가 10분마다 반복해서 오지 않도록
+ * 직전에 보낸 키와 비교한다.
+ *
+ * 키는 '무엇을 몇 주 사고팔라'는 지시 그 자체다. 예전에는 이탈률을 정수 %로
+ * 반올림해서 썼는데(`코드:Math.round(driftRel)`), 그러면 키보다 메시지가
+ * 촘촘해서 문제가 생겼다 — 이탈률 177.78% 와 178.06% 는 둘 다 '178'이지만
+ * 주문은 64주와 65주로 다르다. 수량이 바뀌었는데 새 알림이 안 나가고, 손에
+ * 남은 마지막 메시지가 화면의 주문 지시서와 어긋났다.
+ *
+ * 이제 앱의 브라우저 알림(notifyOrders)과 같은 기준을 쓴다. 두 알림 경로가
+ * 다른 규칙으로 돌면 어느 쪽이 맞는지 알 수 없다.
  */
 export function signalKey(res) {
-  return res.rows.filter((r) => r.breached)
-    .map((r) => `${r.code}:${Math.round(r.driftRel)}`)
-    .sort().join('|');
+  if (!res.breached) return '';
+  const acts = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
+  /*
+   * 밴드는 벗어났지만 정수 주수로는 낼 주문이 없는 경우. 메시지도 '조정할
+   * 주문이 없다'고 나가고 그 내용은 이탈률이 조금 흔들려도 그대로이므로,
+   * 종목 구성만 키로 삼는다.
+   */
+  if (!acts.length) {
+    return 'noop:' + res.rows.filter((r) => r.breached).map((r) => r.code).sort().join(',');
+  }
+  return acts.map((r) => `${r.code}:${r.side}:${r.qty}`).sort().join('|');
 }
 
 export function buildMessage(res, nameOf, meta = {}) {
@@ -100,8 +121,22 @@ export function buildMessage(res, nameOf, meta = {}) {
   L.push(`총 평가금액 ${won(res.total)}원 · 현금비중 ${(res.cashNow * 100).toFixed(1)}% (목표 ${(res.cashTarget * 100).toFixed(1)}%)`);
   L.push(`예상 거래비용 ${won(res.estCost)}원 · 주문 후 현금 ${won(res.cashAfter)}원`);
   if (res.cashAfter < 0) L.push('⚠️ 현금이 모자랍니다. 매수 수량을 줄여야 합니다.');
-  if (meta.source) L.push('');
+
+  if (meta.source || meta.configAt) L.push('');
   if (meta.source) L.push(`시세: ${meta.source}`);
+  /*
+   * 설정이 언제 것인지 밝힌다. 보유 주수·현금·밴드는 시크릿에 담긴 스냅샷이라,
+   * 앱에서 고치고 다시 내보내지 않으면 이 알림만 옛 값으로 계산한다. 그러면
+   * 화면의 주문 지시서와 어긋나는데, 날짜가 찍혀 있지 않으면 알아챌 방법이 없다.
+   */
+  if (meta.configAt) {
+    const days = meta.configDays;
+    L.push(`설정 기준: ${String(meta.configAt).slice(0, 10)}`
+      + (Number.isFinite(days) ? ` (${days}일 전)` : ''));
+    if (Number.isFinite(days) && days >= 14) {
+      L.push('⚠️ 설정이 오래됐습니다. 보유 주수나 현금이 바뀌었다면 앱에서 다시 내보내세요.');
+    }
+  }
   return L.join('\n');
 }
 
@@ -186,7 +221,13 @@ async function main() {
 
   const srcLabel = source === 'naver-realtime' ? '네이버 실시간'
     : source === 'naver-daily' ? '네이버 당일 종가' : '네이버 실시간+종가';
-  const text = buildMessage(res, nameOf, { at: kst(), source: srcLabel });
+  const configDays = cfg.exportedAt
+    ? Math.floor((Date.now() - new Date(cfg.exportedAt).getTime()) / 86400000)
+    : undefined;
+  const text = buildMessage(res, nameOf, {
+    at: kst(), source: srcLabel,
+    configAt: cfg.exportedAt, configDays: Number.isFinite(configDays) ? configDays : undefined,
+  });
 
   console.log('\n' + text + '\n');
   if (DRY) { console.log('dry-run — 보내지 않았습니다.'); return; }
