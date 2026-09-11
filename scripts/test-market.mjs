@@ -1,5 +1,5 @@
 /* market.js 검증 — `node scripts/test-market.mjs` */
-import { kstFields, isKrxOpen, shouldPoll, marketStatus, kstClock } from '../dokkaebi/market.js';
+import { kstFields, isKrxOpen, shouldPoll, marketStatus, kstClock, kstDate } from '../dokkaebi/market.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ✅ ' + n); } else { fail++; console.log('  ❌ ' + n + ' ' + d); } };
@@ -61,6 +61,17 @@ console.log('\n[5] 화면 표시용 상태');
   ok('장 마감 직후', s('2026-09-07T06:35:00Z') === 'closing');
   ok('장 마감', s('2026-09-07T09:00:00Z') === 'after');
   ok('라벨이 한글', /[가-힣]/.test(marketStatus(at('2026-09-07T03:00:00Z')).label));
+}
+
+console.log('\n[kstDate] 서울 날짜 문자열');
+{
+  // 2026-09-08 18:00 UTC = 서울 기준 다음 날 03:00
+  const d = new Date('2026-09-08T18:00:00Z');
+  ok('UTC 저녁은 서울에서 다음 날', kstDate(d) === '2026-09-09', kstDate(d));
+  const d2 = new Date('2026-09-08T00:30:00Z');
+  ok('UTC 자정 직후는 서울에서 같은 날 오전', kstDate(d2) === '2026-09-08', kstDate(d2));
+  ok('두 자리로 채운다', /^\d{4}-\d{2}-\d{2}$/.test(kstDate(new Date('2026-01-05T02:00:00Z'))),
+    kstDate(new Date('2026-01-05T02:00:00Z')));
 }
 
 console.log(`\n${'─'.repeat(52)}`);
