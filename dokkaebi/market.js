@@ -65,6 +65,12 @@ export function marketStatus(date = new Date()) {
   return { key: 'after', label: '장 마감' };
 }
 
+/** 'YYYY-MM-DD' 서울 날짜. 이평선에 오늘 값을 얹을 때 기준일로 쓴다. */
+export function kstDate(date = new Date()) {
+  const t = kstFields(date);
+  return `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`;
+}
+
 /** 'HH:MM' 서울 시각 */
 export function kstClock(date = new Date()) {
   const t = kstFields(date);
