@@ -76,6 +76,52 @@ console.log('\n[2] 신호 키 — 같은 이탈을 반복해 보내지 않기 �
 
   // 종목 순서가 바뀌어도 같은 키여야 한다 (정렬해서 만든다)
   ok('키는 정렬되어 순서에 영향받지 않는다', signalKey(a) === signalKey(a).split('|').sort().join('|'));
+
+  /*
+   * 회귀: 키가 메시지보다 성기면 안 된다.
+   *
+   * 예전 키는 `코드:Math.round(이탈률)` 이었다. 이탈률 177.78% 와 178.06% 는
+   * 둘 다 '178' 로 반올림되지만 주문은 64주와 65주로 다르다. 그래서 수량이
+   * 바뀌었는데도 새 알림이 나가지 않았고, 손에 남은 마지막 텔레그램 메시지가
+   * 화면의 주문 지시서와 어긋났다 — 사용자가 '간혹 다르게 뜬다'고 한 증상이다.
+   *
+   * 이제 키는 '무엇을 몇 주 사고팔라'는 지시 그 자체다. 가격을 훑으면서
+   * 주문 수량이 달라지는 지점마다 키도 반드시 달라져야 한다.
+   */
+  const qtyOf = (r) => r.rows.filter((x) => x.side !== 'hold' && x.qty > 0)
+    .map((x) => `${x.code}:${x.side}:${x.qty}`).sort().join('|');
+  let mismatch = null;
+  let prev = null;
+  for (let p = 300000; p <= 500000; p += 500) {
+    const r = ordersAt({ '005930': p, '000660': 200000 });
+    if (!r.breached) { prev = null; continue; }
+    const cur = { key: signalKey(r), qty: qtyOf(r) };
+    if (prev && prev.qty !== cur.qty && prev.key === cur.key) {
+      mismatch = `단가 ${p.toLocaleString()}: 주문은 [${prev.qty}] → [${cur.qty}] 인데 키는 그대로 (${cur.key})`;
+      break;
+    }
+    prev = cur;
+  }
+  ok('주문 수량이 바뀌면 키도 반드시 바뀐다', mismatch === null, mismatch || '');
+
+  // 반대로, 지시가 같으면 가격이 흔들려도 다시 보내지 않아야 한다
+  const q1 = ordersAt({ '005930': 400000, '000660': 200000 });
+  const q2 = ordersAt({ '005930': 400500, '000660': 200000 });
+  if (qtyOf(q1) === qtyOf(q2)) {
+    ok('지시가 같으면 키도 같다 (불필요한 재전송 없음)', signalKey(q1) === signalKey(q2),
+      `${signalKey(q1)} vs ${signalKey(q2)}`);
+  } else {
+    ok('지시가 같으면 키도 같다 (불필요한 재전송 없음)', signalKey(q1) !== signalKey(q2),
+      '이 가격대에서는 지시가 달라져 비교 불가 — 키도 달라야 한다');
+  }
+
+  // 키가 곧 지시다 — 메시지의 주문 줄과 키가 같은 것을 가리키는지
+  const nm = (c) => c;
+  const msgQ = buildMessage(q1, nm, { at: '-' })
+    .split('\n').filter((l) => l.startsWith('매수') || l.startsWith('매도'))
+    .map((l) => l.match(/([\d,]+)주/)[1].replace(/,/g, '')).sort().join(',');
+  const keyQ = signalKey(q1).split('|').map((x) => x.split(':')[2]).sort().join(',');
+  ok('키의 수량과 메시지의 수량이 같다', msgQ === keyQ, `${msgQ} vs ${keyQ}`);
 }
 
 console.log('\n[3] 메시지 — 사람이 보고 바로 주문할 수 있는가');
@@ -106,6 +152,32 @@ console.log('\n[3] 메시지 — 사람이 보고 바로 주문할 수 있는가
   // 주문이 없는 경우(정수 주수로 조정 불가)에도 메시지가 깨지지 않아야 한다
   const noAct = { ...res, rows: res.rows.map((r) => ({ ...r, side: 'hold', qty: 0 })) };
   ok('조정할 주문이 없어도 메시지가 나온다', buildMessage(noAct, nameOf).includes('조정할 주문이 없습니다'));
+}
+
+console.log('\n[3-2] 설정 기준일 — 시크릿이 낡았는지 알아챌 수 있는가');
+{
+  const res = ordersAt({ '005930': 400000, '000660': 200000 });
+  const nm = (c) => c;
+
+  // 없으면 아예 찍지 않는다 (없는 정보를 지어내지 않는다)
+  ok('설정 기준일이 없으면 줄도 없다', !buildMessage(res, nm, { at: '-' }).includes('설정 기준'));
+
+  const fresh = buildMessage(res, nm, { at: '-', configAt: '2026-09-10T00:00:00Z', configDays: 1 });
+  ok('있으면 날짜를 찍는다', fresh.includes('설정 기준: 2026-09-10'), fresh.split('\n').slice(-2).join(' / '));
+  ok('며칠 전인지도 알려 준다', fresh.includes('(1일 전)'));
+  ok('최근 설정이면 경고는 없다', !fresh.includes('오래됐습니다'));
+
+  const stale = buildMessage(res, nm, { at: '-', configAt: '2026-08-01T00:00:00Z', configDays: 41 });
+  ok('오래됐으면 경고한다', stale.includes('⚠️ 설정이 오래됐습니다'), stale.split('\n').slice(-1)[0]);
+
+  // 14일이 경계
+  ok('13일은 경고 없음', !buildMessage(res, nm, { at: '-', configAt: 'x', configDays: 13 }).includes('오래됐습니다'));
+  ok('14일부터 경고', buildMessage(res, nm, { at: '-', configAt: 'x', configDays: 14 }).includes('오래됐습니다'));
+
+  // parseConfig 가 exportedAt 을 흘리지 않는가
+  const c = parseConfig(JSON.stringify({ ...CFG, exportedAt: '2026-09-01T05:00:00.000Z' }));
+  ok('parseConfig 가 exportedAt 을 지킨다', c.exportedAt === '2026-09-01T05:00:00.000Z', c.exportedAt);
+  ok('없으면 빈 문자열', parseConfig(JSON.stringify(CFG)).exportedAt === '');
 }
 
 console.log('\n[4] 전송 — 실패를 조용히 삼키지 않는가');
