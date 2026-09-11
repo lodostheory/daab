@@ -1,6 +1,6 @@
 /* indicators.js 검증 — `node scripts/test-indicators.mjs` */
 import {
-  sma, lastCross, bounceOffMa, trendState, withLivePrice, trendBadges, MA_PERIODS,
+  sma, smaSeries, lastCross, bounceOffMa, trendState, withLivePrice, trendBadges, MA_PERIODS,
 } from '../dokkaebi/indicators.js';
 
 let pass = 0, fail = 0;
@@ -23,6 +23,35 @@ console.log('\n[1] sma — 손으로 셀 수 있는 값과 맞는가');
   ok('빈 배열도 터지지 않는다', sma([], 3) === null);
   // 값 하나가 망가지면 평균도 믿을 수 없다 — 조용히 NaN 을 내놓지 않는다
   ok('NaN 이 섞이면 null', sma([1, NaN, 3], 3) === null);
+}
+
+/* ───────────────── 1-2. smaSeries ───────────────── */
+console.log('\n[1-2] smaSeries — 시계열 전체 (차트용)');
+{
+  const v = [1, 2, 3, 4, 5, 6];
+  const s3 = smaSeries(v, 3);
+  ok('길이가 원본과 같다', s3.length === v.length);
+  ok('앞부분은 null', s3[0] === null && s3[1] === null);
+  ok('세 번째부터 값', near(s3[2], 2) && near(s3[3], 3) && near(s3[5], 5), JSON.stringify(s3));
+
+  // 한 점씩 구한 sma 와 완전히 같아야 한다 — 굴림(rolling) 계산이 어긋나지 않는지
+  const long = Array.from({ length: 300 }, (_, i) => 1000 + Math.sin(i / 7) * 200 + i);
+  const rolled = smaSeries(long, 20);
+  let same = true;
+  for (let i = 0; i < long.length; i++) {
+    const one = sma(long, 20, i);
+    if (one === null ? rolled[i] !== null : Math.abs(one - rolled[i]) > 1e-7) { same = false; break; }
+  }
+  ok('한 점씩 구한 값과 전부 일치', same);
+
+  ok('기간이 길면 전부 null', smaSeries([1, 2], 5).every((x) => x === null));
+  ok('빈 배열도 터지지 않는다', smaSeries([], 3).length === 0);
+
+  // 값이 망가진 구간은 건너뛰되, 창을 벗어나면 다시 계산돼야 한다
+  const withNaN = [1, 2, NaN, 4, 5, 6, 7, 8];
+  const sn = smaSeries(withNaN, 3);
+  ok('NaN 이 창에 있는 동안은 null', sn[2] === null && sn[3] === null && sn[4] === null);
+  ok('창을 벗어나면 다시 값이 나온다', near(sn[5], 5) && near(sn[7], 7), JSON.stringify(sn));
 }
 
 /* ───────────────── 2. 골든크로스 ───────────────── */

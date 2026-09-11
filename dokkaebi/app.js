@@ -10,7 +10,7 @@ import {
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate } from './market.js';
-import { trendState, withLivePrice, trendBadges } from './indicators.js';
+import { trendState, withLivePrice, trendBadges, smaSeries, MA_PERIODS } from './indicators.js';
 import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
@@ -1003,6 +1003,8 @@ async function renderSignal() {
   syncSignalInputs(tb);
   syncCashInput();
   refreshSignalCells();
+  syncTrendPick();
+  drawTrendChart();
 }
 
 /*
@@ -1011,16 +1013,99 @@ async function renderSignal() {
  * 시세가 갱신되면 그 값을 오늘 자리에 얹어 다시 센다(장중에 이평이 하루 늦지 않게).
  */
 const trendMap = {};
+const trendSeries = {};      // 차트에 쓸 원본 시계열 (code → {dates, close})
 
 function refreshTrends(seriesMap) {
   const today = kstDate();
   for (const code of Object.keys(seriesMap)) {
     const s = seriesMap[code];
     if (!s || !Array.isArray(s.close)) continue;
+    trendSeries[code] = s;
     const closes = withLivePrice(s.dates, s.close, state.live.prices[code], today);
     trendMap[code] = trendState(closes);
     // 데모(가상) 시세로 계산한 추세는 현실과 무관하다. 화면에서 가려 두려고 표시해 둔다.
     trendMap[code].demo = !!s.demo;
+  }
+}
+
+/* 이평선 색 — 짧은 선일수록 진하게. 종가는 회색 가는 선으로 뒤에 깔린다. */
+const MA_COLOR = { 5: '#e8590c', 20: '#c0392b', 60: '#3b5bdb', 120: '#1f7a4d' };
+
+/**
+ * 추세 차트 — 종가 + 5/20/60/120일선.
+ *
+ * 위 '추세' 칸의 배지가 어떤 모양에서 나온 것인지 눈으로 확인하는 용도다.
+ * 이평선의 앞부분은 null 이라 선이 늦게 시작한다(120일선은 120거래일째부터).
+ *
+ * 다시 그리는 시점을 renderSignal 과 선택 변경으로 한정한다. 주수를 한 글자씩
+ * 칠 때마다(refreshSignalCells) 차트를 새로 그리면 타이핑이 버벅인다.
+ */
+function drawTrendChart() {
+  const host = $('trendChart');
+  const pick = $('trendPick');
+  if (!host || !pick) return;
+
+  const code = pick.value;
+  const s = trendSeries[code];
+  const line = $('trendBadgeLine');
+
+  if (!s || !Array.isArray(s.close) || s.close.length < 2) {
+    host.innerHTML = '<div class="empty">그릴 시세가 없습니다.</div>';
+    $('trendLegend').innerHTML = '';
+    if (line) line.textContent = '';
+    return;
+  }
+
+  const closes = withLivePrice(s.dates, s.close, state.live.prices[code], kstDate());
+  // 오늘 값을 얹었으면 날짜도 한 칸 늘려야 길이가 맞는다
+  const dates = closes.length > s.dates.length ? [...s.dates, kstDate()] : s.dates;
+
+  // 이평은 '전체'로 구한 뒤 자른다. 잘라 놓고 구하면 앞부분이 사라진다 —
+  // 최근 60일만 보려는데 120일선이 통째로 없어지는 일이 생긴다.
+  const full = MA_PERIODS.map((p) => ({ p, v: smaSeries(closes, p) }));
+  const n = Number(pick.dataset.range || $('trendRange').value) || 120;
+  const from = Math.max(0, closes.length - n);
+
+  lineChart(host, {
+    dates: dates.slice(from),
+    format: wonShort,
+    tipFormat: (v) => won(v) + '원',
+    height: 300,
+    series: [
+      { name: '종가', color: '#98a2ad', values: closes.slice(from), width: 1.4 },
+      ...full.map(({ p, v }) => ({
+        name: `${p}일선`, color: MA_COLOR[p], values: v.slice(from), width: p <= 20 ? 1.9 : 1.6,
+      })),
+    ],
+  });
+
+  $('trendLegend').innerHTML =
+    `<span><i style="background:#98a2ad"></i>종가</span>`
+    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('');
+
+  if (line) {
+    const badges = trendBadges(trendMap[code]);
+    line.textContent = badges.length ? badges.map((b) => b.label).join(' · ') : '';
+  }
+}
+
+/** 종목 고르는 칸을 보유 종목으로 채운다. 고르고 있던 종목은 그대로 둔다. */
+function syncTrendPick() {
+  const pick = $('trendPick');
+  if (!pick) return;
+  const codes = state.holdings.map((h) => h.code);
+  const keep = codes.includes(pick.value) ? pick.value : '';
+  const key = codes.join(',');
+  if (pick.dataset.key !== key) {
+    pick.dataset.key = key;
+    pick.innerHTML = codes.map((c) => `<option value="${c}">${store.meta(c).name}</option>`).join('');
+  }
+  // 고르던 게 없으면 밴드를 벗어난 종목을 먼저 보여 준다 — 지금 판단이 필요한 종목이다
+  if (keep) pick.value = keep;
+  else {
+    const res = codes.length ? currentOrders() : null;
+    const breached = res && res.rows.find((r) => r.breached);
+    pick.value = breached ? breached.code : (codes[0] || '');
   }
 }
 
@@ -1642,6 +1727,8 @@ async function init() {
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   }, { allowNegative: true });
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
+  $('trendPick').addEventListener('change', drawTrendChart);
+  $('trendRange').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.

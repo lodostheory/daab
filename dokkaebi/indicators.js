@@ -31,6 +31,28 @@ export function sma(closes, period, endIndex = closes.length - 1) {
   return sum / period;
 }
 
+/**
+ * 이동평균을 시계열 전체로. 자료가 모자라는 앞부분은 null 이다.
+ * 차트에 그대로 넘기면 그 구간은 선이 그려지지 않는다 — 0 으로 채우면
+ * 바닥에서 치솟는 가짜 선이 생기므로 null 로 둔다.
+ */
+export function smaSeries(closes, period) {
+  const out = new Array(closes.length).fill(null);
+  if (period < 1 || closes.length < period) return out;
+  let sum = 0;
+  let bad = 0;                       // 창 안에 들어 있는 '숫자가 아닌 값'의 개수
+  for (let i = 0; i < closes.length; i++) {
+    const v = closes[i];
+    if (Number.isFinite(v)) sum += v; else bad++;
+    if (i >= period) {
+      const drop = closes[i - period];
+      if (Number.isFinite(drop)) sum -= drop; else bad--;
+    }
+    if (i >= period - 1 && bad === 0) out[i] = sum / period;
+  }
+  return out;
+}
+
 /** 기본 이평 기간. 국내에서 흔히 쓰는 조합이다. */
 export const MA_PERIODS = [5, 20, 60, 120];
 
