@@ -154,7 +154,7 @@ const state = {
   // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
   live: { shares: {}, prices: {}, prevClose: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
-  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100, longOnly: true,
+  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100,
            period: 'all', startDate: '', endDate: '' },
 };
 
@@ -1446,7 +1446,6 @@ function collectKellyConfig() {
     rfPct: Number($('kellyRf').value) || 0,
     shrink: Number($('kellyShrink').value) || 0,
     maxPct: Number($('kellyMax').value) || 100,
-    longOnly: $('kellyLongOnly').checked,
     period: $('kellyPeriod').value,
     startDate: $('kellyStart').value,
     endDate: $('kellyEnd').value,
@@ -1490,7 +1489,13 @@ async function runKelly() {
     const opts = {
       mu: mom.mu, cov: mom.cov,
       riskFree: k.rfPct / 100 / TRADING_DAYS,
-      longOnly: k.longOnly,
+      /*
+       * 국내 개인 계좌는 공매도를 못 한다. 고를 수 있게 두면 음수 목표비중이
+       * ① 포트폴리오까지 흘러가는데, 그 상태에서는 computeOrders 의 상대밴드
+       * 판정이 `wTgt > 0` 에서 막혀 이탈률을 0 으로 보고한다 — 목표를 한참
+       * 벗어난 종목을 '밴드 이내'라고 말하게 된다. 낼 수 없는 답이다.
+       */
+      longOnly: true,
       maxTotal: k.maxPct / 100,
       shrink: k.shrink,
     };
@@ -1664,7 +1669,6 @@ function applyStateToInputs() {
   $('kellyRf').value = state.kelly.rfPct;
   $('kellyShrink').value = state.kelly.shrink;
   $('kellyMax').value = state.kelly.maxPct;
-  $('kellyLongOnly').checked = state.kelly.longOnly;
   $('kellyPeriod').value = state.kelly.period || 'all';
   $('kellyStart').value = state.kelly.startDate || '';
   $('kellyEnd').value = state.kelly.endDate || '';
