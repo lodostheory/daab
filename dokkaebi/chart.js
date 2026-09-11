@@ -15,6 +15,17 @@ function el(tag, attrs = {}, parent = null) {
 const fmtPct = (v) => (v * 100).toFixed(1) + '%';
 const fmtWon = (v) => Math.round(v).toLocaleString('ko-KR') + '원';
 
+/** 거래량은 자릿수가 커서 그대로 쓰면 축이 숫자로 뒤덮인다. */
+const fmtVol = (v) => {
+  if (!Number.isFinite(v)) return '-';
+  if (v >= 1e8) return (v / 1e8).toFixed(1) + '억';
+  if (v >= 1e4) return Math.round(v / 1e4).toLocaleString('ko-KR') + '만';
+  return Math.round(v).toLocaleString('ko-KR');
+};
+
+/* 지지·저항 선 색. 국내 관행대로 저항(천장)은 빨강, 지지(바닥)는 파랑. */
+export const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2' };
+
 function niceTicks(min, max, count = 5) {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return [min];
   const span = max - min;
@@ -35,6 +46,12 @@ function niceTicks(min, max, count = 5) {
  * @param {Array<{name:string,color:string,values:number[],dash?:string}>} o.series
  * @param {boolean} [o.log]  로그 스케일 (자산곡선 비교에 적합)
  * @param {Function} [o.format]
+ * @param {Object} [o.volume]  아래 자락에 깔 거래량 막대
+ *   @param {number[]} o.volume.values      dates 와 길이가 같아야 한다
+ *   @param {boolean[]} [o.volume.up]       그날 올랐는지 (빨강/파랑). 없으면 회색
+ *   @param {boolean} [o.volume.partialLast] 마지막 칸이 장중 누적치라 흐리게 그린다
+ * @param {Array<{price:number,kind:'support'|'resistance',title?:string}>} [o.levels]
+ *   가로 점선으로 얹을 지지·저항
  */
 /**
  * x축 라벨 만들기.
@@ -54,11 +71,29 @@ export function lineChart(host, o) {
   const tipFormat = o.tipFormat || format;
   if (!series.length || !dates.length) return;
 
+  /*
+   * 거래량이 있으면 아래쪽 한 자락을 떼어 막대를 깐다. 가격과 거래량은
+   * 단위가 전혀 달라 한 축에 얹을 수 없지만, 같은 x축을 나눠 써야
+   * '이 날 이만큼 오르며 이만큼 거래됐다'가 한눈에 읽힌다.
+   */
+  const vol = o.volume && Array.isArray(o.volume.values) ? o.volume : null;
+  const levels = Array.isArray(o.levels) ? o.levels : [];
+
   const W = Math.max(host.clientWidth || 720, 320);
   const H = height;
-  const M = { t: 14, r: 14, b: 26, l: 62 };
+  /*
+   * 지지·저항 이름표가 오른쪽 끝에 붙으므로 그만큼 여백을 넓힌다.
+   * 폰 폭에서는 이름표에 76px 을 떼 주면 정작 그림이 설 자리가 없어져,
+   * 좁을 때는 '원'을 떼고 여백도 줄인다.
+   */
+  const tight = W < 560;
+  const M = { t: 14, r: levels.length ? (tight ? 50 : 76) : 14, b: 26, l: 62 };
+  const levelLabel = (v) => (tight ? String(format(v)).replace(/원$/, '') : format(v));
   const iw = W - M.l - M.r;
   const ih = H - M.t - M.b;
+  const volH = vol ? Math.round(ih * 0.22) : 0;
+  const volGap = vol ? 12 : 0;
+  const ph = ih - volH - volGap;          // 가격 그림이 쓰는 높이
 
   const svg = el('svg', { width: '100%', height: H, viewBox: `0 0 ${W} ${H}`, class: 'chart' }, host);
 
@@ -74,7 +109,7 @@ export function lineChart(host, o) {
   if (log && lo <= 0) lo = Math.max(1e-9, hi / 1000);
 
   const tf = (v) => (log ? Math.log(Math.max(v, 1e-9)) : v);
-  const y = (v) => M.t + ih - ((tf(v) - tf(lo)) / (tf(hi) - tf(lo) || 1)) * ih;
+  const y = (v) => M.t + ph - ((tf(v) - tf(lo)) / (tf(hi) - tf(lo) || 1)) * ph;
   const x = (i) => M.l + (i / Math.max(dates.length - 1, 1)) * iw;
 
   // y축 격자
@@ -112,6 +147,55 @@ export function lineChart(host, o) {
   for (const i of xLabels) {
     const t = el('text', { x: x(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg);
     t.textContent = labelOf(i);
+  }
+
+  /*
+   * 지지·저항 — 가로 점선. 선보다 **먼저** 그려 뒤에 깔리게 한다.
+   * 위에 얹으면 이평선을 가로질러 끊어 놓는다.
+   */
+  for (const lv of levels) {
+    const yy = y(lv.price);
+    if (!Number.isFinite(yy)) continue;
+    const col = LEVEL_COLOR[lv.kind] || '#868e96';
+    el('line', {
+      x1: M.l, x2: M.l + iw, y1: yy, y2: yy,
+      stroke: col, 'stroke-width': 1.3, 'stroke-dasharray': '6 4', opacity: 0.75,
+    }, svg);
+    const t = el('text', {
+      x: M.l + iw + 5, y: yy + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',
+    }, svg);
+    t.textContent = levelLabel(lv.price);
+    // 설명은 이름표에 붙인다. 선 위에는 크로스헤어용 투명 사각형이 덮여 있어
+    // 거기 붙이면 마우스가 닿지 않는다. 이름표는 그 사각형 바깥이라 닿는다.
+    if (lv.title) {
+      const ttl = el('title', {}, t);
+      ttl.textContent = lv.title;
+    }
+  }
+
+  // 거래량 막대 — 가격 그림 아래 자락에
+  if (vol) {
+    const vMax = vol.values.reduce((m, v) => (Number.isFinite(v) && v > m ? v : m), 1);
+    const base = M.t + ih;
+    // 막대 사이를 최소 0.6px 은 띄운다. 붙여 놓으면 한 덩어리로 보인다.
+    const bw = Math.max(1, (iw / Math.max(dates.length, 1)) - 0.6);
+    for (let i = 0; i < vol.values.length; i++) {
+      const v = vol.values[i];
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const h = Math.max(0.8, (v / vMax) * volH);
+      const up = vol.up ? vol.up[i] : null;
+      el('rect', {
+        x: (x(i) - bw / 2).toFixed(2), y: (base - h).toFixed(2),
+        width: bw.toFixed(2), height: h.toFixed(2),
+        fill: up === null ? '#adb5bd' : (up ? '#e03131' : '#1971c2'),
+        // 장중 누적치인 마지막 칸은 아직 끝나지 않은 값이라 흐리게 둔다
+        opacity: vol.partialLast && i === vol.values.length - 1 ? 0.35 : 0.5,
+      }, svg);
+    }
+    // 거래량 눈금은 위쪽 한 줄만. 여러 줄은 좁은 자락을 어지럽히기만 한다.
+    el('line', { x1: M.l, x2: M.l + iw, y1: base - volH, y2: base - volH, class: 'grid' }, svg);
+    const vl = el('text', { x: M.l - 8, y: base - volH + 4, class: 'axis', 'text-anchor': 'end' }, svg);
+    vl.textContent = fmtVol(vMax);
   }
 
   // 선
@@ -162,6 +246,11 @@ export function lineChart(host, o) {
         html += `<span><i style="background:${s.color}"></i>${s.name} <b>${tipFormat(v)}</b></span>`;
       } else dots[k].setAttribute('opacity', 0);
     });
+    if (vol && Number.isFinite(vol.values[i])) {
+      const partial = vol.partialLast && i === vol.values.length - 1;
+      html += `<span><i style="background:#adb5bd"></i>거래량 `
+        + `<b>${fmtVol(vol.values[i])}주</b>${partial ? ' <em>장중</em>' : ''}</span>`;
+    }
     tip.innerHTML = html;
     tip.style.display = 'block';
     const left = (x(i) / W) * host.clientWidth;

@@ -2,7 +2,7 @@
 /*
  * fetch-prices.mjs — 한국 개별종목 일별 시세 수집기
  *
- * 네이버 금융의 차트용 공개 엔드포인트에서 일봉(수정주가 종가)을 받아
+ * 네이버 금융의 차트용 공개 엔드포인트에서 일봉(수정주가 종가·거래량)을 받아
  * dokkaebi/data/prices/<code>.json 과 dokkaebi/data/index.json 을 만든다.
  * 외부 패키지 없이 Node 18+ 내장 fetch만 사용한다.
  *
@@ -12,6 +12,10 @@
  *   node scripts/fetch-prices.mjs --start 20180101      # 시작일 지정
  *
  * 주의: 배당은 반영되지 않은 '가격수익률' 기준이다.
+ *
+ * 고가·저가는 일부러 저장하지 않는다. 화면의 이평선과 지지/저항이 모두 종가
+ * 기준이라 섞어 쓰면 차트에 보이는 어떤 점과도 맞지 않는 선이 생기고,
+ * 300종목 기준 8MB 가까이 불어난다.
  */
 
 import { writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
@@ -61,6 +65,7 @@ function parseSiseJson(text) {
   }
   const dates = [];
   const close = [];
+  const volume = [];
   for (const r of rows) {
     if (!Array.isArray(r) || r.length < 5) continue;
     const d = String(r[0]);
@@ -69,8 +74,14 @@ function parseSiseJson(text) {
     if (!Number.isFinite(px) || px <= 0) continue;
     dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
     close.push(px);
+    /*
+     * 거래량은 0 이 정상값일 수 있다(거래정지·정리매매). 빠진 칸만 0 으로 채우고
+     * 그 날을 버리지는 않는다 — 버리면 종가와 길이가 어긋난다.
+     */
+    const vol = Number(r[5]);
+    volume.push(Number.isFinite(vol) && vol > 0 ? Math.round(vol) : 0);
   }
-  return { dates, close };
+  return { dates, close, volume };
 }
 
 async function fetchOne(code, attempt = 1) {
@@ -120,17 +131,18 @@ async function main() {
   for (const s of targets) {
     process.stdout.write(`  ${s.code} ${s.name.padEnd(12, ' ')} `);
     try {
-      const { dates, close } = await fetchOne(s.code);
+      const { dates, close, volume } = await fetchOne(s.code);
       const out = {
         code: s.code,
         name: s.name,
         market: s.market || '',
         sector: s.sector || '',
         source: 'naver',
-        note: '일별 종가(수정주가). 배당 미반영.',
+        note: '일별 종가(수정주가)와 거래량(주). 배당 미반영.',
         updated: new Date().toISOString().slice(0, 10),
         dates,
         close,
+        volume,
       };
       await writeFile(path.join(PRICES, `${s.code}.json`), JSON.stringify(out), 'utf8');
       ok.push({ code: s.code, name: s.name, market: s.market || '', sector: s.sector || '', days: dates.length, from: dates[0], to: dates[dates.length - 1] });

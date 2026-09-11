@@ -97,8 +97,12 @@ export function parseRealtime(json) {
     const change = numOf(r.compareToPreviousClosePriceRaw, r.compareToPreviousClosePrice, r.cv);
     const ratio = numOf(r.fluctuationsRatioRaw, r.fluctuationsRatio, r.cr);
 
+    // 그날 장 시작부터 지금까지 쌓인 거래량. 장중에는 아직 끝나지 않은 값이다.
+    const volume = numOf(r.accumulatedTradingVolumeRaw, r.accumulatedTradingVolume, r.aq);
+
     out[code] = {
       price,
+      volume: Number.isFinite(volume) && volume >= 0 ? volume : undefined,
       change: Number.isFinite(change) ? sign * Math.abs(change) : 0,
       ratio: Number.isFinite(ratio) ? sign * Math.abs(ratio) : 0,
       name: r.stockName || r.nm || undefined,
@@ -121,7 +125,13 @@ export function parseSiseLast(text) {
     if (!Array.isArray(r) || r.length < 5) continue;
     if (!/^\d{8}$/.test(String(r[0]))) continue;
     const price = Number(r[4]);
-    if (price > 0) return { price, date: String(r[0]) };
+    const volume = Number(r[5]);
+    if (price > 0) {
+      return {
+        price, date: String(r[0]),
+        volume: Number.isFinite(volume) && volume > 0 ? volume : undefined,
+      };
+    }
   }
   return null;
 }
@@ -172,7 +182,7 @@ export async function collectPrices(codes, f = fetch) {
     for (const c of missing) {
       try {
         const d = await fetchDailyLast(c, f);
-        if (d) prices[c] = { price: d.price, change: 0, ratio: 0, date: d.date };
+        if (d) prices[c] = { price: d.price, volume: d.volume, change: 0, ratio: 0, date: d.date };
         else errors[c] = '가격을 찾지 못했습니다';
       } catch (e) {
         errors[c] = String(e.message || e);

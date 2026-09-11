@@ -8,9 +8,12 @@ import {
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
-import { lineChart, stackedArea, barChart } from './chart.js';
-import { shouldPoll, marketStatus, kstClock, kstDate } from './market.js';
-import { trendState, withLivePrice, trendBadges, smaSeries, MA_PERIODS } from './indicators.js';
+import { lineChart, stackedArea, barChart, LEVEL_COLOR } from './chart.js';
+import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
+import {
+  trendState, withLivePrice, trendBadges, smaSeries, MA_PERIODS,
+  supportResistance, volumeStats,
+} from './indicators.js';
 import { cloud } from './auth.js';
 
 const $ = (id) => document.getElementById(id);
@@ -152,7 +155,9 @@ const state = {
   // prevClose 는 '전일 대비'를 계산하기 위한 전일종가다. 등락률을 그대로
   // 담아 두지 않는 이유는 사용자가 현재가를 직접 고칠 수 있기 때문이다 —
   // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
-  live: { shares: {}, prices: {}, prevClose: {}, cash: 4000000 },
+  // volume 은 '오늘 장 시작부터 지금까지' 누적 거래량이다. 아직 끝나지 않은
+  // 값이라 추세 차트의 마지막 막대를 흐리게 그리고, 급증 판정에서는 뺀다.
+  live: { shares: {}, prices: {}, prevClose: {}, volume: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100,
            period: 'all', startDate: '', endDate: '' },
@@ -1067,6 +1072,41 @@ function refreshTrends(seriesMap) {
 /* 이평선 색 — 짧은 선일수록 진하게. 종가는 회색 가는 선으로 뒤에 깔린다. */
 const MA_COLOR = { 5: '#e8590c', 20: '#c0392b', 60: '#3b5bdb', 120: '#1f7a4d' };
 
+/*
+ * 이번 접속에서 실제로 시세를 받아 온 종목. state.live 는 통째로 저장됐다가
+ * 다음에 열 때 되살아나므로, 저장된 거래량을 그대로 '오늘 장중 누적'이라고
+ * 그리면 월요일 아침에 지난 금요일치 막대가 오늘 것인 양 서 있게 된다.
+ * 가격은 '마지막으로 알던 값'으로 보여 주는 게 맞지만, 거래량 막대는
+ * 날짜가 붙은 사실이라 지어내면 안 된다.
+ */
+const liveVolFresh = new Set();
+
+/**
+ * 차트에 얹을 거래량 — 저장된 일별 거래량에 오늘 누적치를 붙인다.
+ * 종가에 현재가를 얹는 withLivePrice 와 같은 이치이고, 길이도 반드시 맞춘다.
+ *
+ * @returns {{values:number[], partialLast:boolean}|null} 거래량이 없으면 null
+ */
+function trendVolume(code, s, len) {
+  if (!Array.isArray(s.volume) || s.volume.length !== s.close.length) return null;
+  const out = s.volume.slice();
+  /*
+   * 종가 쪽에서 오늘 칸이 새로 붙었으면 거래량도 한 칸 늘려 길이를 맞춘다.
+   * 채우는 값은 0 이 아니라 null 이다 — 0 은 '거래정지'라는 뜻이라, 아직
+   * 모르는 칸에 써 넣으면 막대가 사라지고 배율도 통째로 날아간다.
+   */
+  while (out.length < len) out.push(null);
+  out.length = len;
+
+  const live = state.live.volume[code];
+  let partialLast = false;
+  if (liveVolFresh.has(code) && Number.isFinite(live) && live > 0) {
+    out[len - 1] = live;
+    partialLast = isKrxOpen();      // 장이 끝났으면 그날 최종치라 흐리게 그릴 이유가 없다
+  }
+  return { values: out, partialLast };
+}
+
 /**
  * 추세 차트 — 종가 + 5/20/60/120일선.
  *
@@ -1088,6 +1128,7 @@ function drawTrendChart() {
   if (!s || !Array.isArray(s.close) || s.close.length < 2) {
     host.innerHTML = '<div class="empty">그릴 시세가 없습니다.</div>';
     $('trendLegend').innerHTML = '';
+    if ($('trendVolNote')) $('trendVolNote').textContent = '';
     if (line) line.textContent = '';
     return;
   }
@@ -1095,6 +1136,7 @@ function drawTrendChart() {
   const closes = withLivePrice(s.dates, s.close, state.live.prices[code], kstDate());
   // 오늘 값을 얹었으면 날짜도 한 칸 늘려야 길이가 맞는다
   const dates = closes.length > s.dates.length ? [...s.dates, kstDate()] : s.dates;
+  const vol = trendVolume(code, s, closes.length);
 
   // 이평은 '전체'로 구한 뒤 자른다. 잘라 놓고 구하면 앞부분이 사라진다 —
   // 최근 60일만 보려는데 120일선이 통째로 없어지는 일이 생긴다.
@@ -1102,27 +1144,88 @@ function drawTrendChart() {
   const n = Number(pick.dataset.range || $('trendRange').value) || 120;
   const from = Math.max(0, closes.length - n);
 
+  /*
+   * 지지·저항은 **보이는 구간**에서만 찾는다. 이평선과 달리 앞을 더 보면
+   * 더 정확해지는 물건이 아니라, 2년치에서 뽑은 자리와 3개월치에서 뽑은
+   * 자리는 아예 다른 이야기다. 화면에 없는 근거로 그은 선은 확인할 길이 없다.
+   */
+  const srOn = !$('trendSR') || $('trendSR').checked;
+  const winClose = closes.slice(from);
+  const winVol = vol ? vol.values.slice(from) : null;
+  const sr = srOn && !s.demo
+    ? supportResistance(winClose, { k: 5, volume: winVol })
+    : { support: [], resistance: [] };
+
+  const levelOf = (kind) => (l) => ({
+    price: l.price,
+    kind,
+    title: `${kind === 'support' ? '지지' : '저항'} ${won(l.price)}원`
+      + ` · ${l.touches}번 부딪힘 · 마지막 ${l.ageDays}거래일 전`,
+  });
+  const levels = [
+    ...sr.resistance.map(levelOf('resistance')),
+    ...sr.support.map(levelOf('support')),
+  ];
+
+  // 거래량 막대 색 — 그날 올랐으면 빨강, 내렸으면 파랑 (국내 관행)
+  const up = closes.map((v, i) => (i === 0 ? null : v >= closes[i - 1]));
+
   lineChart(host, {
     dates: dates.slice(from),
     format: wonShort,
     tipFormat: (v) => won(v) + '원',
-    height: 300,
+    height: vol ? 340 : 300,
     series: [
-      { name: '종가', color: '#98a2ad', values: closes.slice(from), width: 1.4 },
+      { name: '종가', color: '#98a2ad', values: winClose, width: 1.4 },
       ...full.map(({ p, v }) => ({
         name: `${p}일선`, color: MA_COLOR[p], values: v.slice(from), width: p <= 20 ? 1.9 : 1.6,
       })),
     ],
+    volume: vol ? { values: winVol, up: up.slice(from), partialLast: vol.partialLast } : null,
+    levels,
   });
 
   $('trendLegend').innerHTML =
     `<span><i style="background:#98a2ad"></i>종가</span>`
-    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('');
+    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
+    + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
+    + (levels.some((l) => l.kind === 'resistance')
+      ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>저항선</span>` : '')
+    + (levels.some((l) => l.kind === 'support')
+      ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '');
+
+  renderTrendVolNote(vol, sr, closes[closes.length - 1]);
 
   if (line) {
     const badges = trendBadges(trendMap[code]);
     line.textContent = badges.length ? badges.map((b) => b.label).join(' · ') : '';
   }
+}
+
+/** 차트 아래 한 줄 요약 — 거래량이 평소 대비 어땠고, 가장 가까운 선은 어디인가. */
+function renderTrendVolNote(vol, sr, price) {
+  const note = $('trendVolNote');
+  if (!note) return;
+
+  const bits = [];
+  if (vol) {
+    const v = volumeStats(vol.values, { partial: vol.partialLast ? vol.values[vol.values.length - 1] : null });
+    if (v.ratio !== null) {
+      const tag = v.surge ? '평소보다 많습니다' : v.dry ? '평소보다 적습니다' : '평소 수준입니다';
+      bits.push(`직전 거래일 거래량 ${v.ratio.toFixed(1)}배 — ${tag}`
+        + (vol.partialLast ? ' (오늘치는 아직 쌓이는 중이라 뺐습니다)' : ''));
+    }
+  }
+  // 위아래로 가장 가까운 선까지 몇 % 남았는지.
+  // 두 목록 다 가격 내림차순이라, 저항은 맨 끝(가장 낮은 것)이 현재가에 가장 가깝고
+  // 지지는 맨 앞(가장 높은 것)이 가장 가깝다.
+  const near = (arr, pick) => (arr.length ? pick(arr) : null);
+  const res = near(sr.resistance, (a) => a[a.length - 1]);
+  const sup = near(sr.support, (a) => a[0]);
+  if (res) bits.push(`위로 저항선까지 +${((res.price / price - 1) * 100).toFixed(1)}%`);
+  if (sup) bits.push(`아래로 지지선까지 ${((sup.price / price - 1) * 100).toFixed(1)}%`);
+
+  note.textContent = bits.join(' · ');
 }
 
 /** 종목 고르는 칸을 보유 종목으로 채운다. 고르고 있던 종목은 그대로 둔다. */
@@ -1420,6 +1523,11 @@ async function fillLivePrices() {
     for (const c of codes) {
       const p = data.prices && data.prices[c];
       if (p && p.price > 0) { state.live.prices[c] = p.price; filled++; }
+      // 거래량은 안 올 수도 있다. 그때 0 으로 채우면 없는 '거래량 급감'이 보인다.
+      if (p && Number.isFinite(p.volume) && p.volume > 0) {
+        state.live.volume[c] = p.volume;
+        liveVolFresh.add(c);
+      }
       /*
        * 전일종가는 실시간 응답에만 들어 있다. 일봉으로 떨어진 종목은 워커가
        * change/ratio 를 0 으로 채워 보내는데, 그걸 그대로 믿으면 '보합'과
@@ -1774,6 +1882,7 @@ async function init() {
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
   $('trendPick').addEventListener('change', drawTrendChart);
   $('trendRange').addEventListener('change', drawTrendChart);
+  $('trendSR').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
@@ -1811,8 +1920,16 @@ async function init() {
     setTimeout(() => { $('copyNote').textContent = ''; }, 2500);
   });
 
+  /*
+   * SVG 는 그릴 때의 폭으로 viewBox 가 박히므로, 창이 바뀌면 다시 그려야 한다.
+   * 안 그러면 화면을 좁혔을 때 그림만 통째로 줄어들어 위아래에 빈 자리가 남는다
+   * (폰을 가로세로로 돌리면 바로 이 꼴이 된다).
+   */
   let rt = null;
-  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawCharts, 180); });
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { drawCharts(); drawTrendChart(); }, 180);
+  });
 }
 
 init();

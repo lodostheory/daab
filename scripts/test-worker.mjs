@@ -41,6 +41,15 @@ console.log('\n[2] 실시간 응답 파싱 — 실제로 받은 응답으로 검
   ok('체결 시각', String(r['005930'].at).startsWith('2026-09-07T10:46:48'));
   ok('종목 하나만 나온다 (중첩 블록을 종목으로 세지 않음)', Object.keys(r).length === 1, Object.keys(r).join());
 
+  /*
+   * 거래량 — 정규장 누적치(accumulatedTradingVolumeRaw)를 써야 한다.
+   * 픽스처에는 시간외(6,017,596)와 통합(11,127,067) 누적치도 함께 들어 있어서,
+   * 아무거나 집으면 장중 거래량이 부풀어 '거래량 급증'이 거짓으로 뜬다.
+   */
+  ok('정규장 누적 거래량', r['005930'].volume === 5109471, String(r['005930'].volume));
+  ok('시간외·통합 누적치를 집지 않는다',
+    r['005930'].volume !== 6017596 && r['005930'].volume !== 11127067);
+
   // overMarketPriceInfo(시간외/대체거래소) 가격을 정규장 가격으로 오인하면 안 된다.
   // 픽스처에서는 둘이 우연히 같으므로, 구분되도록 시간외 값을 바꿔서 확인한다.
   const nxt = JSON.parse(JSON.stringify(real));
@@ -96,12 +105,26 @@ console.log('\n[4] 수집 흐름 — 실시간 실패 시 일봉으로 메우는
   ok('실시간 성공 시 source=naver-realtime', r.source === 'naver-realtime', r.source);
   ok('가격 반영', r.prices['005930'].price === 260250);
 
+  // 거래량이 없는 응답도 있다. 그때 0 으로 채우면 '거래량 급감'이 거짓으로 뜬다.
+  ok('거래량이 없으면 undefined (0 으로 지어내지 않는다)',
+    r.prices['005930'].volume === undefined, String(r.prices['005930'].volume));
+
   // (b) 실시간 실패 → 일봉 폴백
   r = await collectPrices(['005930'], async (url) => {
     if (String(url).includes('polling')) return { ok: false, status: 503 };
     return { ok: true, text: async () => daily };
   });
   ok('실시간 실패 시 source=naver-daily', r.source === 'naver-daily', r.source);
+  ok('일봉에 거래량 칸이 없으면 undefined', r.prices['005930'].volume === undefined);
+
+  // 일봉 폴백에도 거래량이 실려 온다
+  const dailyVol = `[['날짜','시가','고가','저가','종가','거래량'],['20260901',1,1,1,71000,12345678]]`;
+  const rv = await collectPrices(['005930'], async (url) => {
+    if (String(url).includes('polling')) return { ok: false, status: 503 };
+    return { ok: true, text: async () => dailyVol };
+  });
+  ok('일봉 폴백에서도 거래량을 가져온다', rv.prices['005930'].volume === 12345678,
+    String(rv.prices['005930'].volume));
   ok('폴백으로 가격 확보', r.prices['005930'].price === 71000);
   ok('실시간 오류를 기록', typeof r.errors._realtime === 'string');
 

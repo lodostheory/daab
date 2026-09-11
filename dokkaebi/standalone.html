@@ -761,6 +761,28 @@
             아예 그리지 않습니다.</p>
             <p>장중에는 마지막 점이 <b>현재가</b>입니다. 일별 종가 파일은 장 마감 뒤에
             갱신되므로, 그대로 두면 이평선이 하루 늦기 때문입니다.</p>
+
+            <p><b>아래 막대는 거래량</b>입니다. 그날 오른 날은 빨강, 내린 날은 파랑으로
+            칠했습니다. 값이 밴드를 벗어나 매매를 고민할 때, 그 움직임에 거래량이
+            실렸는지 보라고 넣었습니다 — 거래량 없이 흐른 가격은 되돌아오는 일이
+            잦습니다. 장중에는 마지막 막대가 <b>아직 쌓이는 중</b>이라 흐리게
+            그리고, '평소 대비 몇 배'를 셀 때는 빼고 셉니다.</p>
+
+            <p><b>가로 점선은 지지선·저항선</b>입니다. 앞뒤 5일을 통틀어 가장 높았던
+            날(스윙 고점)과 가장 낮았던 날을 모아, 비슷한 가격끼리 묶은 자리입니다.
+            최근일수록, 거래량이 실렸을수록, 여러 번 부딪혔을수록 무겁게 칩니다.
+            오른쪽 끝의 가격에 마우스를 올리면 <b>몇 번 부딪혔고 며칠 전이었는지</b>
+            나옵니다.</p>
+
+            <p class="pos">지지선과 저항선은 <b>예언이 아닙니다.</b> 그 자리에서
+            멈춘 적이 있다는 기록일 뿐이고, 뚫리면 그만입니다. 도깨비의 매매 판단은
+            어디까지나 <b>밴드 이탈</b>이 결정하고, 이 선들은 '지금 팔면 저항선 바로
+            앞에서 파는 셈인가'를 눈으로 가늠하는 참고입니다.</p>
+
+            <p>선은 <b>화면에 보이는 기간</b>에서만 찾습니다. 기간을 바꾸면 선도
+            바뀝니다 — 2년치에서 뽑은 자리와 3개월치에서 뽑은 자리는 다른 이야기라
+            섞지 않았습니다. 마지막 5일은 오른쪽 어깨가 아직 없어 고점·저점으로
+            잡히지 않습니다. 그 자리가 고점이었는지는 며칠 더 지나야 알 수 있습니다.</p>
           </div>
         </details>
         <div class="row" style="margin-bottom:10px">
@@ -777,9 +799,13 @@
               <option value="500">최근 2년</option>
             </select>
           </div>
+          <div style="align-self:flex-end;padding-bottom:7px">
+            <label class="chk"><input type="checkbox" id="trendSR" checked> 지지·저항선</label>
+          </div>
         </div>
         <div id="trendChart"></div>
         <div class="legend" id="trendLegend"></div>
+        <div class="dim" id="trendVolNote" style="font-size:12.5px;margin-top:6px"></div>
       </div>
     </div>
   </section>
@@ -935,6 +961,17 @@ function el(tag, attrs = {}, parent = null) {
 const fmtPct = (v) => (v * 100).toFixed(1) + '%';
 const fmtWon = (v) => Math.round(v).toLocaleString('ko-KR') + '원';
 
+/** 거래량은 자릿수가 커서 그대로 쓰면 축이 숫자로 뒤덮인다. */
+const fmtVol = (v) => {
+  if (!Number.isFinite(v)) return '-';
+  if (v >= 1e8) return (v / 1e8).toFixed(1) + '억';
+  if (v >= 1e4) return Math.round(v / 1e4).toLocaleString('ko-KR') + '만';
+  return Math.round(v).toLocaleString('ko-KR');
+};
+
+/* 지지·저항 선 색. 국내 관행대로 저항(천장)은 빨강, 지지(바닥)는 파랑. */
+const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2' };
+
 function niceTicks(min, max, count = 5) {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return [min];
   const span = max - min;
@@ -955,6 +992,12 @@ function niceTicks(min, max, count = 5) {
  * @param {Array<{name:string,color:string,values:number[],dash?:string}>} o.series
  * @param {boolean} [o.log]  로그 스케일 (자산곡선 비교에 적합)
  * @param {Function} [o.format]
+ * @param {Object} [o.volume]  아래 자락에 깔 거래량 막대
+ *   @param {number[]} o.volume.values      dates 와 길이가 같아야 한다
+ *   @param {boolean[]} [o.volume.up]       그날 올랐는지 (빨강/파랑). 없으면 회색
+ *   @param {boolean} [o.volume.partialLast] 마지막 칸이 장중 누적치라 흐리게 그린다
+ * @param {Array<{price:number,kind:'support'|'resistance',title?:string}>} [o.levels]
+ *   가로 점선으로 얹을 지지·저항
  */
 /**
  * x축 라벨 만들기.
@@ -973,11 +1016,29 @@ function lineChart(host, o) {
   const tipFormat = o.tipFormat || format;
   if (!series.length || !dates.length) return;
 
+  /*
+   * 거래량이 있으면 아래쪽 한 자락을 떼어 막대를 깐다. 가격과 거래량은
+   * 단위가 전혀 달라 한 축에 얹을 수 없지만, 같은 x축을 나눠 써야
+   * '이 날 이만큼 오르며 이만큼 거래됐다'가 한눈에 읽힌다.
+   */
+  const vol = o.volume && Array.isArray(o.volume.values) ? o.volume : null;
+  const levels = Array.isArray(o.levels) ? o.levels : [];
+
   const W = Math.max(host.clientWidth || 720, 320);
   const H = height;
-  const M = { t: 14, r: 14, b: 26, l: 62 };
+  /*
+   * 지지·저항 이름표가 오른쪽 끝에 붙으므로 그만큼 여백을 넓힌다.
+   * 폰 폭에서는 이름표에 76px 을 떼 주면 정작 그림이 설 자리가 없어져,
+   * 좁을 때는 '원'을 떼고 여백도 줄인다.
+   */
+  const tight = W < 560;
+  const M = { t: 14, r: levels.length ? (tight ? 50 : 76) : 14, b: 26, l: 62 };
+  const levelLabel = (v) => (tight ? String(format(v)).replace(/원$/, '') : format(v));
   const iw = W - M.l - M.r;
   const ih = H - M.t - M.b;
+  const volH = vol ? Math.round(ih * 0.22) : 0;
+  const volGap = vol ? 12 : 0;
+  const ph = ih - volH - volGap;          // 가격 그림이 쓰는 높이
 
   const svg = el('svg', { width: '100%', height: H, viewBox: `0 0 ${W} ${H}`, class: 'chart' }, host);
 
@@ -993,7 +1054,7 @@ function lineChart(host, o) {
   if (log && lo <= 0) lo = Math.max(1e-9, hi / 1000);
 
   const tf = (v) => (log ? Math.log(Math.max(v, 1e-9)) : v);
-  const y = (v) => M.t + ih - ((tf(v) - tf(lo)) / (tf(hi) - tf(lo) || 1)) * ih;
+  const y = (v) => M.t + ph - ((tf(v) - tf(lo)) / (tf(hi) - tf(lo) || 1)) * ph;
   const x = (i) => M.l + (i / Math.max(dates.length - 1, 1)) * iw;
 
   // y축 격자
@@ -1031,6 +1092,55 @@ function lineChart(host, o) {
   for (const i of xLabels) {
     const t = el('text', { x: x(i), y: H - 8, class: 'axis', 'text-anchor': 'middle' }, svg);
     t.textContent = labelOf(i);
+  }
+
+  /*
+   * 지지·저항 — 가로 점선. 선보다 **먼저** 그려 뒤에 깔리게 한다.
+   * 위에 얹으면 이평선을 가로질러 끊어 놓는다.
+   */
+  for (const lv of levels) {
+    const yy = y(lv.price);
+    if (!Number.isFinite(yy)) continue;
+    const col = LEVEL_COLOR[lv.kind] || '#868e96';
+    el('line', {
+      x1: M.l, x2: M.l + iw, y1: yy, y2: yy,
+      stroke: col, 'stroke-width': 1.3, 'stroke-dasharray': '6 4', opacity: 0.75,
+    }, svg);
+    const t = el('text', {
+      x: M.l + iw + 5, y: yy + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',
+    }, svg);
+    t.textContent = levelLabel(lv.price);
+    // 설명은 이름표에 붙인다. 선 위에는 크로스헤어용 투명 사각형이 덮여 있어
+    // 거기 붙이면 마우스가 닿지 않는다. 이름표는 그 사각형 바깥이라 닿는다.
+    if (lv.title) {
+      const ttl = el('title', {}, t);
+      ttl.textContent = lv.title;
+    }
+  }
+
+  // 거래량 막대 — 가격 그림 아래 자락에
+  if (vol) {
+    const vMax = vol.values.reduce((m, v) => (Number.isFinite(v) && v > m ? v : m), 1);
+    const base = M.t + ih;
+    // 막대 사이를 최소 0.6px 은 띄운다. 붙여 놓으면 한 덩어리로 보인다.
+    const bw = Math.max(1, (iw / Math.max(dates.length, 1)) - 0.6);
+    for (let i = 0; i < vol.values.length; i++) {
+      const v = vol.values[i];
+      if (!Number.isFinite(v) || v <= 0) continue;
+      const h = Math.max(0.8, (v / vMax) * volH);
+      const up = vol.up ? vol.up[i] : null;
+      el('rect', {
+        x: (x(i) - bw / 2).toFixed(2), y: (base - h).toFixed(2),
+        width: bw.toFixed(2), height: h.toFixed(2),
+        fill: up === null ? '#adb5bd' : (up ? '#e03131' : '#1971c2'),
+        // 장중 누적치인 마지막 칸은 아직 끝나지 않은 값이라 흐리게 둔다
+        opacity: vol.partialLast && i === vol.values.length - 1 ? 0.35 : 0.5,
+      }, svg);
+    }
+    // 거래량 눈금은 위쪽 한 줄만. 여러 줄은 좁은 자락을 어지럽히기만 한다.
+    el('line', { x1: M.l, x2: M.l + iw, y1: base - volH, y2: base - volH, class: 'grid' }, svg);
+    const vl = el('text', { x: M.l - 8, y: base - volH + 4, class: 'axis', 'text-anchor': 'end' }, svg);
+    vl.textContent = fmtVol(vMax);
   }
 
   // 선
@@ -1081,6 +1191,11 @@ function lineChart(host, o) {
         html += `<span><i style="background:${s.color}"></i>${s.name} <b>${tipFormat(v)}</b></span>`;
       } else dots[k].setAttribute('opacity', 0);
     });
+    if (vol && Number.isFinite(vol.values[i])) {
+      const partial = vol.partialLast && i === vol.values.length - 1;
+      html += `<span><i style="background:#adb5bd"></i>거래량 `
+        + `<b>${fmtVol(vol.values[i])}주</b>${partial ? ' <em>장중</em>' : ''}</span>`;
+    }
     tip.innerHTML = html;
     tip.style.display = 'block';
     const left = (x(i) / W) * host.clientWidth;
@@ -1910,6 +2025,408 @@ function kellyGrowthRatio(c) {
   return 2 * c - c * c;
 }
 
+/* ══════════ indicators.js ══════════ */
+/*
+ * indicators.js — 이동평균 기반 추세 지표
+ *
+ * 무엇에 쓰나: ④ 리밸런싱 탭에서 밴드를 벗어난 종목을 실제로 매매할지
+ * 사람이 판단할 때 곁들여 보는 참고 정보다. **매매를 막지 않는다.**
+ *
+ * 왜 막지 않나: 도깨비의 매수 신호는 '떨어져서 비중이 목표 아래로 갔다'이고
+ * 정배열·20일선 반등은 '오르는 중이다'라서 정면으로 어긋난다. 실데이터로 세어
+ * 보면(삼성전자·SK하이닉스·NAVER·현대차, 2018~2026, 상대밴드 25%) 매수 60건 중
+ * 정배열은 4건(6.7%), 20일선 반등도 4건(6.7%)뿐이다. 추세 동의를 매수 조건으로
+ * 걸면 매수의 90% 이상이 막혀 전략의 한쪽 다리가 끊긴다. 반대로 매도 시점에는
+ * 정배열이 62.5%, 20일선 위가 75%로 자연히 겹친다 — 올라서 파는 것이니 당연하다.
+ *
+ * 그래서 이 모듈은 판단 재료만 내놓고, 결정은 화면 앞의 사람에게 맡긴다.
+ *
+ * 입력은 '오래된 것 → 최신' 순서의 종가 배열이다. 일봉만 있으므로 고가·저가를
+ * 쓰는 지표(예: 진짜 의미의 이격도·스토캐스틱)는 여기 없다.
+ */
+
+/** 기간별 이동평균. 자료가 모자라면 null. */
+function sma(closes, period, endIndex = closes.length - 1) {
+  if (!Array.isArray(closes) || period < 1) return null;
+  if (endIndex < 0 || endIndex >= closes.length) return null;
+  if (endIndex + 1 < period) return null;
+  let sum = 0;
+  for (let i = endIndex - period + 1; i <= endIndex; i++) {
+    const v = closes[i];
+    if (!Number.isFinite(v)) return null;
+    sum += v;
+  }
+  return sum / period;
+}
+
+/**
+ * 이동평균을 시계열 전체로. 자료가 모자라는 앞부분은 null 이다.
+ * 차트에 그대로 넘기면 그 구간은 선이 그려지지 않는다 — 0 으로 채우면
+ * 바닥에서 치솟는 가짜 선이 생기므로 null 로 둔다.
+ */
+function smaSeries(closes, period) {
+  const out = new Array(closes.length).fill(null);
+  if (period < 1 || closes.length < period) return out;
+  let sum = 0;
+  let bad = 0;                       // 창 안에 들어 있는 '숫자가 아닌 값'의 개수
+  for (let i = 0; i < closes.length; i++) {
+    const v = closes[i];
+    if (Number.isFinite(v)) sum += v; else bad++;
+    if (i >= period) {
+      const drop = closes[i - period];
+      if (Number.isFinite(drop)) sum -= drop; else bad--;
+    }
+    if (i >= period - 1 && bad === 0) out[i] = sum / period;
+  }
+  return out;
+}
+
+/** 기본 이평 기간. 국내에서 흔히 쓰는 조합이다. */
+const MA_PERIODS = [5, 20, 60, 120];
+
+/**
+ * 20일선이 60일선을 상향 돌파한 가장 최근 시점을 찾는다(골든크로스).
+ * 아래로 뚫은 것(데드크로스)은 dir 을 -1 로 준다.
+ *
+ * @returns {number|null} 며칠 전인지. 오늘 일어났으면 0. 못 찾으면 null.
+ */
+function lastCross(closes, { fast = 20, slow = 60, dir = 1, lookback = 120 } = {}) {
+  const last = closes.length - 1;
+  const from = Math.max(slow, last - lookback);
+  for (let i = last; i > from; i--) {
+    const f0 = sma(closes, fast, i - 1);
+    const s0 = sma(closes, slow, i - 1);
+    const f1 = sma(closes, fast, i);
+    const s1 = sma(closes, slow, i);
+    if (f0 === null || s0 === null || f1 === null || s1 === null) break;
+    const crossedUp = f0 <= s0 && f1 > s1;
+    const crossedDown = f0 >= s0 && f1 < s1;
+    if (dir > 0 ? crossedUp : crossedDown) return last - i;
+  }
+  return null;
+}
+
+/**
+ * 20일선 반등 — 최근 window 일 안에 종가가 20일선 아래로 눌렸다가 지금은 위에 있다.
+ *
+ * 일봉 종가만 있으므로 '장중에 20일선을 찍고 올라왔다'는 잡아내지 못한다.
+ * 종가 기준으로 아래에 있었던 날이 있어야 반등으로 친다.
+ */
+function bounceOffMa(closes, { period = 20, window = 5 } = {}) {
+  const last = closes.length - 1;
+  const now = sma(closes, period, last);
+  if (now === null || !(closes[last] > now)) return false;
+  for (let i = Math.max(period - 1, last - window); i < last; i++) {
+    const m = sma(closes, period, i);
+    if (m !== null && closes[i] < m) return true;
+  }
+  return false;
+}
+
+/**
+ * 종가 배열 하나에서 추세 상태를 한 번에 뽑는다.
+ *
+ * @param {number[]} closes 오래된 것 → 최신 순서의 종가
+ * @param {Object} [o]
+ * @param {number} [o.crossLookback=120] 골든/데드크로스를 며칠까지 거슬러 볼지
+ * @param {number} [o.bounceWindow=5]    20일선 반등을 며칠 안으로 볼지
+ */
+function trendState(closes, o = {}) {
+  const { crossLookback = 120, bounceWindow = 5 } = o;
+  const last = closes.length - 1;
+  const out = {
+    price: last >= 0 ? closes[last] : null,
+    ma: {},
+    ready: false,        // 120일선까지 다 나오는가
+    aligned: false,      // 정배열 5 > 20 > 60 > 120
+    alignedDown: false,  // 역배열 5 < 20 < 60 < 120
+    aboveMa20: false,
+    distMa20: null,      // 20일선 대비 위치 (비율, +면 위)
+    goldenCross: null,   // 며칠 전
+    deadCross: null,
+    bounce20: false,
+  };
+  if (last < 0) return out;
+
+  for (const p of MA_PERIODS) out.ma[p] = sma(closes, p, last);
+
+  const [m5, m20, m60, m120] = MA_PERIODS.map((p) => out.ma[p]);
+  if (m20 !== null) {
+    out.aboveMa20 = out.price > m20;
+    out.distMa20 = out.price / m20 - 1;
+    out.bounce20 = bounceOffMa(closes, { period: 20, window: bounceWindow });
+  }
+  if (m5 !== null && m20 !== null && m60 !== null && m120 !== null) {
+    out.ready = true;
+    out.aligned = m5 > m20 && m20 > m60 && m60 > m120;
+    out.alignedDown = m5 < m20 && m20 < m60 && m60 < m120;
+  }
+  out.goldenCross = lastCross(closes, { dir: 1, lookback: crossLookback });
+  out.deadCross = lastCross(closes, { dir: -1, lookback: crossLookback });
+  return out;
+}
+
+/**
+ * 저장된 일별 종가에 '오늘의 값'을 얹어 준다.
+ *
+ * 일별 파일은 장 마감 뒤에 갱신되므로 장중에는 마지막 줄이 어제다. 그대로 쓰면
+ * 이평선이 하루 늦는다. 오늘 날짜가 이미 들어 있으면 덮어쓰고, 없으면 덧붙인다.
+ *
+ * @param {string[]} dates  'YYYY-MM-DD'
+ * @param {number[]} closes
+ * @param {number} livePrice  현재가 (0 이나 없으면 그대로 둔다)
+ * @param {string} today      서울 기준 오늘 'YYYY-MM-DD'
+ */
+function withLivePrice(dates, closes, livePrice, today) {
+  const out = closes.slice();
+  if (!Number.isFinite(livePrice) || livePrice <= 0) return out;
+  if (!dates.length) return [livePrice];
+  if (dates[dates.length - 1] === today) out[out.length - 1] = livePrice;
+  else out.push(livePrice);
+  return out;
+}
+
+/**
+ * 화면에 한 줄로 요약. 배지로 쓸 짧은 말과 색을 함께 준다.
+ * 색은 앱의 기존 규칙을 따른다 — 오름세 빨강(pos), 내림세 파랑(neg).
+ */
+function trendBadges(t) {
+  const out = [];
+  if (!t) return out;
+  if (t.aligned) out.push({ key: 'aligned', label: '정배열', tone: 'pos', title: '5 > 20 > 60 > 120일선' });
+  else if (t.alignedDown) out.push({ key: 'alignedDown', label: '역배열', tone: 'neg', title: '5 < 20 < 60 < 120일선' });
+
+  if (t.goldenCross !== null && (t.deadCross === null || t.goldenCross < t.deadCross)) {
+    out.push({
+      key: 'golden', label: `골든크로스 ${t.goldenCross}일전`, tone: 'pos',
+      title: '20일선이 60일선을 위로 통과했습니다',
+    });
+  } else if (t.deadCross !== null && (t.goldenCross === null || t.deadCross < t.goldenCross)) {
+    out.push({
+      key: 'dead', label: `데드크로스 ${t.deadCross}일전`, tone: 'neg',
+      title: '20일선이 60일선을 아래로 통과했습니다',
+    });
+  }
+
+  if (t.bounce20) {
+    out.push({ key: 'bounce', label: '20일선 반등', tone: 'pos', title: '최근 20일선 아래로 눌렸다가 위로 올라왔습니다' });
+  }
+  return out;
+}
+
+/* ══════════════════════ 거래량 ══════════════════════ */
+
+/**
+ * 거래량 요약 — 최근 하루가 평소보다 많았나 적었나.
+ *
+ * '평소'는 직전 period 일의 **중앙값**이다. 평균을 쓰면 두어 달 전의 폭발적인
+ * 하루가 기준을 통째로 끌어올려, 그 뒤로는 무슨 일이 나도 '평범한 거래량'이
+ * 되어 버린다. 중앙값은 그런 하루에 흔들리지 않는다.
+ *
+ * 거래정지·정리매매로 0 인 날은 '평소'를 계산할 때 빼고 센다. 0 을 섞으면
+ * 기준이 실제보다 낮아져 없는 급증이 보인다.
+ *
+ * @param {number[]} volume 오래된 것 → 최신
+ * @param {Object} [o]
+ * @param {number} [o.period=20] 비교 기준을 며칠로 잡을지
+ * @param {number} [o.partial]   마지막 칸이 '장중 누적'이면 그 값. 급증 판정에서 뺀다.
+ */
+function volumeStats(volume, o = {}) {
+  const { period = 20, partial = null } = o;
+  const out = { last: null, base: null, ratio: null, surge: false, dry: false, partial: partial !== null };
+  if (!Array.isArray(volume) || !volume.length) return out;
+
+  // 장중 누적치는 하루가 끝나지 않은 값이라 '적다'가 당연하다. 비교에서 뺀다.
+  const done = partial !== null ? volume.slice(0, -1) : volume;
+  if (!done.length) return out;
+
+  /*
+   * 끝에서부터 '아는 값'을 찾아 내려온다. 마지막 칸이 비어 있는 일이 흔하다 —
+   * 일별 파일은 장 마감 뒤에 갱신되므로 그날 칸이 아직 없고, 장이 닫혀 있으면
+   * 실시간 거래량도 받아 오지 않는다. 그 칸을 0 으로 보면 '거래정지'가 되어
+   * 배율이 통째로 사라진다.
+   */
+  let end = done.length - 1;
+  while (end >= 0 && !(Number.isFinite(done[end]) && done[end] > 0)) end--;
+  if (end < 0) return out;
+
+  out.last = done[end];
+  const prior = done.slice(Math.max(0, end - period), end)
+    .filter((v) => Number.isFinite(v) && v > 0);
+  if (prior.length < 5) return out;
+
+  const sorted = prior.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  out.base = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  if (!(out.base > 0)) return out;
+
+  out.ratio = out.last / out.base;
+  out.surge = out.ratio >= 2;
+  out.dry = out.ratio <= 0.5;
+  return out;
+}
+
+/* ══════════════════════ 지지선 · 저항선 ══════════════════════ */
+
+/**
+ * 스윙 피벗 — 앞뒤 k일을 통틀어 가장 높은(낮은) 종가인 날.
+ *
+ * 종가만 쓴다. 장중 꼬리는 지나가는 자국일 뿐 '거기서 장이 끝났다'는 합의가
+ * 아니고, 이 화면의 이평선이 전부 종가 기준이라 섞으면 눈으로 맞춰볼 수 없다.
+ *
+ * 값이 죽 평평한 구간은 피벗이 아니다 — 한쪽이라도 **엄격히** 낮아야 고점이다.
+ * 그러지 않으면 거래정지로 같은 값이 이어진 구간이 통째로 고점이자 저점이 된다.
+ *
+ * 마지막 k일은 오른쪽 어깨가 아직 없어 피벗이 될 수 없다. 당연한 한계다 —
+ * 고점인지는 그 뒤로 며칠을 더 봐야 알 수 있다.
+ */
+function pivots(closes, { k = 5 } = {}) {
+  const highs = [];
+  const lows = [];
+  if (!Array.isArray(closes)) return { highs, lows };
+
+  for (let i = k; i < closes.length - k; i++) {
+    const v = closes[i];
+    if (!Number.isFinite(v)) continue;
+    let isHigh = true, isLow = true;
+    let strictHigh = false, strictLow = false;
+    for (let j = i - k; j <= i + k; j++) {
+      if (j === i) continue;
+      const w = closes[j];
+      if (!Number.isFinite(w)) { isHigh = isLow = false; break; }
+      if (w > v) { isHigh = false; strictLow = true; }
+      if (w < v) { isLow = false; strictHigh = true; }
+    }
+    if (isHigh && strictHigh) highs.push({ i, price: v });
+    if (isLow && strictLow) lows.push({ i, price: v });
+  }
+  return { highs: thin(highs, k, 1), lows: thin(lows, k, -1) };
+}
+
+/**
+ * 붙어 있는 피벗을 하나로 줄인다 — k일 안에 다시 나온 고점은 **같은 한 번의**
+ * 출렁임이다. 날짜마다 하나씩 세면 뒤에서 가격대를 묶을 때 '여러 번 부딪힌
+ * 단단한 자리'로 둔갑한다. 고가에 며칠 눌러앉은 구간이 대표적이다.
+ *
+ * (그런 구간은 가운데 날이 판정에서 빠져 앞뒤로 갈라지기까지 한다. 이웃한
+ *  날짜만 붙여서는 못 메우고, 이렇게 k일 간격으로 훑어야 하나로 모인다.)
+ *
+ * 남기는 하나는 무리에서 가장 극단인 날 — 고점이면 가장 높은 날이다.
+ * 값이 같으면 **나중 날**을 남긴다. 그 자리를 마지막으로 시험한 날짜라서
+ * 최근성 가중과 ageDays 가 둘 다 맞는다.
+ */
+function thin(list, k, dir) {
+  const out = [];
+  let best = null;
+  for (const p of list) {
+    if (best && p.i - best.i <= k) {
+      // 같은 무리 — 더 극단이거나, 같은 값이면 더 나중 날로 갈아탄다
+      if (dir > 0 ? p.price >= best.price : p.price <= best.price) best = { ...p, i: p.i };
+      continue;
+    }
+    if (best) out.push(best);
+    best = p;
+  }
+  if (best) out.push(best);
+  return out;
+}
+
+/**
+ * 지지선 · 저항선.
+ *
+ * 스윙 고점과 저점을 **한 통에 넣고** 가격대로 묶은 뒤, 지금 가격보다 아래면
+ * 지지, 위면 저항으로 부른다. 고점만 저항이라고 보지 않는 이유는, 한 번 뚫린
+ * 저항이 다음에는 지지 노릇을 하기 때문이다 — 그 자리를 기억하는 건 같은
+ * 사람들이다.
+ *
+ * 각 피벗의 무게는 세 가지를 곱한 것이다.
+ *   · 최근일수록 무겁다 (오래된 자리는 기억하는 사람이 적다)
+ *   · 거래량이 실렸으면 무겁다 (많이 부딪힌 자리일수록 단단하다)
+ * 그리고 마지막에 '지금 가격에서 가까울수록' 점수를 올려 순위를 매긴다.
+ * 30% 떨어진 자리가 아무리 단단해도 오늘의 판단에는 쓸모가 없다.
+ *
+ * @param {number[]} closes
+ * @param {Object} [o]
+ * @param {number}   [o.k=5]          피벗 판정 폭(앞뒤 며칠)
+ * @param {number}   [o.tol=0.02]     이 비율 안에 들면 같은 가격대로 본다
+ * @param {number[]} [o.volume]       같은 길이의 거래량 (없으면 무게를 1 로)
+ * @param {number}   [o.price]        기준가 (기본: 마지막 종가)
+ * @param {number}   [o.maxEach=2]    지지·저항 각각 몇 개까지
+ * @param {number}   [o.range=0.30]   기준가에서 이 비율 밖은 버린다
+ */
+function supportResistance(closes, o = {}) {
+  const {
+    k = 5, tol = 0.02, volume = null, maxEach = 2, range = 0.30,
+  } = o;
+  const price = Number.isFinite(o.price) ? o.price : closes[closes.length - 1];
+  const out = { support: [], resistance: [], price };
+  if (!Array.isArray(closes) || closes.length < k * 2 + 3 || !(price > 0)) return out;
+
+  const { highs, lows } = pivots(closes, { k });
+  const all = [...highs, ...lows];
+  if (!all.length) return out;
+
+  // 거래량 무게의 기준은 중앙값. 평균은 폭발한 하루에 끌려간다.
+  let volBase = 0;
+  if (Array.isArray(volume) && volume.length === closes.length) {
+    const pos = volume.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+    if (pos.length >= 5) volBase = pos[pos.length >> 1];
+  }
+
+  const last = closes.length - 1;
+  for (const p of all) {
+    // 가장 오래된 피벗도 절반의 무게는 남긴다 — 0 이 되면 아예 없는 것과 같다
+    const recency = 0.5 + 0.5 * (p.i / Math.max(last, 1));
+    let volW = 1;
+    if (volBase > 0) {
+      const v = volume[p.i];
+      // 위아래로 잘라 둔다. 거래량 100배인 하루가 레벨 하나를 독점하지 않도록.
+      if (Number.isFinite(v) && v > 0) volW = Math.min(2, Math.max(0.5, v / volBase));
+    }
+    p.w = recency * volW;
+  }
+
+  // 가격순으로 훑으며 묶는다. 묶음의 폭을 tol 로 **고정**해 사슬처럼
+  // 끝없이 이어지는 것을 막는다 (이웃끼리만 보면 띠 전체가 한 덩어리가 된다).
+  all.sort((a, b) => a.price - b.price);
+  const clusters = [];
+  let cur = null;
+  for (const p of all) {
+    if (cur && p.price <= cur.min * (1 + tol)) {
+      cur.items.push(p);
+    } else {
+      cur = { min: p.price, items: [p] };
+      clusters.push(cur);
+    }
+  }
+
+  const levels = [];
+  for (const c of clusters) {
+    let wsum = 0, psum = 0, newest = 0;
+    for (const p of c.items) { wsum += p.w; psum += p.price * p.w; if (p.i > newest) newest = p.i; }
+    if (!(wsum > 0)) continue;
+    const lv = psum / wsum;
+    const dist = Math.abs(lv / price - 1);
+    if (dist > range) continue;
+    levels.push({
+      price: lv,
+      touches: c.items.length,
+      strength: wsum,
+      lastIdx: newest,
+      ageDays: last - newest,
+      // 가까울수록 높은 점수. 10% 떨어지면 절반으로 친다.
+      score: wsum / (1 + dist / 0.10),
+    });
+  }
+
+  const pick = (arr) => arr.sort((a, b) => b.score - a.score).slice(0, maxEach)
+    .sort((a, b) => b.price - a.price);
+
+  out.support = pick(levels.filter((l) => l.price < price));
+  out.resistance = pick(levels.filter((l) => l.price >= price));
+  return out;
+}
+
 /* ══════════ data.js ══════════ */
 /*
  * data.js — 시세 데이터 계층
@@ -2549,7 +3066,9 @@ const state = {
   // prevClose 는 '전일 대비'를 계산하기 위한 전일종가다. 등락률을 그대로
   // 담아 두지 않는 이유는 사용자가 현재가를 직접 고칠 수 있기 때문이다 —
   // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
-  live: { shares: {}, prices: {}, prevClose: {}, cash: 4000000 },
+  // volume 은 '오늘 장 시작부터 지금까지' 누적 거래량이다. 아직 끝나지 않은
+  // 값이라 추세 차트의 마지막 막대를 흐리게 그리고, 급증 판정에서는 뺀다.
+  live: { shares: {}, prices: {}, prevClose: {}, volume: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100,
            period: 'all', startDate: '', endDate: '' },
@@ -3464,6 +3983,41 @@ function refreshTrends(seriesMap) {
 /* 이평선 색 — 짧은 선일수록 진하게. 종가는 회색 가는 선으로 뒤에 깔린다. */
 const MA_COLOR = { 5: '#e8590c', 20: '#c0392b', 60: '#3b5bdb', 120: '#1f7a4d' };
 
+/*
+ * 이번 접속에서 실제로 시세를 받아 온 종목. state.live 는 통째로 저장됐다가
+ * 다음에 열 때 되살아나므로, 저장된 거래량을 그대로 '오늘 장중 누적'이라고
+ * 그리면 월요일 아침에 지난 금요일치 막대가 오늘 것인 양 서 있게 된다.
+ * 가격은 '마지막으로 알던 값'으로 보여 주는 게 맞지만, 거래량 막대는
+ * 날짜가 붙은 사실이라 지어내면 안 된다.
+ */
+const liveVolFresh = new Set();
+
+/**
+ * 차트에 얹을 거래량 — 저장된 일별 거래량에 오늘 누적치를 붙인다.
+ * 종가에 현재가를 얹는 withLivePrice 와 같은 이치이고, 길이도 반드시 맞춘다.
+ *
+ * @returns {{values:number[], partialLast:boolean}|null} 거래량이 없으면 null
+ */
+function trendVolume(code, s, len) {
+  if (!Array.isArray(s.volume) || s.volume.length !== s.close.length) return null;
+  const out = s.volume.slice();
+  /*
+   * 종가 쪽에서 오늘 칸이 새로 붙었으면 거래량도 한 칸 늘려 길이를 맞춘다.
+   * 채우는 값은 0 이 아니라 null 이다 — 0 은 '거래정지'라는 뜻이라, 아직
+   * 모르는 칸에 써 넣으면 막대가 사라지고 배율도 통째로 날아간다.
+   */
+  while (out.length < len) out.push(null);
+  out.length = len;
+
+  const live = state.live.volume[code];
+  let partialLast = false;
+  if (liveVolFresh.has(code) && Number.isFinite(live) && live > 0) {
+    out[len - 1] = live;
+    partialLast = isKrxOpen();      // 장이 끝났으면 그날 최종치라 흐리게 그릴 이유가 없다
+  }
+  return { values: out, partialLast };
+}
+
 /**
  * 추세 차트 — 종가 + 5/20/60/120일선.
  *
@@ -3485,6 +4039,7 @@ function drawTrendChart() {
   if (!s || !Array.isArray(s.close) || s.close.length < 2) {
     host.innerHTML = '<div class="empty">그릴 시세가 없습니다.</div>';
     $('trendLegend').innerHTML = '';
+    if ($('trendVolNote')) $('trendVolNote').textContent = '';
     if (line) line.textContent = '';
     return;
   }
@@ -3492,6 +4047,7 @@ function drawTrendChart() {
   const closes = withLivePrice(s.dates, s.close, state.live.prices[code], kstDate());
   // 오늘 값을 얹었으면 날짜도 한 칸 늘려야 길이가 맞는다
   const dates = closes.length > s.dates.length ? [...s.dates, kstDate()] : s.dates;
+  const vol = trendVolume(code, s, closes.length);
 
   // 이평은 '전체'로 구한 뒤 자른다. 잘라 놓고 구하면 앞부분이 사라진다 —
   // 최근 60일만 보려는데 120일선이 통째로 없어지는 일이 생긴다.
@@ -3499,27 +4055,88 @@ function drawTrendChart() {
   const n = Number(pick.dataset.range || $('trendRange').value) || 120;
   const from = Math.max(0, closes.length - n);
 
+  /*
+   * 지지·저항은 **보이는 구간**에서만 찾는다. 이평선과 달리 앞을 더 보면
+   * 더 정확해지는 물건이 아니라, 2년치에서 뽑은 자리와 3개월치에서 뽑은
+   * 자리는 아예 다른 이야기다. 화면에 없는 근거로 그은 선은 확인할 길이 없다.
+   */
+  const srOn = !$('trendSR') || $('trendSR').checked;
+  const winClose = closes.slice(from);
+  const winVol = vol ? vol.values.slice(from) : null;
+  const sr = srOn && !s.demo
+    ? supportResistance(winClose, { k: 5, volume: winVol })
+    : { support: [], resistance: [] };
+
+  const levelOf = (kind) => (l) => ({
+    price: l.price,
+    kind,
+    title: `${kind === 'support' ? '지지' : '저항'} ${won(l.price)}원`
+      + ` · ${l.touches}번 부딪힘 · 마지막 ${l.ageDays}거래일 전`,
+  });
+  const levels = [
+    ...sr.resistance.map(levelOf('resistance')),
+    ...sr.support.map(levelOf('support')),
+  ];
+
+  // 거래량 막대 색 — 그날 올랐으면 빨강, 내렸으면 파랑 (국내 관행)
+  const up = closes.map((v, i) => (i === 0 ? null : v >= closes[i - 1]));
+
   lineChart(host, {
     dates: dates.slice(from),
     format: wonShort,
     tipFormat: (v) => won(v) + '원',
-    height: 300,
+    height: vol ? 340 : 300,
     series: [
-      { name: '종가', color: '#98a2ad', values: closes.slice(from), width: 1.4 },
+      { name: '종가', color: '#98a2ad', values: winClose, width: 1.4 },
       ...full.map(({ p, v }) => ({
         name: `${p}일선`, color: MA_COLOR[p], values: v.slice(from), width: p <= 20 ? 1.9 : 1.6,
       })),
     ],
+    volume: vol ? { values: winVol, up: up.slice(from), partialLast: vol.partialLast } : null,
+    levels,
   });
 
   $('trendLegend').innerHTML =
     `<span><i style="background:#98a2ad"></i>종가</span>`
-    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('');
+    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
+    + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
+    + (levels.some((l) => l.kind === 'resistance')
+      ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>저항선</span>` : '')
+    + (levels.some((l) => l.kind === 'support')
+      ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '');
+
+  renderTrendVolNote(vol, sr, closes[closes.length - 1]);
 
   if (line) {
     const badges = trendBadges(trendMap[code]);
     line.textContent = badges.length ? badges.map((b) => b.label).join(' · ') : '';
   }
+}
+
+/** 차트 아래 한 줄 요약 — 거래량이 평소 대비 어땠고, 가장 가까운 선은 어디인가. */
+function renderTrendVolNote(vol, sr, price) {
+  const note = $('trendVolNote');
+  if (!note) return;
+
+  const bits = [];
+  if (vol) {
+    const v = volumeStats(vol.values, { partial: vol.partialLast ? vol.values[vol.values.length - 1] : null });
+    if (v.ratio !== null) {
+      const tag = v.surge ? '평소보다 많습니다' : v.dry ? '평소보다 적습니다' : '평소 수준입니다';
+      bits.push(`직전 거래일 거래량 ${v.ratio.toFixed(1)}배 — ${tag}`
+        + (vol.partialLast ? ' (오늘치는 아직 쌓이는 중이라 뺐습니다)' : ''));
+    }
+  }
+  // 위아래로 가장 가까운 선까지 몇 % 남았는지.
+  // 두 목록 다 가격 내림차순이라, 저항은 맨 끝(가장 낮은 것)이 현재가에 가장 가깝고
+  // 지지는 맨 앞(가장 높은 것)이 가장 가깝다.
+  const near = (arr, pick) => (arr.length ? pick(arr) : null);
+  const res = near(sr.resistance, (a) => a[a.length - 1]);
+  const sup = near(sr.support, (a) => a[0]);
+  if (res) bits.push(`위로 저항선까지 +${((res.price / price - 1) * 100).toFixed(1)}%`);
+  if (sup) bits.push(`아래로 지지선까지 ${((sup.price / price - 1) * 100).toFixed(1)}%`);
+
+  note.textContent = bits.join(' · ');
 }
 
 /** 종목 고르는 칸을 보유 종목으로 채운다. 고르고 있던 종목은 그대로 둔다. */
@@ -3817,6 +4434,11 @@ async function fillLivePrices() {
     for (const c of codes) {
       const p = data.prices && data.prices[c];
       if (p && p.price > 0) { state.live.prices[c] = p.price; filled++; }
+      // 거래량은 안 올 수도 있다. 그때 0 으로 채우면 없는 '거래량 급감'이 보인다.
+      if (p && Number.isFinite(p.volume) && p.volume > 0) {
+        state.live.volume[c] = p.volume;
+        liveVolFresh.add(c);
+      }
       /*
        * 전일종가는 실시간 응답에만 들어 있다. 일봉으로 떨어진 종목은 워커가
        * change/ratio 를 0 으로 채워 보내는데, 그걸 그대로 믿으면 '보합'과
@@ -4171,6 +4793,7 @@ async function init() {
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
   $('trendPick').addEventListener('change', drawTrendChart);
   $('trendRange').addEventListener('change', drawTrendChart);
+  $('trendSR').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
@@ -4208,8 +4831,16 @@ async function init() {
     setTimeout(() => { $('copyNote').textContent = ''; }, 2500);
   });
 
+  /*
+   * SVG 는 그릴 때의 폭으로 viewBox 가 박히므로, 창이 바뀌면 다시 그려야 한다.
+   * 안 그러면 화면을 좁혔을 때 그림만 통째로 줄어들어 위아래에 빈 자리가 남는다
+   * (폰을 가로세로로 돌리면 바로 이 꼴이 된다).
+   */
   let rt = null;
-  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(drawCharts, 180); });
+  window.addEventListener('resize', () => {
+    clearTimeout(rt);
+    rt = setTimeout(() => { drawCharts(); drawTrendChart(); }, 180);
+  });
 }
 
 init();
