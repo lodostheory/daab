@@ -351,6 +351,27 @@ console.log('\n[8] supportResistance — 지지선·저항선');
     `${sr.support[0].touches}/${sr.resistance[0].touches}`);
   ok('개수 제한을 지킨다', sr.support.length <= 2 && sr.resistance.length <= 2);
 
+  /*
+   * 내놓는 선끼리 붙어 있으면 안 된다. 가격대를 묶는 칸의 폭을 고정해 둔
+   * 탓에 칸 경계가 가까운 두 자리를 가르는 일이 있고, 그러면 화면에 1%
+   * 차이로 겹친 두 줄이 그려진다 (실제로 NAVER 에서 그랬다).
+   */
+  const apart = (arr) => arr.every((l, i) => i === 0
+    || Math.abs(l.price / arr[i - 1].price - 1) > 0.02);
+  ok('지지선끼리 붙어 있지 않다', apart(sr.support), JSON.stringify(sr.support.map((l) => Math.round(l.price))));
+  ok('저항선끼리 붙어 있지 않다', apart(sr.resistance), JSON.stringify(sr.resistance.map((l) => Math.round(l.price))));
+
+  // 칸 경계가 가르는 상황을 일부러 만든다 — 191,000 / 193,700 / 195,800
+  const split = [];
+  for (const lvl of [191000, 193700, 195800, 191000, 193700, 195800]) {
+    for (let i = 0; i < 6; i++) split.push(lvl + 9000);   // 위로 갔다가
+    for (let i = 0; i < 6; i++) split.push(lvl);          // 그 자리로 내려오고
+  }
+  split.push(210000);
+  const ssr = supportResistance(split, { k: 4, tol: 0.02 });
+  ok('칸이 갈라 놓아도 겹친 두 선을 내놓지 않는다', apart(ssr.support),
+    JSON.stringify(ssr.support.map((l) => Math.round(l.price))));
+
   // 가격순 정렬 (화면에 위에서 아래로 그린다)
   ok('반환값은 가격 내림차순',
     sr.support.every((l, i, a) => i === 0 || a[i - 1].price >= l.price)

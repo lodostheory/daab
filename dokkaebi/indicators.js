@@ -391,8 +391,23 @@ export function supportResistance(closes, o = {}) {
     });
   }
 
-  const pick = (arr) => arr.sort((a, b) => b.score - a.score).slice(0, maxEach)
-    .sort((a, b) => b.price - a.price);
+  /*
+   * 점수 높은 순으로 고르되, 이미 고른 선과 tol 안으로 붙는 것은 버린다.
+   *
+   * 위에서 가격대를 묶을 때 칸의 폭을 tol 로 고정했더니(사슬처럼 이어지는 걸
+   * 막으려고) 칸 경계가 가까운 두 자리 사이를 가르는 일이 생긴다. 실제로
+   * NAVER 에서 193,701 과 195,800 이 1% 차이로 따로 잡혀 화면에 겹친 두 줄이
+   * 그려졌다. 묶는 규칙은 그대로 두고, 내놓기 직전에 한 번 더 걸러 낸다.
+   */
+  const pick = (arr) => {
+    const out = [];
+    for (const l of arr.sort((a, b) => b.score - a.score)) {
+      if (out.length >= maxEach) break;
+      if (out.some((k) => Math.abs(l.price / k.price - 1) <= tol)) continue;
+      out.push(l);
+    }
+    return out.sort((a, b) => b.price - a.price);
+  };
 
   out.support = pick(levels.filter((l) => l.price < price));
   out.resistance = pick(levels.filter((l) => l.price >= price));

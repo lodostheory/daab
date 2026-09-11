@@ -153,23 +153,41 @@ export function lineChart(host, o) {
    * 지지·저항 — 가로 점선. 선보다 **먼저** 그려 뒤에 깔리게 한다.
    * 위에 얹으면 이평선을 가로질러 끊어 놓는다.
    */
-  for (const lv of levels) {
-    const yy = y(lv.price);
-    if (!Number.isFinite(yy)) continue;
-    const col = LEVEL_COLOR[lv.kind] || '#868e96';
+  const placed = levels
+    .map((lv) => ({ lv, y: y(lv.price) }))
+    .filter((o) => Number.isFinite(o.y))
+    .sort((a, b) => a.y - b.y);
+
+  /*
+   * 선은 제자리에 두고 **이름표만** 겹치지 않게 아래로 민다.
+   * 값이 2~3% 밖에 차이 나지 않는 두 자리는 세로로 10px 도 안 떨어져서,
+   * 그대로 찍으면 두 숫자가 포개져 둘 다 못 읽게 된다.
+   */
+  const LBL_GAP = 13;
+  let prevY = -Infinity;
+  for (const o of placed) {
+    o.ly = Math.max(o.y, prevY + LBL_GAP);
+    prevY = o.ly;
+  }
+  // 아래로 밀다 그림 밖으로 나가면 뭉치 전체를 그만큼 올린다
+  const overflow = placed.length ? placed[placed.length - 1].ly - (M.t + ph) : 0;
+  if (overflow > 0) for (const o of placed) o.ly -= overflow;
+
+  for (const o of placed) {
+    const col = LEVEL_COLOR[o.lv.kind] || '#868e96';
     el('line', {
-      x1: M.l, x2: M.l + iw, y1: yy, y2: yy,
+      x1: M.l, x2: M.l + iw, y1: o.y, y2: o.y,
       stroke: col, 'stroke-width': 1.3, 'stroke-dasharray': '6 4', opacity: 0.75,
     }, svg);
     const t = el('text', {
-      x: M.l + iw + 5, y: yy + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',
+      x: M.l + iw + 5, y: o.ly + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',
     }, svg);
-    t.textContent = levelLabel(lv.price);
+    t.textContent = levelLabel(o.lv.price);
     // 설명은 이름표에 붙인다. 선 위에는 크로스헤어용 투명 사각형이 덮여 있어
     // 거기 붙이면 마우스가 닿지 않는다. 이름표는 그 사각형 바깥이라 닿는다.
-    if (lv.title) {
+    if (o.lv.title) {
       const ttl = el('title', {}, t);
-      ttl.textContent = lv.title;
+      ttl.textContent = o.lv.title;
     }
   }
 

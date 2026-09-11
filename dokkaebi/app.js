@@ -1748,8 +1748,21 @@ function applyKellyWeights() {
     const i = codes.indexOf(h.code);
     h.weight = i >= 0 ? Math.round(res.scaled[i] * 1000) / 10 : 0;
   });
+  /*
+   * 0.1%p 로 반올림하다 보면 종목 합이 100 을 살짝 넘는다 (33.35 셋이면
+   * 33.4 × 3 = 100.2). 그대로 두면 현금비중이 음수가 되어 '가진 것보다 조금
+   * 더 사라'는 말이 된다 — 신용거래를 쓰지 않는 이 앱에서는 낼 수 없는 지시다.
+   * 넘친 만큼은 가장 큰 종목에서 덜어 낸다. 거기서 빼는 게 비율로 가장 덜
+   * 아프고, 0.1%p 를 빼다 음수가 되는 일도 없다.
+   */
   const stock = state.holdings.reduce((a, h) => a + h.weight, 0);
-  state.cashWeight = Math.round((100 - stock) * 10) / 10;
+  const over = Math.round((stock - 100) * 10) / 10;
+  if (over > 0 && state.holdings.length) {
+    const big = state.holdings.reduce((m, h) => (h.weight > m.weight ? h : m));
+    big.weight = Math.max(0, Math.round((big.weight - over) * 10) / 10);
+  }
+  const total = state.holdings.reduce((a, h) => a + h.weight, 0);
+  state.cashWeight = Math.round((100 - total) * 10) / 10;
   $('cashWeight').value = state.cashWeight;
   renderPort();
   saveState();
