@@ -4,7 +4,7 @@
 
 import { store } from './data.js';
 import {
-  alignSeries, runComparison, sweepBands, computeOrders,
+  alignSeries, runComparison, sweepBands, computeOrders, driftSeverity, driftLabel,
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
@@ -998,9 +998,13 @@ function refreshSignalCells() {
     tr.querySelector('.v-now').textContent = row ? pct(row.weightNow, 1) : '-';
     tr.querySelector('.v-tgt').textContent = row ? pct(row.weightTarget, 1) : '-';
     const d = tr.querySelector('.v-drift');
-    d.textContent = `${drift >= 0 ? '+' : ''}${drift.toFixed(1)}%`;
-    d.className = 'num v-drift ' + (row && row.breached ? (drift > 0 ? 'pos' : 'neg') : 'dim');
-    d.title = `절대 편차 ${row ? (row.driftAbs >= 0 ? '+' : '') + row.driftAbs.toFixed(1) : '0'}%p`;
+    d.textContent = row ? driftLabel(row) : '-';
+    // 목표 0% 인데 보유 중이면 '조금 벗어났다'가 아니라 전량 정리 대상이다.
+    d.className = 'num v-drift '
+      + (row && row.mustExit ? 'neg' : row && row.breached ? (drift > 0 ? 'pos' : 'neg') : 'dim');
+    d.title = row && row.mustExit
+      ? '목표비중이 0% 입니다 — 전량 정리 대상'
+      : `절대 편차 ${row ? (row.driftAbs >= 0 ? '+' : '') + row.driftAbs.toFixed(1) : '0'}%p`;
   }
   renderOrders(res);
 }
@@ -1180,20 +1184,26 @@ function trendCellHtml(code) {
 
 function renderOrders(res) {
   const st = $('signalStatus');
-  const worst = res.rows.reduce((a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), null);
+  const worst = res.rows.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null);
 
   if (res.breached) {
     st.className = 'status-big alert';
-    const b = res.rows.find((r) => r.breached) || worst;
+    /*
+     * 요약에는 '가장 시급한' 종목을 올린다. 예전에는 배열에서 처음 만난 이탈
+     * 종목을 썼는데, 그러면 전량 정리 대상(목표 0%)이 뒤에 있으면 가려진다.
+     */
+    const b = worst && worst.breached ? worst : res.rows.find((r) => r.breached);
     st.innerHTML = `<span class="ico">🔔</span><div>
       <div class="t">리밸런싱이 필요합니다</div>
-      <div class="s">${b ? `${store.meta(b.code).name} 비중이 목표 대비 ${b.driftRel >= 0 ? '+' : ''}${b.driftRel.toFixed(1)}% (${b.driftAbs >= 0 ? '+' : ''}${b.driftAbs.toFixed(1)}%p) 벗어났습니다` : ''}
+      <div class="s">${b ? (b.mustExit
+        ? `${store.meta(b.code).name} 의 목표비중이 0% 입니다 — 전량 정리 대상입니다`
+        : `${store.meta(b.code).name} 비중이 목표 대비 ${driftLabel(b)} (${b.driftAbs >= 0 ? '+' : ''}${b.driftAbs.toFixed(1)}%p) 벗어났습니다`) : ''}
       · 기준 ${bandLabel()}</div></div>`;
   } else {
     st.className = 'status-big ok';
     st.innerHTML = `<span class="ico">✅</span><div>
       <div class="t">리밸런싱 불필요</div>
-      <div class="s">모든 종목이 밴드(${bandLabel()}) 안에 있습니다${worst ? ` · 최대 이탈 ${Math.abs(worst.driftRel).toFixed(1)}% (${store.meta(worst.code).name})` : ''}</div></div>`;
+      <div class="s">모든 종목이 밴드(${bandLabel()}) 안에 있습니다${worst && !worst.mustExit ? ` · 최대 이탈 ${Math.abs(worst.driftRel).toFixed(1)}% (${store.meta(worst.code).name})` : ''}</div></div>`;
   }
 
   notifyOrders(res);        // 지시서가 만들어지는 바로 그 자리에서 알린다
@@ -1279,13 +1289,12 @@ function notifyOrders(res) {
   if (key === lastNotifyKey) return;
   lastNotifyKey = key;
 
-  const worst = actionable.reduce(
-    (a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), null) || actionable[0];
+  const worst = actionable.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null) || actionable[0];
   const breached = actionable;
 
   if ('Notification' in window && Notification.permission === 'granted') {
     new Notification('🔔 리밸런싱 신호', {
-      body: `${store.meta(worst.code).name} ${worst.driftRel >= 0 ? '+' : ''}${worst.driftRel.toFixed(1)}% 이탈 — ` +
+      body: `${store.meta(worst.code).name} ${worst.mustExit ? '목표 0%' : driftLabel(worst) + ' 이탈'} — ` +
         `${worst.side === 'buy' ? '매수' : '매도'} ${worst.qty.toLocaleString()}주` +
         (breached.length > 1 ? ` 외 ${breached.length - 1}종목` : ''),
       tag: 'dokkaebi-rebalance',

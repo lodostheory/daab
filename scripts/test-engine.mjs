@@ -6,7 +6,7 @@
  */
 
 import {
-  runBacktest, runComparison, computeOrders, alignSeries,
+  runBacktest, runComparison, computeOrders, alignSeries, driftSeverity, driftLabel,
   normalizeWeights, checkBands, DEFAULT_COSTS,
   estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
 } from '../dokkaebi/engine.js';
@@ -147,6 +147,60 @@ console.log('\n[4] alignSeries — 상장일이 다른 종목은 공통 거래�
       { start: d1[10], end: d1[10] });
   } catch (e) { blocked = e.message; }
   ok('1거래일은 거부', blocked.includes('최소 2일'), blocked || '예외가 안 났다');
+}
+
+/* ───────────────── 4-2. 목표 0% / 음수 목표 ───────────────── */
+console.log('\n[4-2] 목표비중 0% 인데 들고 있으면 — 전량 정리 대상인가');
+{
+  /*
+   * 예전에는 상대밴드 조건에 `wTgt > 0` 가드가 있어 목표 0% 인 종목이 영영
+   * 밴드 안으로 보고됐다. 켈리는 0% 비중을 흔하게 내놓으므로(제외된 종목)
+   * 그 비중을 적용하면 정리해야 할 종목을 계속 들고 있으라고 말하게 된다.
+   */
+  const targets = { A: 0.4, B: 0.3, C: 0 };
+  const prices = { A: 100, B: 100, C: 100 };
+  const base = { holdings: { A: 300, B: 200, C: 500 }, cash: 0, prices, targets,
+    cashTarget: 0.3, costs: NOCOST, integerShares: true };
+
+  const r = computeOrders({ ...base, absBand: 0, relBand: 25 });
+  const c = r.rows.find((x) => x.code === 'C');
+  ok('목표 0% 인데 보유 중 → mustExit', c.mustExit === true);
+  ok('밴드 이탈로 잡힌다', c.breached === true);
+  ok('전량 매도 지시', c.side === 'sell' && c.qty === 500, `${c.side} ${c.qty}`);
+  ok('목표 주수는 0', c.targetShares === 0, String(c.targetShares));
+
+  // 안 들고 있으면 정리할 것도 없다
+  const none = computeOrders({ ...base, holdings: { A: 300, B: 200, C: 0 }, absBand: 0, relBand: 25 });
+  const c2 = none.rows.find((x) => x.code === 'C');
+  ok('목표 0% 이고 보유도 0 이면 조용하다', c2.mustExit === false && c2.breached === false);
+
+  // 밴드를 아예 끄면(둘 다 0) 판정하지 않는다 — 기존 규칙과 어긋나지 않게
+  const off = computeOrders({ ...base, absBand: 0, relBand: 0 });
+  ok('밴드를 끄면 전량 정리도 발동하지 않는다',
+    off.rows.find((x) => x.code === 'C').breached === false);
+
+  // 절대밴드만 켜도 잡힌다
+  const abs = computeOrders({ ...base, absBand: 5, relBand: 0 });
+  ok('절대밴드만 켜도 잡힌다', abs.rows.find((x) => x.code === 'C').breached === true);
+
+  /*
+   * 음수 목표는 공매도 지시라 낼 수 없다. 0 으로 보고 전량 정리로 다룬다 —
+   * 팔 수 있는 데까지가 그 목표에 가장 가깝다.
+   */
+  const neg = computeOrders({ ...base, targets: { A: 0.4, B: 0.3, C: -0.2 }, absBand: 0, relBand: 25 });
+  const cn = neg.rows.find((x) => x.code === 'C');
+  ok('음수 목표는 0 으로 본다', cn.weightTarget === 0, String(cn.weightTarget));
+  ok('음수였다는 사실은 남긴다', cn.targetNegative === true);
+  ok('음수 목표도 전량 정리', cn.side === 'sell' && cn.qty === 500, `${cn.side} ${cn.qty}`);
+  ok('양수 목표에는 표시가 안 붙는다',
+    neg.rows.find((x) => x.code === 'A').targetNegative === false);
+
+  // 순위와 표기 — 화면과 알림이 같은 판단을 쓰도록 엔진이 정한다
+  const a = r.rows.find((x) => x.code === 'A');
+  ok('전량 정리가 가장 시급하다', driftSeverity(c) > driftSeverity(a),
+    `${driftSeverity(c)} vs ${driftSeverity(a)}`);
+  ok('전량 정리는 %로 말하지 않는다', driftLabel(c) === '목표 0%', driftLabel(c));
+  ok('보통 종목은 부호 붙은 %', /^[+-]\d+\.\d%$/.test(driftLabel(a)), driftLabel(a));
 }
 
 /* ───────────────── 5. 실전 주문 계산 ───────────────── */

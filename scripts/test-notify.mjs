@@ -154,6 +154,35 @@ console.log('\n[3] 메시지 — 사람이 보고 바로 주문할 수 있는가
   ok('조정할 주문이 없어도 메시지가 나온다', buildMessage(noAct, nameOf).includes('조정할 주문이 없습니다'));
 }
 
+console.log('\n[3-1] 목표 0% 종목 — 메시지가 %로 얼버무리지 않는가');
+{
+  // 035420 목표를 0 으로 두고 보유하게 만든다
+  const cfg = parseConfig(JSON.stringify({
+    ...CFG,
+    holdings: [{ code: '005930', weight: 40 }, { code: '000660', weight: 30 }, { code: '035420', weight: 0 }],
+    shares: { '005930': 30, '000660': 10, '035420': 50 },
+  }));
+  const rawPct = {}; cfg.holdings.forEach((h) => { rawPct[h.code] = h.weight; });
+  const { targets, cashTarget } = normalizeWeights(rawPct, cfg.cashWeight);
+  const res = computeOrders({
+    holdings: cfg.shares, cash: cfg.cash,
+    prices: { '005930': 270000, '000660': 500000, '035420': 180000 },
+    targets, cashTarget, absBand: cfg.rule.absBand, relBand: cfg.rule.relBand,
+    costs: cfg.costs, integerShares: true,
+  });
+
+  const z = res.rows.find((r) => r.code === '035420');
+  ok('목표 0% 종목이 전량 정리로 잡힌다', z.mustExit === true && z.side === 'sell', `${z.side} ${z.qty}`);
+
+  const msg = buildMessage(res, (c) => c, { at: '-' });
+  ok('제목 줄이 전량 정리를 알린다', msg.includes('목표비중 0% — 전량 정리'), msg.split('\n')[3]);
+  ok("'+0.0% 이탈' 같은 말이 안 나온다", !msg.includes('0.0% 이탈'), msg.split('\n')[3]);
+  ok('매도 줄에 그 종목이 있다', /매도\s+035420/.test(msg), msg.split('\n').find((l) => l.startsWith('매도')) || '(없음)');
+
+  // 키에도 들어가야 새 알림이 나간다
+  ok('신호 키에 포함된다', signalKey(res).includes('035420:sell:50'), signalKey(res));
+}
+
 console.log('\n[3-2] 설정 기준일 — 시크릿이 낡았는지 알아챌 수 있는가');
 {
   const res = ordersAt({ '005930': 400000, '000660': 200000 });

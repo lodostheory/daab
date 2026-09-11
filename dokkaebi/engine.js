@@ -438,12 +438,32 @@ export function computeOrders(o) {
     const sh = holdings[c] || 0;
     const value = sh * px;
     const wNow = total > 0 ? value / total : 0;
-    const wTgt = targets[c];
+
+    /*
+     * 공매도가 불가하므로 음수 목표는 낼 수 없는 지시다. 0 으로 보고 전량
+     * 정리 대상으로 삼는다 — 팔 수 있는 데까지가 그 목표에 가장 가깝다.
+     */
+    const rawTgt = targets[c] || 0;
+    const wTgt = Math.max(0, rawTgt);
+
     const driftAbs = (wNow - wTgt) * 100;                       // %p
+    // 목표가 0 이면 상대 이탈률은 0 으로 나누는 꼴이라 정의되지 않는다.
     const driftRel = wTgt > 0 ? (wNow / wTgt - 1) * 100 : 0;    // %
+
+    /*
+     * 목표가 0 인데 들고 있으면 '전량 정리' 대상이다.
+     *
+     * 예전에는 상대밴드 조건에 `wTgt > 0` 가드가 붙어 있어 이런 종목이 영영
+     * 밴드 안으로 보고됐다. 켈리는 0% 비중을 흔하게 내놓으므로(제외된 종목),
+     * 그 비중을 적용하면 정리해야 할 종목을 앱이 '이탈 0%' 라며 계속 들고
+     * 있으라고 말하게 된다. 옛 설정의 음수 목표도 여기로 흘러든다.
+     */
+    const mustExit = wTgt === 0 && sh > 0;
+
     const breached =
       (absBand > 0 && Math.abs(driftAbs) >= absBand) ||
-      (relBand > 0 && wTgt > 0 && Math.abs(driftRel) >= relBand);
+      (relBand > 0 && wTgt > 0 && Math.abs(driftRel) >= relBand) ||
+      ((absBand > 0 || relBand > 0) && mustExit);
     if (breached) anyBreach = true;
 
     // 밴드 안에 있는 종목은 건드리지 않는다. 1주 차이로 사고팔면 세금과
@@ -461,6 +481,10 @@ export function computeOrders(o) {
       code: c, price: px, shares: sh, value,
       weightNow: wNow, weightTarget: wTgt,
       driftAbs, driftRel, breached,
+      // 목표 0% 인데 보유 중 — 상대 이탈률로는 표현할 수 없는 상태다.
+      mustExit,
+      // 목표가 음수로 들어왔다(있을 수 없는 지시). 화면이 짚어 줄 수 있게 남긴다.
+      targetNegative: rawTgt < 0,
       side, qty: Math.abs(qty), amount, targetShares: want,
     });
   }
@@ -481,6 +505,22 @@ export function computeOrders(o) {
 /* ────────────────────────────── 비중 헬퍼 ────────────────────────────── */
 
 /** 입력된 비중(%)들을 합 100%가 되도록 정규화해 소수 비중 맵으로 변환 */
+/**
+ * '얼마나 벗어났나'의 순위. 목표 0% 인데 보유 중인 종목이 가장 시급하다 —
+ * 상대 이탈률로는 0 으로 나오지만 실제로는 전량 정리 대상이기 때문이다.
+ * 이 판단이 화면과 알림에서 갈리면 안 되므로 한 곳에 둔다.
+ */
+export function driftSeverity(r) {
+  return r && r.mustExit ? Infinity : Math.abs((r && r.driftRel) || 0);
+}
+
+/** 사람이 읽는 이탈 표기. 목표 0% 는 %로 말할 수 없다. */
+export function driftLabel(r) {
+  if (r && r.mustExit) return '목표 0%';
+  const d = (r && r.driftRel) || 0;
+  return `${d >= 0 ? '+' : ''}${d.toFixed(1)}%`;
+}
+
 export function normalizeWeights(rawPct, cashPct) {
   const sum = Object.values(rawPct).reduce((a, b) => a + b, 0) + cashPct;
   if (sum <= 0) throw new Error('비중 합계가 0입니다.');

@@ -24,7 +24,7 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeOrders, normalizeWeights, DEFAULT_COSTS } from '../dokkaebi/engine.js';
+import { computeOrders, normalizeWeights, DEFAULT_COSTS, driftSeverity, driftLabel } from '../dokkaebi/engine.js';
 import { collectPrices } from '../worker.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -99,13 +99,15 @@ export function signalKey(res) {
 export function buildMessage(res, nameOf, meta = {}) {
   const breached = res.rows.filter((r) => r.breached);
   const acts = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
-  const worst = breached.reduce((a, r) => (Math.abs(r.driftRel) > Math.abs(a?.driftRel ?? 0) ? r : a), breached[0]);
+  const worst = breached.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), breached[0]);
 
   const L = [];
   L.push('🔔 도깨비 리밸런싱 신호');
   L.push(meta.at || kst());
   L.push('');
-  L.push(`${nameOf(worst.code)} ${worst.driftRel >= 0 ? '+' : ''}${worst.driftRel.toFixed(1)}% 이탈`
+  L.push((worst.mustExit
+    ? `${nameOf(worst.code)} 목표비중 0% — 전량 정리`
+    : `${nameOf(worst.code)} ${driftLabel(worst)} 이탈`)
     + (breached.length > 1 ? ` 외 ${breached.length - 1}종목` : ''));
   L.push('');
 
@@ -200,7 +202,7 @@ async function main() {
   });
 
   if (!res.breached) {
-    console.log(`밴드 이내 — 보낼 것 없음 (최대 이탈 ${Math.max(...res.rows.map((r) => Math.abs(r.driftRel))).toFixed(1)}%)`);
+    console.log(`밴드 이내 — 보낼 것 없음 (최대 이탈 ${Math.max(0, ...res.rows.map((r) => Math.abs(r.driftRel))).toFixed(1)}%)`);
     await writeState({ key: '', at: new Date().toISOString() });
     return;
   }
