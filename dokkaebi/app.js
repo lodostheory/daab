@@ -394,17 +394,14 @@ function renderGuestBar(user) {
   bar.hidden = !!user;
   if (user) return;
 
-  const btn = $('guestSignIn');
   const msg = bar.querySelector('.g-msg');
   if (cloud.error) {
     bar.classList.add('err');
     msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> ' +
       '로그인 기능을 불러오지 못했습니다 — 입력한 내용은 새로고침하면 사라집니다. ' +
       '(' + cloud.error + ')';
-    if (btn) btn.disabled = true;
   } else {
     bar.classList.remove('err');
-    if (btn) btn.disabled = false;
   }
 }
 
@@ -469,10 +466,14 @@ function renderAuth(user) {
   } else {
     box.hidden = true;
     inBtn.hidden = false;
-    if (cloud.error) {
-      inBtn.disabled = true;
-      inBtn.title = cloud.error;
-    }
+    /*
+     * 로그인 단추는 이제 헤더의 이것 하나뿐이다(안내 바에 있던 같은 단추는
+     * 없앴다). 그래서 한 번 잠그면 반드시 풀어 주는 쪽도 있어야 한다 —
+     * 없애기 전에는 안내 바 쪽이 그 일을 하고 있었다.
+     */
+    inBtn.disabled = !!cloud.error;
+    if (cloud.error) inBtn.title = cloud.error;
+    else inBtn.removeAttribute('title');
   }
 }
 
@@ -489,7 +490,6 @@ async function setupAuth() {
     }
   });
 
-  $('guestSignIn').addEventListener('click', () => $('signInBtn').click());
 
   $('signOutBtn').addEventListener('click', async () => {
     clearTimeout(cloudTimer);
