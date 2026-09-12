@@ -67,13 +67,37 @@
   .guest-bar.err b{color:#7a2820}
 
   /* ── 탭 ── */
-  nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
+  nav.tabs{display:flex;gap:4px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
   nav.tabs button{
     background:none;border:0;padding:11px 16px;font-size:14px;font-weight:600;color:var(--muted);
     cursor:pointer;border-bottom:2.5px solid transparent;white-space:nowrap;font-family:inherit;
   }
   nav.tabs button:hover{color:var(--ink)}
   nav.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
+  /*
+   * ④ 리밸런싱만 색을 채운 단추로 둔다. 나머지 넷은 '보는' 탭이고 이것만
+   * '오늘 무엇을 사고 팔지'가 나오는 탭이라, 글자 크기로는 그 차이가 안 보인다.
+   * 밑줄 대신 테두리 링으로 선택 표시를 한다 — 알약 모양에는 밑줄이 안 어울리고,
+   * 색이 이미 차 있어 글자색을 바꿔서는 지금 이 탭인지 알 수 없다.
+   */
+  nav.tabs button.cta{
+    background:var(--accent);color:#fff;border-radius:999px;padding:8px 15px;
+    margin:0 2px;border-bottom-color:transparent;align-self:center;
+  }
+  nav.tabs button.cta:hover{background:#2f4bc0;color:#fff}
+  /* 지금 이 탭일 때는 색을 한 단계 더 눌러 담고 테두리 링을 두른다.
+     --accent-weak 로 링을 그렸더니 배경과 거의 같은 색이라 켜짐/꺼짐이 구별되지 않았다. */
+  nav.tabs button.cta.on{
+    background:#27409f;color:#fff;border-bottom-color:transparent;
+    box-shadow:0 0 0 3px rgba(59,91,219,.30);
+  }
+  nav.tabs button.cta:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 하필 맨 오른쪽 ④ 가
+     잘려 나가면 단추로 만든 뜻이 없어지므로, 좁을 때는 여백을 조인다. */
+  @media (max-width:520px){
+    nav.tabs button{padding:10px 8px;font-size:13px}
+    nav.tabs button.cta{padding:7px 11px;margin:0 1px}
+  }
 
   /* ── 패널 ── */
   .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;margin-bottom:16px}
@@ -235,9 +259,9 @@
 
   <nav class="tabs">
     <button data-tab="port" class="on">① 포트폴리오</button>
-    <button data-tab="back">② 백테스트</button>
-    <button data-tab="kelly">③ 켈리 비중</button>
-    <button data-tab="signal">④ 리밸런싱</button>
+    <button data-tab="kelly">② 켈리 비중</button>
+    <button data-tab="back">③ 백테스트</button>
+    <button data-tab="signal" class="cta">④ 리밸런싱</button>
     <button data-tab="about">이론 설명</button>
   </nav>
 
@@ -293,7 +317,7 @@
         <span id="weightWarnDetail"></span>
         국내 개인 계좌는 공매도를 할 수 없어 실행할 수 없는 목표입니다. 게다가 목표가 음수인 종목은
         <b>이탈률이 0%로 계산되어 밴드 판정에서 빠집니다</b> — 주문 지시서에도, 텔레그램 알림에도
-        영영 나오지 않습니다. 0 이상으로 고치거나 ③ 켈리 비중을 다시 계산해 적용하세요.
+        영영 나오지 않습니다. 0 이상으로 고치거나 ② 켈리 비중을 다시 계산해 적용하세요.
       </div>
 
       <div id="portEmpty" class="empty">위에서 종목을 검색해 추가하세요. 종목명 또는 6자리 코드로 찾을 수 있습니다.</div>
@@ -389,7 +413,137 @@
 
   </section>
 
-  <!-- ═══════════ ② 백테스트 ═══════════ -->
+  <!-- ═══════════ ② 켈리 비중 ═══════════ -->
+  <section id="tab-kelly" class="hide">
+    <div class="banner warn">
+      <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
+      공식에 들어가는 기대수익률(μ)은 과거 평균으로 추정할 수밖에 없는데, 이 추정오차가
+      결과에 그대로 증폭되어 들어갑니다. 과거에 많이 오른 종목일수록 비중이 크게 나오는
+      구조라, <b>전체 켈리를 그대로 쓰면 과대 베팅이 되기 쉽습니다.</b>
+      에드워드 소프가 하프 켈리를 권한 이유가 바로 이것입니다.
+    </div>
+
+    <div class="card">
+      <h2>켈리 비중 계산</h2>
+      <details class="help">
+  <summary>켈리 비중은 어떻게 구하나</summary>
+  <div class="body">
+    <p>① 포트폴리오 탭에 담은 종목의 <b>추정 기간</b> 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
+    기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
+    실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.</p>
+  </div>
+</details>
+      <div class="fields">
+        <div class="field">
+          <label class="f" for="kellyFraction">켈리 비율</label>
+          <select id="kellyFraction">
+            <option value="1">전체 켈리 (1.0)</option>
+            <option value="0.5" selected>하프 켈리 (0.5) — 소프 권장</option>
+            <option value="0.25">쿼터 켈리 (0.25)</option>
+            <option value="custom">직접 입력</option>
+          </select>
+        </div>
+        <div class="field hide" id="kellyCustomWrap">
+          <label class="f" for="kellyCustom">비율 직접 입력</label>
+          <input type="number" id="kellyCustom" value="0.5" min="0.05" max="2" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyRf">무위험수익률(연 %)</label>
+          <input type="number" id="kellyRf" value="3.0" min="0" max="20" step="0.1">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyShrink">공분산 축소 λ</label>
+          <input type="number" id="kellyShrink" value="0.2" min="0" max="0.9" step="0.05">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyMax">최대 주식비중(%)</label>
+          <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
+        </div>
+        <div class="field">
+          <label class="f" for="kellyPeriod">추정 기간</label>
+          <select id="kellyPeriod">
+            <option value="6m">최근 6개월</option>
+            <option value="1y">최근 1년</option>
+            <option value="2y">최근 2년</option>
+            <option value="3y">최근 3년</option>
+            <option value="5y">최근 5년</option>
+            <option value="all" selected>전체 기간</option>
+            <option value="custom">직접 지정</option>
+          </select>
+        </div>
+        <div class="field hide" id="kellyStartWrap">
+          <label class="f" for="kellyStart">시작</label>
+          <input type="date" id="kellyStart">
+        </div>
+        <div class="field hide" id="kellyEndWrap">
+          <label class="f" for="kellyEnd">종료</label>
+          <input type="date" id="kellyEnd">
+        </div>
+      </div>
+      <details class="help" style="margin-top:8px">
+  <summary>추정 기간을 어떻게 고르나</summary>
+  <div class="body">
+    <p><b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ③ 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
+    길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
+    반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
+    <b>날짜와 표본 일수</b>로 표시됩니다.</p>
+  </div>
+</details>
+      <div class="row" style="margin-top:12px">
+        <button class="btn primary" id="runKelly">▶ 켈리 비중 계산</button>
+        <span class="dim" id="kellyNote"></span>
+      </div>
+    </div>
+
+    <div id="kellyResult" class="hide">
+      <div class="card">
+        <h2>계산 결과 <span class="dim" style="font-weight:400;font-size:12px" id="kellyBasis"></span></h2>
+        <div class="banner info" id="kellyVerdict" style="margin-bottom:14px"></div>
+        <div class="metrics" id="kellyCards"></div>
+        <div class="tbl-wrap" style="margin-top:14px">
+          <table id="kellyTable">
+            <thead>
+              <tr>
+                <th class="l">종목</th><th>연평균 수익률</th><th>연변동성</th>
+                <th>전체 켈리</th><th>적용 비중</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+            <tfoot>
+              <tr style="font-weight:700;background:#fafbfc">
+                <td class="l">💵 현금</td><td colspan="3"></td><td id="kellyCash" class="num"></td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="btn primary" id="applyKelly">① 포트폴리오에 이 비중 적용</button>
+          <span class="dim" id="applyNote"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>켈리 비율을 바꾸면 <span class="dim" style="font-weight:400;font-size:12px">성장률은 조금 잃고 변동성은 크게 줄인다</span></h2>
+        <details class="help">
+  <summary>2c − c² 는 무슨 뜻인가</summary>
+  <div class="body">
+    <p>초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
+    하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
+    <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
+    유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.</p>
+  </div>
+</details>
+        <div class="tbl-wrap">
+          <table id="kellyLadder">
+            <thead><tr><th class="l">켈리 비율</th><th>주식비중</th><th>기대 성장률(연)</th><th>변동성(연)</th><th>초과성장 유지율</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ ③ 백테스트 ═══════════ -->
   <section id="tab-back" class="hide">
     <div class="card">
       <h2>백테스트 기간</h2>
@@ -486,136 +640,6 @@
     </div>
   </section>
 
-  <!-- ═══════════ ③ 켈리 비중 ═══════════ -->
-  <section id="tab-kelly" class="hide">
-    <div class="banner warn">
-      <b>⚠️ 켈리 비중은 "정답"이 아니라 추정치입니다.</b>
-      공식에 들어가는 기대수익률(μ)은 과거 평균으로 추정할 수밖에 없는데, 이 추정오차가
-      결과에 그대로 증폭되어 들어갑니다. 과거에 많이 오른 종목일수록 비중이 크게 나오는
-      구조라, <b>전체 켈리를 그대로 쓰면 과대 베팅이 되기 쉽습니다.</b>
-      에드워드 소프가 하프 켈리를 권한 이유가 바로 이것입니다.
-    </div>
-
-    <div class="card">
-      <h2>켈리 비중 계산</h2>
-      <details class="help">
-  <summary>켈리 비중은 어떻게 구하나</summary>
-  <div class="body">
-    <p>① 포트폴리오 탭에 담은 종목의 <b>추정 기간</b> 수익률로 <b>f* = Σ⁻¹(μ−r)</b> 를 풀어
-    기대 로그성장률을 최대화하는 비중을 구합니다. 여기에 <b>켈리 비율</b>을 곱한 값이
-    실제 적용 비중이고, 나머지는 자동으로 현금이 됩니다.</p>
-  </div>
-</details>
-      <div class="fields">
-        <div class="field">
-          <label class="f" for="kellyFraction">켈리 비율</label>
-          <select id="kellyFraction">
-            <option value="1">전체 켈리 (1.0)</option>
-            <option value="0.5" selected>하프 켈리 (0.5) — 소프 권장</option>
-            <option value="0.25">쿼터 켈리 (0.25)</option>
-            <option value="custom">직접 입력</option>
-          </select>
-        </div>
-        <div class="field hide" id="kellyCustomWrap">
-          <label class="f" for="kellyCustom">비율 직접 입력</label>
-          <input type="number" id="kellyCustom" value="0.5" min="0.05" max="2" step="0.05">
-        </div>
-        <div class="field">
-          <label class="f" for="kellyRf">무위험수익률(연 %)</label>
-          <input type="number" id="kellyRf" value="3.0" min="0" max="20" step="0.1">
-        </div>
-        <div class="field">
-          <label class="f" for="kellyShrink">공분산 축소 λ</label>
-          <input type="number" id="kellyShrink" value="0.2" min="0" max="0.9" step="0.05">
-        </div>
-        <div class="field">
-          <label class="f" for="kellyMax">최대 주식비중(%)</label>
-          <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
-        </div>
-        <div class="field">
-          <label class="f" for="kellyPeriod">추정 기간</label>
-          <select id="kellyPeriod">
-            <option value="6m">최근 6개월</option>
-            <option value="1y">최근 1년</option>
-            <option value="2y">최근 2년</option>
-            <option value="3y">최근 3년</option>
-            <option value="5y">최근 5년</option>
-            <option value="all" selected>전체 기간</option>
-            <option value="custom">직접 지정</option>
-          </select>
-        </div>
-        <div class="field hide" id="kellyStartWrap">
-          <label class="f" for="kellyStart">시작</label>
-          <input type="date" id="kellyStart">
-        </div>
-        <div class="field hide" id="kellyEndWrap">
-          <label class="f" for="kellyEnd">종료</label>
-          <input type="date" id="kellyEnd">
-        </div>
-      </div>
-      <details class="help" style="margin-top:8px">
-  <summary>추정 기간을 어떻게 고르나</summary>
-  <div class="body">
-    <p><b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ② 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
-    길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
-    반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
-    <b>날짜와 표본 일수</b>로 표시됩니다.</p>
-  </div>
-</details>
-      <div class="row" style="margin-top:12px">
-        <button class="btn primary" id="runKelly">▶ 켈리 비중 계산</button>
-        <span class="dim" id="kellyNote"></span>
-      </div>
-    </div>
-
-    <div id="kellyResult" class="hide">
-      <div class="card">
-        <h2>계산 결과 <span class="dim" style="font-weight:400;font-size:12px" id="kellyBasis"></span></h2>
-        <div class="banner info" id="kellyVerdict" style="margin-bottom:14px"></div>
-        <div class="metrics" id="kellyCards"></div>
-        <div class="tbl-wrap" style="margin-top:14px">
-          <table id="kellyTable">
-            <thead>
-              <tr>
-                <th class="l">종목</th><th>연평균 수익률</th><th>연변동성</th>
-                <th>전체 켈리</th><th>적용 비중</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-            <tfoot>
-              <tr style="font-weight:700;background:#fafbfc">
-                <td class="l">💵 현금</td><td colspan="3"></td><td id="kellyCash" class="num"></td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-        <div class="row" style="margin-top:14px">
-          <button class="btn primary" id="applyKelly">① 포트폴리오에 이 비중 적용</button>
-          <span class="dim" id="applyNote"></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>켈리 비율을 바꾸면 <span class="dim" style="font-weight:400;font-size:12px">성장률은 조금 잃고 변동성은 크게 줄인다</span></h2>
-        <details class="help">
-  <summary>2c − c² 는 무슨 뜻인가</summary>
-  <div class="body">
-    <p>초과 성장률은 <b>2c − c²</b> 배로 줄고 변동성은 <b>c</b> 배로 줄어듭니다.
-    하프 켈리(c=0.5)는 성장의 <b>75%</b>를 지키면서 변동성을 <b>절반</b>으로 낮춥니다 — 이게 소프의 논거입니다.
-    <br>단, <b>주식비중 상한에 걸린 행(<span class="pill demo">상한</span>)은 이 항등식이 성립하지 않습니다.</b>
-    유지율 칸은 이론값이 아니라 <b>실제 계산값</b>이며, 둘이 다르면 <b>*</b> 로 표시됩니다.</p>
-  </div>
-</details>
-        <div class="tbl-wrap">
-          <table id="kellyLadder">
-            <thead><tr><th class="l">켈리 비율</th><th>주식비중</th><th>기대 성장률(연)</th><th>변동성(연)</th><th>초과성장 유지율</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <!-- ═══════════ ④ 리밸런싱 ═══════════ -->
   <section id="tab-signal" class="hide">
     <div id="signalEmpty" class="empty">① 포트폴리오 탭에서 종목을 먼저 구성하세요.</div>
@@ -705,7 +729,7 @@
             반대로 매도 시점에는 정배열이 62.5%로 자연히 겹칩니다 — 올라서 파는 것이니까요.
             그래서 <b>판단 재료만 내놓고 결정은 사람이</b> 하도록 두었습니다.</p>
 
-            <p><b>② 백테스트와는 계산 방식이 다릅니다.</b> 백테스트는 밴드가 하나라도 깨지면
+            <p><b>③ 백테스트와는 계산 방식이 다릅니다.</b> 백테스트는 밴드가 하나라도 깨지면
             <b>전 종목</b>을 목표로 되돌리는 방식으로 계산합니다. 이 지시서대로만 매매하면 실제
             계좌는 백테스트보다 목표비중에서 조금 더 벌어진 상태로 남습니다 — 대신 매매가 줄어
             비용이 적습니다.</p>
@@ -901,7 +925,7 @@
         상관관계가 높은 종목을 함께 담으면 Σ⁻¹ 가 불안정해져 비중이 튀므로 이 앱은
         <b>공분산 축소(shrinkage)</b> 를 겁니다. 국내 개별주는 공매도·레버리지가 제약되므로
         비중은 <b>0 이상, 합계 100% 이하</b>로 자릅니다 — 이 상한에 걸리면 위의
-        <b>2c − c²</b> 항등식은 성립하지 않고, ③ 탭은 이론값 대신 <b>실제 계산값</b>을 보여줍니다.
+        <b>2c − c²</b> 항등식은 성립하지 않고, ② 탭은 이론값 대신 <b>실제 계산값</b>을 보여줍니다.
         무엇보다 켈리가 파산을 피해 주는 것은 <b>모형이 파산 시나리오를 담고 있을 때</b>뿐입니다.
         일별 수익률에 정규분포를 씌우면 <b>상장폐지는 모형 안에 존재하지 않습니다.</b>
         켈리가 계산해 준 비중은 상한이지 목표가 아니라고 보는 편이 안전합니다.
@@ -3022,7 +3046,7 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
 }
 
 /* ─────────────────────────── 기간 프리셋 ───────────────────────────
- * ① 백테스트 기간과 ③ 켈리 추정 기간이 같은 방식으로 동작한다.
+ * ③ 백테스트 기간과 ② 켈리 추정 기간이 같은 방식으로 동작한다.
  * 다만 두 값은 서로 독립이다 — 하나는 전략을 검증할 구간이고,
  * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
  */
@@ -4568,7 +4592,7 @@ async function runKelly() {
 
   try {
     const map = await store.seriesMap(codes);
-    // ② 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
+    // ③ 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
     const full = alignSeries(map, codes);
     const { dates, prices } = alignSeries(map, codes, kellyRange(full.dates[full.dates.length - 1]));
     if (dates.length < KELLY_MIN_SAMPLES) {
@@ -4720,7 +4744,7 @@ function applyKellyWeights() {
 /*
  * 헤더의 데이터 배지. 예전에는 ④ 데이터 탭이 이 배지와 종목별 데이터 상태표를
  * 함께 그렸는데, 탭을 없애면서 배지만 남겼다. 어느 종목이 데모(가상)인지는
- * ① 포트폴리오 표의 칩과 ② 백테스트의 경고가 이미 알려 준다.
+ * ① 포트폴리오 표의 칩과 ③ 백테스트의 경고가 이미 알려 준다.
  */
 function renderDataBadge() {
   const badge = $('dataBadge');

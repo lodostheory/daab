@@ -78,7 +78,7 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
 }
 
 /* ─────────────────────────── 기간 프리셋 ───────────────────────────
- * ① 백테스트 기간과 ③ 켈리 추정 기간이 같은 방식으로 동작한다.
+ * ③ 백테스트 기간과 ② 켈리 추정 기간이 같은 방식으로 동작한다.
  * 다만 두 값은 서로 독립이다 — 하나는 전략을 검증할 구간이고,
  * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
  */
@@ -1624,7 +1624,7 @@ async function runKelly() {
 
   try {
     const map = await store.seriesMap(codes);
-    // ② 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
+    // ③ 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
     const full = alignSeries(map, codes);
     const { dates, prices } = alignSeries(map, codes, kellyRange(full.dates[full.dates.length - 1]));
     if (dates.length < KELLY_MIN_SAMPLES) {
@@ -1776,7 +1776,7 @@ function applyKellyWeights() {
 /*
  * 헤더의 데이터 배지. 예전에는 ④ 데이터 탭이 이 배지와 종목별 데이터 상태표를
  * 함께 그렸는데, 탭을 없애면서 배지만 남겼다. 어느 종목이 데모(가상)인지는
- * ① 포트폴리오 표의 칩과 ② 백테스트의 경고가 이미 알려 준다.
+ * ① 포트폴리오 표의 칩과 ③ 백테스트의 경고가 이미 알려 준다.
  */
 function renderDataBadge() {
   const badge = $('dataBadge');
