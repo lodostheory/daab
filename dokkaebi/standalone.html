@@ -75,7 +75,7 @@
   nav.tabs button:hover{color:var(--ink)}
   nav.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
   /*
-   * ④ 리밸런싱만 색을 채운 단추로 둔다. 나머지 넷은 '보는' 탭이고 이것만
+   * ③ 리밸런싱만 색을 채운 단추로 둔다. 나머지 넷은 '보는' 탭이고 이것만
    * '오늘 무엇을 사고 팔지'가 나오는 탭이라, 글자 크기로는 그 차이가 안 보인다.
    * 밑줄 대신 테두리 링으로 선택 표시를 한다 — 알약 모양에는 밑줄이 안 어울리고,
    * 색이 이미 차 있어 글자색을 바꿔서는 지금 이 탭인지 알 수 없다.
@@ -108,8 +108,8 @@
   /* 그림문자는 글자색이 먹지 않아 제 색으로 튄다. 투명도로 눌러야 흐려진다. */
   nav.tabs button.ref .bk{opacity:.55;margin-right:5px;font-size:13px}
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
-  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 하필 맨 오른쪽 ④ 가
-     잘려 나가면 단추로 만든 뜻이 없어지므로, 좁을 때는 여백을 조인다. */
+  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가는데
+     단추로 만든 ③ 까지 넘어가면 뜻이 없어지므로, 좁을 때는 여백을 조인다. */
   @media (max-width:520px){
     nav.tabs button{padding:10px 8px;font-size:13px}
     nav.tabs button.cta{padding:7px 11px;margin:0 1px}
@@ -295,8 +295,8 @@
   <nav class="tabs">
     <button data-tab="port" class="on">① 포트폴리오</button>
     <button data-tab="kelly">② 켈리 비중</button>
-    <button data-tab="back">③ 백테스트</button>
-    <button data-tab="signal" class="cta">④ 리밸런싱</button>
+    <button data-tab="signal" class="cta">③ 리밸런싱</button>
+    <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
   </nav>
 
@@ -518,7 +518,7 @@
       <details class="help" style="margin-top:8px">
   <summary>추정 기간을 어떻게 고르나</summary>
   <div class="body">
-    <p><b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ③ 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
+    <p><b>추정 기간</b>은 μ와 Σ를 뽑아낼 구간입니다. ④ 백테스트 탭의 기간과는 <b>별개</b>로 동작합니다.
     길게 잡으면 추정이 안정되지만 지금과 다른 국면의 자료가 섞이고, 짧게 잡으면 최근 국면을
     반영하지만 표본이 적어 흔들립니다. 어느 구간이 실제로 쓰였는지는 계산 결과 옆에
     <b>날짜와 표본 일수</b>로 표시됩니다.</p>
@@ -578,104 +578,7 @@
     </div>
   </section>
 
-  <!-- ═══════════ ③ 백테스트 ═══════════ -->
-  <section id="tab-back" class="hide">
-    <div class="card">
-      <h2>백테스트 기간</h2>
-      <div class="fields" style="max-width:640px">
-        <div class="field">
-          <label class="f" for="backPeriod">기간</label>
-          <select id="backPeriod">
-            <option value="1m">최근 1개월</option>
-            <option value="3m">최근 3개월</option>
-            <option value="6m">최근 6개월</option>
-            <option value="1y">최근 1년</option>
-            <option value="2y">최근 2년</option>
-            <option value="3y">최근 3년</option>
-            <option value="5y">최근 5년</option>
-            <option value="all" selected>전체 기간</option>
-            <option value="custom">직접 지정</option>
-          </select>
-        </div>
-        <div class="field hide" id="backStartWrap"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
-        <div class="field hide" id="backEndWrap"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
-      </div>
-      <div class="row">
-        <button class="btn primary" id="runBacktest">▶ 백테스트 실행</button>
-        <span class="dim" id="periodNote"></span>
-      </div>
-    </div>
-
-    <div id="backEmpty" class="empty">① 포트폴리오 탭에서 종목과 목표비중을 정한 뒤 위의 <b>백테스트 실행</b>을 눌러주세요.</div>
-
-    <div id="backResult" class="hide">
-      <div id="shortWarn" class="banner alert hide">
-        <b>⚠️ 기간이 짧아 연율화 지표는 의미가 없습니다.</b>
-        <span id="shortWarnDetail"></span>
-        며칠치 수익률을 1년으로 늘려 잡은 값이라 <b>CAGR·연변동성·샤프·칼마</b>는 숫자만 그럴듯합니다.
-        이 구간에서는 <b>총수익률</b>과 <b>최종자산</b>, 그리고 아래 리밸런싱 이력만 보세요.
-      </div>
-
-      <div id="demoWarn" class="banner warn hide">
-        <b>⚠️ 데모(가상) 데이터로 계산된 결과입니다.</b> 실제 시세가 아니므로 수치 자체에 의미를 두지 마세요.
-        엔진 동작을 확인하는 용도이며, 실데이터를 새로 붙이는 방법은 <code>dokkaebi/README.md</code> 에 있습니다.
-      </div>
-
-      <div class="card">
-        <h2>성과 요약</h2>
-        <p class="hint" id="summaryNote"></p>
-        <div class="banner info" id="verdict" style="margin-bottom:14px"></div>
-        <div class="metrics" id="metricCards"></div>
-      </div>
-
-      <div class="card">
-        <h2>자산곡선 <span class="dim" style="font-weight:400;font-size:12px">도깨비 vs 단순 보유</span></h2>
-        <div class="row" style="margin-bottom:10px">
-          <label class="chk"><input type="checkbox" id="logScale" checked> 로그 스케일</label>
-        </div>
-        <div id="equityChart"></div>
-        <div class="legend" id="equityLegend"></div>
-      </div>
-
-      <div class="grid2">
-        <div class="card">
-          <h2>비중 변화 (도깨비)</h2>
-          <p class="hint">리밸런싱이 비중을 목표선 근처로 계속 끌어당기는 모습입니다.</p>
-          <div id="weightChart"></div>
-          <div class="legend" id="weightLegend"></div>
-        </div>
-        <div class="card">
-          <h2>밴드 민감도</h2>
-          <p class="hint">밴드를 바꿔가며 CAGR을 비교합니다. 너무 좁으면 비용 때문에 오히려 손해입니다.</p>
-          <div id="sweepChart"></div>
-          <div class="tbl-wrap" style="margin-top:10px">
-            <table id="sweepTable">
-              <thead><tr><th class="l">밴드</th><th>CAGR</th><th>MDD</th><th>매매</th><th>비용</th></tr></thead>
-              <tbody></tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <h2>리밸런싱 이력 <span class="dim" style="font-weight:400;font-size:12px" id="eventCount"></span></h2>
-        <p class="hint"><b>자산</b>은 그날 <b>매매 직전</b> 총평가금액입니다(비용을 빼기 전).
-        <b>증감액</b>과 <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지를
-        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다.
-        <b>누적 수익률</b>은 시작부터 그날까지입니다 — 옆의 <b>자산</b>을 최초 매수 직후 자산으로 나눈 값이라
-        직접 검산됩니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
-        이 전략이 비용을 감당하고 있는지를 보는 숫자입니다.</p>
-        <div class="tbl-wrap">
-          <table id="eventTable">
-            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>누적 수익률</th><th>비용</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ ④ 리밸런싱 ═══════════ -->
+  <!-- ═══════════ ③ 리밸런싱 ═══════════ -->
   <section id="tab-signal" class="hide">
     <div id="signalEmpty" class="empty">① 포트폴리오 탭에서 종목을 먼저 구성하세요.</div>
 
@@ -767,7 +670,7 @@
             반대로 매도 시점에는 정배열이 62.5%로 자연히 겹칩니다 — 올라서 파는 것이니까요.
             그래서 <b>판단 재료만 내놓고 결정은 사람이</b> 하도록 두었습니다.</p>
 
-            <p><b>③ 백테스트와는 계산 방식이 다릅니다.</b> 백테스트는 밴드가 하나라도 깨지면
+            <p><b>④ 백테스트와는 계산 방식이 다릅니다.</b> 백테스트는 밴드가 하나라도 깨지면
             <b>전 종목</b>을 목표로 되돌리는 방식으로 계산합니다. 이 지시서대로만 매매하면 실제
             계좌는 백테스트보다 목표비중에서 조금 더 벌어진 상태로 남습니다 — 대신 매매가 줄어
             비용이 적습니다.</p>
@@ -900,6 +803,103 @@
         <div id="trendChart"></div>
         <div class="legend" id="trendLegend"></div>
         <div class="dim" id="trendVolNote" style="font-size:12.5px;margin-top:6px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ ④ 백테스트 ═══════════ -->
+  <section id="tab-back" class="hide">
+    <div class="card">
+      <h2>백테스트 기간</h2>
+      <div class="fields" style="max-width:640px">
+        <div class="field">
+          <label class="f" for="backPeriod">기간</label>
+          <select id="backPeriod">
+            <option value="1m">최근 1개월</option>
+            <option value="3m">최근 3개월</option>
+            <option value="6m">최근 6개월</option>
+            <option value="1y">최근 1년</option>
+            <option value="2y">최근 2년</option>
+            <option value="3y">최근 3년</option>
+            <option value="5y">최근 5년</option>
+            <option value="all" selected>전체 기간</option>
+            <option value="custom">직접 지정</option>
+          </select>
+        </div>
+        <div class="field hide" id="backStartWrap"><label class="f" for="startDate">시작</label><input type="date" id="startDate"></div>
+        <div class="field hide" id="backEndWrap"><label class="f" for="endDate">종료</label><input type="date" id="endDate"></div>
+      </div>
+      <div class="row">
+        <button class="btn primary" id="runBacktest">▶ 백테스트 실행</button>
+        <span class="dim" id="periodNote"></span>
+      </div>
+    </div>
+
+    <div id="backEmpty" class="empty">① 포트폴리오 탭에서 종목과 목표비중을 정한 뒤 위의 <b>백테스트 실행</b>을 눌러주세요.</div>
+
+    <div id="backResult" class="hide">
+      <div id="shortWarn" class="banner alert hide">
+        <b>⚠️ 기간이 짧아 연율화 지표는 의미가 없습니다.</b>
+        <span id="shortWarnDetail"></span>
+        며칠치 수익률을 1년으로 늘려 잡은 값이라 <b>CAGR·연변동성·샤프·칼마</b>는 숫자만 그럴듯합니다.
+        이 구간에서는 <b>총수익률</b>과 <b>최종자산</b>, 그리고 아래 리밸런싱 이력만 보세요.
+      </div>
+
+      <div id="demoWarn" class="banner warn hide">
+        <b>⚠️ 데모(가상) 데이터로 계산된 결과입니다.</b> 실제 시세가 아니므로 수치 자체에 의미를 두지 마세요.
+        엔진 동작을 확인하는 용도이며, 실데이터를 새로 붙이는 방법은 <code>dokkaebi/README.md</code> 에 있습니다.
+      </div>
+
+      <div class="card">
+        <h2>성과 요약</h2>
+        <p class="hint" id="summaryNote"></p>
+        <div class="banner info" id="verdict" style="margin-bottom:14px"></div>
+        <div class="metrics" id="metricCards"></div>
+      </div>
+
+      <div class="card">
+        <h2>자산곡선 <span class="dim" style="font-weight:400;font-size:12px">도깨비 vs 단순 보유</span></h2>
+        <div class="row" style="margin-bottom:10px">
+          <label class="chk"><input type="checkbox" id="logScale" checked> 로그 스케일</label>
+        </div>
+        <div id="equityChart"></div>
+        <div class="legend" id="equityLegend"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>비중 변화 (도깨비)</h2>
+          <p class="hint">리밸런싱이 비중을 목표선 근처로 계속 끌어당기는 모습입니다.</p>
+          <div id="weightChart"></div>
+          <div class="legend" id="weightLegend"></div>
+        </div>
+        <div class="card">
+          <h2>밴드 민감도</h2>
+          <p class="hint">밴드를 바꿔가며 CAGR을 비교합니다. 너무 좁으면 비용 때문에 오히려 손해입니다.</p>
+          <div id="sweepChart"></div>
+          <div class="tbl-wrap" style="margin-top:10px">
+            <table id="sweepTable">
+              <thead><tr><th class="l">밴드</th><th>CAGR</th><th>MDD</th><th>매매</th><th>비용</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>리밸런싱 이력 <span class="dim" style="font-weight:400;font-size:12px" id="eventCount"></span></h2>
+        <p class="hint"><b>자산</b>은 그날 <b>매매 직전</b> 총평가금액입니다(비용을 빼기 전).
+        <b>증감액</b>과 <b>직전 대비</b>는 지난 리밸런싱 이후 자산이 얼마나 움직였는지를
+        금액과 비율로 보여 주며, 도깨비가 그 구간에서 수확한 결과입니다.
+        <b>누적 수익률</b>은 시작부터 그날까지입니다 — 옆의 <b>자산</b>을 최초 매수 직후 자산으로 나눈 값이라
+        직접 검산됩니다. <b>비용</b> 옆 괄호는 그때 자산 대비 비율(bp, 1bp=0.01%)입니다 —
+        이 전략이 비용을 감당하고 있는지를 보는 숫자입니다.</p>
+        <div class="tbl-wrap">
+          <table id="eventTable">
+            <thead><tr><th class="l">일자</th><th class="l">사유</th><th class="l">주문</th><th>거래대금</th><th>자산</th><th>증감액</th><th>직전 대비</th><th>누적 수익률</th><th>비용</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </section>
@@ -2243,7 +2243,7 @@ function kellyGrowthRatio(c) {
 /*
  * indicators.js — 이동평균 기반 추세 지표
  *
- * 무엇에 쓰나: ④ 리밸런싱 탭에서 밴드를 벗어난 종목을 실제로 매매할지
+ * 무엇에 쓰나: ③ 리밸런싱 탭에서 밴드를 벗어난 종목을 실제로 매매할지
  * 사람이 판단할 때 곁들여 보는 참고 정보다. **매매를 막지 않는다.**
  *
  * 왜 막지 않나: 도깨비의 매수 신호는 '떨어져서 비중이 목표 아래로 갔다'이고
@@ -3323,7 +3323,7 @@ function attachMoneyInput(el, onChange, { allowNegative = false } = {}) {
 }
 
 /* ─────────────────────────── 기간 프리셋 ───────────────────────────
- * ③ 백테스트 기간과 ② 켈리 추정 기간이 같은 방식으로 동작한다.
+ * ④ 백테스트 기간과 ② 켈리 추정 기간이 같은 방식으로 동작한다.
  * 다만 두 값은 서로 독립이다 — 하나는 전략을 검증할 구간이고,
  * 다른 하나는 μ·Σ 를 뽑을 구간이라 목적이 다르다.
  */
@@ -3406,7 +3406,7 @@ const state = {
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
   /*
    * 보유 현금을 사람이 직접 건드렸는가. 건드리기 전까지는 ① 초기 자본을 그대로
-   * 따라간다 — 처음 여는 사람이 ① 에 5천만원을 적어 놓고 ④ 로 갔을 때 400만원이
+   * 따라간다 — 처음 여는 사람이 ① 에 5천만원을 적어 놓고 ③ 로 갔을 때 400만원이
    * 놓여 있으면 주문 지시서가 통째로 헛것이 되기 때문이다. 한 번 손대면(또는
    * 주수를 넣어 현금이 실제 잔고를 뜻하게 되면) 다시는 따라가지 않는다.
    */
@@ -4728,7 +4728,7 @@ let lastNotifyKey = '';
  * 켜고 끄는 버튼은 없앴다. 주문 지시서가 만들어지면 무조건 알린다.
  *
  * 다만 브라우저 권한만은 사용자가 직접 허락해야 하고, requestPermission 은
- * 사용자 제스처 안에서만 부를 수 있다. 그래서 ④ 탭을 누르는 그 클릭에
+ * 사용자 제스처 안에서만 부를 수 있다. 그래서 ③ 탭을 누르는 그 클릭에
  * 얹어 한 번만 요청한다. 거절했거나 지원하지 않는 브라우저면 조용히
  * 넘어간다 — 화면의 주문 지시서 자체는 그대로 나오므로 신호를 놓치지 않는다.
  */
@@ -4991,7 +4991,7 @@ async function runKelly() {
 
   try {
     const map = await store.seriesMap(codes);
-    // ③ 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
+    // ④ 백테스트 기간이 아니라 이 탭의 '추정 기간'을 쓴다. 두 설정은 별개다.
     const full = alignSeries(map, codes);
     const { dates, prices } = alignSeries(map, codes, kellyRange(full.dates[full.dates.length - 1]));
     if (dates.length < KELLY_MIN_SAMPLES) {
@@ -5153,7 +5153,7 @@ function applyKellyWeights() {
 /*
  * 헤더의 데이터 배지. 예전에는 ④ 데이터 탭이 이 배지와 종목별 데이터 상태표를
  * 함께 그렸는데, 탭을 없애면서 배지만 남겼다. 어느 종목이 데모(가상)인지는
- * ① 포트폴리오 표의 칩과 ③ 백테스트의 경고가 이미 알려 준다.
+ * ① 포트폴리오 표의 칩과 ④ 백테스트의 경고가 이미 알려 준다.
  */
 function renderDataBadge() {
   const badge = $('dataBadge');
