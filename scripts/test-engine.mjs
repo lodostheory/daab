@@ -9,6 +9,7 @@ import {
   runBacktest, runComparison, computeOrders, alignSeries, driftSeverity, driftLabel,
   normalizeWeights, checkBands, DEFAULT_COSTS,
   estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
+  accrueCashInterest,
 } from '../dokkaebi/engine.js';
 
 let pass = 0, fail = 0;
@@ -450,6 +451,72 @@ console.log('\n[7] 켈리 기준 — 소프의 하프 켈리');
   ok('표본 수 = 가격수 − 1', m.samples === n - 1);
   ok('분산이 양수', m.cov[0][0] > 0);
   ok('평균이 유한', Number.isFinite(m.mu[0]));
+}
+
+/* ───────────────── 현금 파킹 이자 ───────────────── */
+console.log('\n[현금 이자] 하루 한 번, 백테스트와 같은 식으로');
+{
+  const YR = 3.0;
+  const daily = Math.pow(1 + YR / 100, 1 / 365) - 1;
+
+  const one = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-11', to: '2026-09-12' });
+  ok('하루치가 붙는다', one.gain === Math.round(10000000 * daily), `${one.gain} vs ${Math.round(10000000*daily)}`);
+  ok('현금이 그만큼 는다', one.cash === 10000000 + one.gain);
+  ok('날짜가 오늘로 넘어간다', one.date === '2026-09-12');
+  ok('하루치가 810원 언저리', one.gain > 700 && one.gain < 900, String(one.gain));
+
+  /* 백테스트 엔진과 같은 식인가 — 다르면 같은 설정으로 다른 답이 나온다 */
+  const ten = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-01', to: '2026-09-11' });
+  ok('열흘은 복리로 한꺼번에',
+    ten.gain === Math.round(10000000 * (Math.pow(1 + daily, 10) - 1)), String(ten.gain));
+  ok('열흘치가 하루치의 열 배보다 아주 조금 크다 (복리)',
+    ten.gain > one.gain * 10 - 1 && ten.gain < one.gain * 10 + 20, `${ten.gain} vs ${one.gain*10}`);
+  ok('며칠인지 알려 준다', ten.days === 10, String(ten.days));
+
+  /* 달력일 기준 — 주말에도 붙는다 (예금 이자가 그렇다) */
+  const wk = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-11', to: '2026-09-14' });
+  ok('금→월 사이 주말도 센다', wk.days === 3, String(wk.days));
+
+  /* 같은 날 두 번 불러도 한 번만 */
+  const same = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-12', to: '2026-09-12' });
+  ok('같은 날에는 붙지 않는다', same.gain === 0 && same.cash === 10000000);
+  ok('날짜도 그대로', same.date === '2026-09-12');
+
+  /* 시계가 거꾸로 갔을 때 (시간대 장난) */
+  const back = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-12', to: '2026-09-10' });
+  ok('과거로 가면 아무 일도 없다', back.gain === 0 && back.date === '2026-09-12');
+
+  /* 마이너스 잔고에 예금 이자를 붙이면 빚이 불어난다 — 붙이지 않는다 */
+  const neg = accrueCashInterest({ cash: -5000000, annualPct: YR, from: '2026-09-11', to: '2026-09-12' });
+  ok('마이너스 잔고에는 붙이지 않는다', neg.gain === 0 && neg.cash === -5000000);
+  ok('그래도 날짜는 넘긴다 — 나중에 한꺼번에 터지지 않게', neg.date === '2026-09-12');
+  const zero = accrueCashInterest({ cash: 0, annualPct: YR, from: '2026-09-11', to: '2026-09-12' });
+  ok('0 원도 마찬가지', zero.gain === 0 && zero.date === '2026-09-12');
+
+  /*
+   * 잔고가 적어 하루치가 1원도 안 될 때. 날짜를 넘겨 버리면 영원히 한 푼도
+   * 안 붙으므로, 1원이 될 때까지 날짜를 붙잡아 둬야 한다.
+   */
+  const tiny = accrueCashInterest({ cash: 1000, annualPct: YR, from: '2026-09-11', to: '2026-09-12' });
+  ok('하루치가 1원 미만이면 붙이지 않는다', tiny.gain === 0, String(tiny.gain));
+  ok('날짜를 붙잡아 둔다', tiny.date === '2026-09-11', tiny.date);
+  const tinyLater = accrueCashInterest({ cash: 1000, annualPct: YR, from: '2026-09-11', to: '2026-10-11' });
+  ok('며칠 모이면 그때 붙는다', tinyLater.gain >= 1, String(tinyLater.gain));
+
+  /* 이율 0 이면 아무 일도 없다 */
+  const off = accrueCashInterest({ cash: 10000000, annualPct: 0, from: '2026-09-11', to: '2026-09-12' });
+  ok('이율 0 이면 붙지 않는다', off.gain === 0 && off.cash === 10000000);
+
+  /* 처음이라 기준 날짜가 없으면 — 소급하지 않고 오늘부터 센다 */
+  const first = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '', to: '2026-09-12' });
+  ok('기준 날짜가 없으면 소급하지 않는다', first.gain === 0 && first.cash === 10000000);
+  ok('대신 오늘을 기준으로 잡는다', first.date === '2026-09-12');
+
+  /* 백테스트가 쓰는 식과 문자 그대로 같은지 */
+  const engineWay = 10000000 * Math.pow(1 + daily, 7);
+  const ours = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-05', to: '2026-09-12' });
+  ok('백테스트의 복리식과 같은 값', Math.abs(ours.cash - engineWay) < 1,
+    `${ours.cash} vs ${engineWay.toFixed(2)}`);
 }
 
 /* ───────────────── 결과 ───────────────── */

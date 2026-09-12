@@ -5,6 +5,7 @@
 import { store } from './data.js';
 import {
   alignSeries, runComparison, sweepBands, computeOrders, driftSeverity, driftLabel,
+  accrueCashInterest,
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
@@ -166,6 +167,12 @@ const state = {
    * 주수를 넣어 현금이 실제 잔고를 뜻하게 되면) 다시는 따라가지 않는다.
    */
   cashTouched: false,
+  /*
+   * 현금 이자를 마지막으로 붙인 날(서울 기준 'YYYY-MM-DD'). 비어 있으면 처음
+   * 여는 것이므로 소급하지 않고 오늘을 기준으로 잡는다 — 언제부터 들고 있던
+   * 돈인지 알 길이 없는데 지난 날짜를 지어내 붙일 수는 없다.
+   */
+  cashInterestDate: '',
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
            period: '1y', startDate: '', endDate: '' },
 };
@@ -188,6 +195,47 @@ function saveState() {
   if (!cloud.user) return;
   cacheLocal();
   scheduleCloudSave();
+}
+
+/**
+ * 하루 한 번 현금에 이자를 붙인다.
+ *
+ * 붙이고 나면 cashTouched 를 세운다. 안 그러면 ① 초기 자본을 따라가는 상태로
+ * 남아, collectConfig 가 '현금이 초기 자본과 다르다'며 곧바로 되돌려 놓는다 —
+ * 붙인 이자가 다음 설정 입력 한 번에 사라진다.
+ *
+ * @returns {{gain:number, days:number}|null} 실제로 붙였을 때만
+ */
+function applyCashInterest() {
+  const today = kstDate();
+  const r = accrueCashInterest({
+    cash: Number(state.live.cash) || 0,
+    annualPct: Number(state.cashYieldPct) || 0,
+    from: state.cashInterestDate,
+    to: today,
+  });
+  const moved = r.date !== state.cashInterestDate;
+  state.cashInterestDate = r.date;
+  if (!r.gain) {
+    if (moved) saveState();
+    return null;
+  }
+  state.live.cash = r.cash;
+  state.cashTouched = true;
+  syncCashInput();
+  refreshSignalCells();
+  saveState();
+  setCashInterestNote(r.gain, r.days);
+  return { gain: r.gain, days: r.days };
+}
+
+/** 이자가 붙었다고 알린다. 잔고가 저 혼자 움직이면 놀라기 때문이다. */
+function setCashInterestNote(gain, days) {
+  const el = $('cashInterestNote');
+  if (!el) return;
+  el.textContent = `현금 이자 ${groupNum(gain)}원이 붙었습니다`
+    + (days > 1 ? ` (${days}일치)` : '');
+  el.hidden = false;
 }
 
 /** 지금 상태를 이 기기의 계정 사본에 적어 둔다 */
@@ -248,6 +296,7 @@ function syncPayload() {
     live: state.live,
     autoCash: state.autoCash,
     cashTouched: state.cashTouched,
+    cashInterestDate: state.cashInterestDate,
     kelly: state.kelly,
   };
 }
@@ -290,6 +339,7 @@ function replaceState(incoming = {}) {
     state.cashTouched = Number.isFinite(incoming.live && incoming.live.cash);
   }
   applyStateToInputs();
+  applyCashInterest();        // 불러온 설정 기준으로 그동안의 이자를 얹는다
   renderPort();
   renderSignal();
   updatePeriodBounds();
@@ -1567,6 +1617,9 @@ const AUTO_INTERVAL_MS = 60_000;
  */
 async function autoTick(force = false) {
   if (autoBusy) return;
+  // 이자는 장 시간과 무관하다. 아래 '장이 닫혔으면 그만' 보다 먼저 본다 —
+  // 탭을 열어 둔 채 날이 바뀌는 경우를 여기서 잡는다.
+  applyCashInterest();
   if (!force && typeof document !== 'undefined' && document.hidden) return;
   if (!state.holdings.length) {
     setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
