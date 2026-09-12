@@ -1241,14 +1241,21 @@ function drawTrendChart() {
     });
   }
 
-  // 패널이 늘면 그림이 눌리므로 그만큼 키운다
+  /*
+   * 펼친 상태에서는 화면 높이에 맞춘다. 창 높이에서 위쪽 조작줄과 아래쪽
+   * 범례·요약줄이 차지하는 만큼(대략 260px)을 빼고 나머지를 그림에 준다.
+   */
+  const expanded = $('trendCard') && $('trendCard').classList.contains('chart-full');
   const baseH = vol ? 340 : 300;
+  const height = expanded
+    ? Math.max(360, Math.min(window.innerHeight - 260, 900))
+    : baseH + panels.length * 90;
 
   lineChart(host, {
     dates: dates.slice(from),
     format: wonShort,
     tipFormat: (v) => won(v) + '원',
-    height: baseH + panels.length * 90,
+    height,
     series: [
       { name: '종가', color: '#98a2ad', values: winClose, width: 1.4 },
       ...full.map(({ p, v }) => ({
@@ -1303,6 +1310,23 @@ function renderTrendVolNote(vol, sr, price) {
   if (sup) bits.push(`아래로 지지선까지 ${((sup.price / price - 1) * 100).toFixed(1)}%`);
 
   note.textContent = bits.join(' · ');
+}
+
+/**
+ * 추세 차트를 화면 가득 펼치거나 되돌린다.
+ *
+ * SVG 는 그릴 때의 폭·높이로 viewBox 가 박히므로 펼친 **뒤에** 다시 그려야 한다.
+ * 그냥 CSS 로 늘리면 그림만 통째로 확대돼 선이 굵어지고 글자가 뭉개진다.
+ * 레이아웃이 끝난 다음 크기를 재도록 한 프레임 미룬다.
+ */
+function toggleTrendFull(want) {
+  const card = $('trendCard');
+  if (!card) return;
+  const on = want === undefined ? !card.classList.contains('chart-full') : !!want;
+  card.classList.toggle('chart-full', on);
+  // 펼친 동안 뒤쪽 본문이 같이 스크롤되면 어디를 보고 있는지 알 수 없게 된다
+  document.body.classList.toggle('no-scroll', on);
+  requestAnimationFrame(() => drawTrendChart());
 }
 
 /** 종목 고르는 칸을 보유 종목으로 채운다. 고르고 있던 종목은 그대로 둔다. */
@@ -1987,6 +2011,22 @@ async function init() {
   $('trendPick').addEventListener('change', drawTrendChart);
   $('trendRange').addEventListener('change', drawTrendChart);
   $('trendSR').addEventListener('change', drawTrendChart);
+
+  /*
+   * 그림을 눌러 펼치고, 한 번 더 눌러 닫는다.
+   *
+   * 조작칸(종목·기간·체크박스)은 카드째 같이 펼쳐지므로 펼친 채로도 쓸 수 있다.
+   * 토글이 걸린 곳은 **그림 자체**뿐이라 그 칸들을 눌러도 닫히지 않는다.
+   */
+  $('trendChart').addEventListener('click', () => toggleTrendFull());
+  $('trendFullClose').addEventListener('click', (e) => {
+    e.stopPropagation();          // 닫기 단추가 카드 안에 있어 클릭이 겹치지 않게
+    toggleTrendFull(false);
+  });
+  // 펼친 화면에서 빠져나올 길은 늘 있어야 한다. 닫기 단추를 못 찾아도 Esc.
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('trendCard').classList.contains('chart-full')) toggleTrendFull(false);
+  });
   $('trendRsi').addEventListener('change', drawTrendChart);
   $('trendMacd').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {

@@ -182,6 +182,22 @@
   .metric.hl{background:var(--accent-weak);border-color:#c9d3f7}
 
   /* ── 차트 ── */
+  /*
+   * 차트를 눌러 화면 가득 펼친다. 브라우저의 진짜 전체화면(requestFullscreen)
+   * 대신 화면을 덮는 방식을 쓴다 — iOS 사파리는 임의 요소의 전체화면을 받아
+   * 주지 않아서, 정작 좁은 화면에서만 안 되는 기능이 되기 때문이다.
+   */
+  .card.chart-full{
+    position:fixed;inset:0;z-index:60;margin:0;border-radius:0;
+    overflow:auto;padding:14px 16px;box-shadow:none;
+  }
+  body.no-scroll{overflow:hidden}
+  #trendChart{cursor:zoom-in}
+  .chart-full #trendChart{cursor:zoom-out}
+  #trendFullClose{display:none}
+  .chart-full #trendFullClose{
+    display:inline-flex;position:sticky;top:0;float:right;margin-left:8px;
+  }
   .chart{display:block;overflow:visible}
   .chart .grid{stroke:#e8ecef;stroke-width:1}
   .chart .axis{font-size:10.5px;fill:#8a939c;font-family:inherit}
@@ -796,10 +812,15 @@
       </div>
 
       <div class="card" id="trendCard">
-        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="trendBadgeLine"></span></h2>
+        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="trendBadgeLine"></span>
+          <button class="btn sm" id="trendFullClose" type="button">✕ 닫기</button>
+        </h2>
         <details class="help">
           <summary>이 그래프를 읽는 법</summary>
           <div class="body">
+            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다
+            (Esc 로도 닫힙니다). 펼친 채로도 종목·기간·체크박스를 그대로 쓸 수 있습니다.</p>
+
             <p>종가와 이동평균선(<b>20·60일</b>)을 함께 그립니다. 위 <b>추세</b> 칸의 배지가
             어떤 모양에서 나온 것인지 눈으로 확인하는 용도입니다.</p>
             <p>5일선과 120일선은 <b>계산에는 쓰지만 그리지는 않습니다.</b> 5일선은 종가에
