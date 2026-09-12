@@ -287,10 +287,9 @@
 
 <div class="wrap">
   <div id="guestBar" class="guest-bar" hidden>
-    <span class="g-msg"><b>로그인해야 저장됩니다.</b>
-      지금 입력하는 내용은 이 화면에서만 쓰이고 <b>새로고침하면 사라집니다</b>.
-      <b>오른쪽 위 Google로 로그인</b> 을 누르면 계정에 저장되고, 다른 기기에서도
-      이어서 볼 수 있습니다.</span>
+    <span class="g-msg"
+      ><b>로그인해야 저장됩니다.</b> 지금 입력한 내용은 <b>새로고침하면 사라집니다</b> — 오른쪽 위 <b>Google로 로그인</b>.</span
+    >
   </div>
 
   <nav class="tabs">
@@ -3642,13 +3641,23 @@ function renderGuestBar(user) {
   if (user) return;
 
   const msg = bar.querySelector('.g-msg');
+  /*
+   * 오류 문구로 덮어쓰기 전에 원래 문구를 챙겨 둔다. 예전에는 덮어쓰기만 하고
+   * 되돌리는 쪽이 없어서, 한 번 오류가 나면 그 뒤로는 평상시 안내가 영영
+   * 돌아오지 않았다.
+   */
+  if (msg.dataset.plain === undefined) msg.dataset.plain = msg.innerHTML;
+
   if (cloud.error) {
     bar.classList.add('err');
-    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> ' +
-      '로그인 기능을 불러오지 못했습니다 — 입력한 내용은 새로고침하면 사라집니다. ' +
-      '(' + cloud.error + ')';
+    // 한 줄로 둔다. 원인 문자열은 길이가 제각각이라 붙이면 줄이 넘치므로 tooltip 으로.
+    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> 로그인 기능을 불러오지 못해 '
+      + '<b>새로고침하면 사라집니다</b>.';
+    msg.title = '원인: ' + cloud.error;
   } else {
     bar.classList.remove('err');
+    msg.innerHTML = msg.dataset.plain;
+    msg.removeAttribute('title');
   }
 }
 

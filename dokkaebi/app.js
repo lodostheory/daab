@@ -395,13 +395,23 @@ function renderGuestBar(user) {
   if (user) return;
 
   const msg = bar.querySelector('.g-msg');
+  /*
+   * 오류 문구로 덮어쓰기 전에 원래 문구를 챙겨 둔다. 예전에는 덮어쓰기만 하고
+   * 되돌리는 쪽이 없어서, 한 번 오류가 나면 그 뒤로는 평상시 안내가 영영
+   * 돌아오지 않았다.
+   */
+  if (msg.dataset.plain === undefined) msg.dataset.plain = msg.innerHTML;
+
   if (cloud.error) {
     bar.classList.add('err');
-    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> ' +
-      '로그인 기능을 불러오지 못했습니다 — 입력한 내용은 새로고침하면 사라집니다. ' +
-      '(' + cloud.error + ')';
+    // 한 줄로 둔다. 원인 문자열은 길이가 제각각이라 붙이면 줄이 넘치므로 tooltip 으로.
+    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> 로그인 기능을 불러오지 못해 '
+      + '<b>새로고침하면 사라집니다</b>.';
+    msg.title = '원인: ' + cloud.error;
   } else {
     bar.classList.remove('err');
+    msg.innerHTML = msg.dataset.plain;
+    msg.removeAttribute('title');
   }
 }
 
