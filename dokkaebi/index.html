@@ -125,6 +125,9 @@
 
   /* ── 폼 ── */
   label.f{display:block;font-size:12px;font-weight:600;color:var(--muted);margin-bottom:4px}
+  /* 결과를 크게 좌우해서 한 번쯤 들여다봐야 하는 칸. 라벨이 전부 같은 흐린
+     회색이라 굵기만 올려서는 12px 에서 차이가 안 보이므로 색도 함께 올린다. */
+  label.f.strong{font-weight:750;color:var(--ink)}
   input[type=text],input[type=number],input[type=date],select,textarea{
     font-family:inherit;font-size:14px;padding:8px 10px;border:1px solid #c6ccd3;border-radius:8px;
     background:#fff;color:var(--ink);outline:none;width:100%;
@@ -345,7 +348,7 @@
         <details class="help">
   <summary>상대 밴드와 절대 밴드의 차이</summary>
   <div class="body">
-    <p><b>상대 밴드</b>는 "목표 대비 ○○% 벗어나면 실행"(목표 15% → 25% 밴드면 11.25~18.75%),
+    <p><b>상대 밴드</b>는 "목표 대비 ○○% 벗어나면 실행"(목표 15% → 10% 밴드면 13.5~16.5%),
     <b>절대 밴드</b>는 "○○%p 벗어나면 실행"입니다. 목표비중이 제각각인 개별종목에는 상대 밴드가 적합합니다.
     <b>0으로 두면 해당 기준은 사용하지 않습니다.</b></p>
   </div>
@@ -371,8 +374,8 @@
             </select>
           </div>
           <div class="field">
-            <label class="f" for="relBand">상대 밴드 (%)</label>
-            <input type="number" id="relBand" value="25" min="0" max="200" step="5">
+            <label class="f strong" for="relBand">상대 밴드 (%)</label>
+            <input type="number" id="relBand" value="10" min="0" max="200" step="5">
           </div>
           <div class="field">
             <label class="f" for="absBand">절대 밴드 (%p)</label>
@@ -380,7 +383,7 @@
           </div>
           <div class="field">
             <label class="f" for="minHold">최소 간격(거래일)</label>
-            <input type="number" id="minHold" value="0" min="0" max="250" step="1">
+            <input type="number" id="minHold" value="1" min="0" max="250" step="1">
           </div>
         </div>
       </div>
@@ -400,7 +403,7 @@
         </details>
         <div class="fields">
           <div class="field">
-            <label class="f" for="capital">초기 자본(원)</label>
+            <label class="f strong" for="capital">초기 자본(원)</label>
             <input type="text" id="capital" inputmode="numeric" value="10,000,000" autocomplete="off" class="num-in">
           </div>
           <div class="field">
@@ -472,8 +475,8 @@
           <input type="number" id="kellyShrink" value="0.2" min="0" max="0.9" step="0.05">
         </div>
         <div class="field">
-          <label class="f" for="kellyMax">최대 주식비중(%)</label>
-          <input type="number" id="kellyMax" value="100" min="10" max="100" step="5">
+          <label class="f strong" for="kellyMax">최대 주식비중(%)</label>
+          <input type="number" id="kellyMax" value="50" min="10" max="100" step="5">
         </div>
         <div class="field">
           <label class="f" for="kellyPeriod">추정 기간</label>

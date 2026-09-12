@@ -199,8 +199,8 @@ export const DEFAULT_RULE = {
   mode: 'band',      // 'none' | 'periodic' | 'band' | 'both'
   period: 'monthly', // 점검 주기 (periodic/both에서 사용)
   absBand: 0,        // %p — 0이면 사용 안 함
-  relBand: 25,       // %
-  minHoldDays: 0,    // 최소 재실행 간격(거래일)
+  relBand: 10,       // %
+  minHoldDays: 1,    // 최소 재실행 간격(거래일)
 };
 
 /**

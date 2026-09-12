@@ -146,7 +146,7 @@ const state = {
   holdings: [],        // [{code, weight}]  weight = 목표비중(%)
   cashWeight: 40,
   capital: 10000000,
-  rule: { mode: 'band', period: 'monthly', absBand: 0, relBand: 25, minHoldDays: 0 },
+  rule: { mode: 'band', period: 'monthly', absBand: 0, relBand: 10, minHoldDays: 1 },
   costs: { ...DEFAULT_COSTS },
   cashYieldPct: 3.0,
   backPeriod: 'all',   // 백테스트 기간 프리셋 ('custom' 일 때만 아래 날짜를 쓴다)
@@ -159,7 +159,7 @@ const state = {
   // 값이라 추세 차트의 마지막 막대를 흐리게 그리고, 급증 판정에서는 뺀다.
   live: { shares: {}, prices: {}, prevClose: {}, volume: {}, cash: 4000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
-  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 100,
+  kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
            period: 'all', startDate: '', endDate: '' },
 };
 
@@ -1594,7 +1594,7 @@ function collectKellyConfig() {
     fraction: kellyFractionValue(),
     rfPct: Number($('kellyRf').value) || 0,
     shrink: Number($('kellyShrink').value) || 0,
-    maxPct: Number($('kellyMax').value) || 100,
+    maxPct: Number($('kellyMax').value) || 50,
     period: $('kellyPeriod').value,
     startDate: $('kellyStart').value,
     endDate: $('kellyEnd').value,
@@ -1688,7 +1688,17 @@ function renderKelly() {
     verdict += `<b style="color:var(--warn)">주식비중이 상한(${k.maxPct}%)에 걸려 비례 축소됐습니다</b> — ` +
       `원래 계산값은 레버리지를 요구합니다. 상한에 걸린 탓에 "성장률 ${pct(keep, 0)} 유지" 같은 ` +
       `켈리 비율의 이론 항등식은 여기서 성립하지 않으며, <b>실제로는 전체 켈리 대비 초과성장률 ` +
-      `${pct(res.retention, 0)} · 변동성 ${pct(res.volRatio, 0)}</b> 입니다.`;
+      `${pct(res.retention, 0)} · 변동성 ${pct(res.volRatio, 0)}</b> 입니다. ` +
+      /*
+       * 상한에 걸리면 비례 축소가 켈리 비율을 그대로 상쇄한다 —
+       *   f·c·(상한 / Σf·c) = f·(상한 / Σf)
+       * 로 c 가 약분되어 사라진다. 그래서 비율을 하프에서 쿼터로 낮춰도 비중이
+       * 한 칸도 움직이지 않는다. 맞는 계산이지만 화면만 보면 칸이 고장 난 것처럼
+       * 보이므로, 왜 안 움직이는지 여기서 밝혀 둔다.
+       */
+      `이 상태에서는 <b>켈리 비율을 바꿔도 비중이 그대로입니다</b> — 상한이 먼저 걸려 ` +
+      `켈리 비율이 하는 일이 없기 때문입니다. 비중을 실제로 줄이려면 최대 주식비중을 ` +
+      `내리고, 늘리려면 올리세요.`;
   } else {
     verdict += `전체 켈리 대비 초과성장률 <b>${pct(res.retention, 0)}</b>를 유지하면서 ` +
       `변동성은 <b>${pct(res.volRatio, 0)}</b> 수준으로 낮춥니다.`;
