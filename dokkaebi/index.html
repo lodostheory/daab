@@ -91,11 +91,28 @@
     box-shadow:0 0 0 3px rgba(59,91,219,.30);
   }
   nav.tabs button.cta:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  /*
+   * '이론 설명'은 ①~④ 와 갈래가 다르다 — 넷은 오늘 무엇을 할지 정하는
+   * 작업 순서이고, 이건 아무 때나 펼쳐 보는 읽을거리다. 번호를 붙일 수
+   * 없는 이유가 그것이라, 흐리게 두고 가는 선으로 갈라 놓는다.
+   */
+  nav.tabs button.ref{
+    color:#a2abb4;font-weight:500;
+    margin-left:6px;padding-left:15px;border-left:1px solid var(--line);
+  }
+  nav.tabs button.ref:hover{color:var(--muted)}
+  /* 펼쳐 둔 동안에도 ①~④ 만큼 짙어지지는 않는다. 갈래가 다르다는 표시가
+     탭을 누르는 순간 사라지면 애초에 갈라 놓은 뜻이 없다. */
+  nav.tabs button.ref.on{color:var(--muted);border-bottom-color:#bcc4cd}
+  /* 그림문자는 글자색이 먹지 않아 제 색으로 튄다. 투명도로 눌러야 흐려진다. */
+  nav.tabs button.ref .bk{opacity:.55;margin-right:5px;font-size:13px}
+  nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
   /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 하필 맨 오른쪽 ④ 가
      잘려 나가면 단추로 만든 뜻이 없어지므로, 좁을 때는 여백을 조인다. */
   @media (max-width:520px){
     nav.tabs button{padding:10px 8px;font-size:13px}
     nav.tabs button.cta{padding:7px 11px;margin:0 1px}
+    nav.tabs button.ref{margin-left:3px;padding-left:9px}
   }
 
   /* ── 패널 ── */
@@ -261,7 +278,7 @@
     <button data-tab="kelly">② 켈리 비중</button>
     <button data-tab="back">③ 백테스트</button>
     <button data-tab="signal" class="cta">④ 리밸런싱</button>
-    <button data-tab="about">이론 설명</button>
+    <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
   </nav>
 
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
