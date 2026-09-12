@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>도깨비 리밸런서 — 새넌의 도깨비 × 한국 개별주</title>
+<link rel="icon" type="image/png" href="./logo.png">
+<link rel="apple-touch-icon" href="./logo.png">
 <meta name="description" content="섀넌의 도깨비(Shannon's Demon) 변동성 수확 전략을 한국 개별종목에 적용하는 백테스트·리밸런싱 알림 도구">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%83%8F%3C/text%3E%3C/svg%3E">
 <style>
@@ -28,7 +30,10 @@
   /* ── 헤더 ── */
   header{background:linear-gradient(135deg,#232a3d,#3b4a75);color:#fff;padding:22px 0 20px;margin-bottom:18px}
   .brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-  .brand h1{font-size:22px;font-weight:800;letter-spacing:-.3px}
+  .brand h1{font-size:22px;font-weight:800;letter-spacing:-.3px;display:flex;align-items:center;gap:9px}
+  /* width/height 를 마크업에 박아 두어 그림이 늦게 와도 글자가 튀지 않는다.
+     원본이 1254px 이라 256px 로 줄여 넣었다 — 40px 로 쓰면서 1.2MB 를 받을 이유가 없다. */
+  .brand h1 .logo{width:40px;height:40px;display:block;flex:none}
   .brand .sub{font-size:13px;opacity:.82;margin-top:3px}
   .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
   .badge.demo{background:#fde8c8;color:#8a5a10}
@@ -250,6 +255,7 @@
 
   @media (max-width:640px){
     .brand h1{font-size:19px}
+    .brand h1 .logo{width:32px;height:32px}
     .bar-row{grid-template-columns:60px 1fr 76px}
     .metric .v{font-size:17px}
   }
@@ -261,7 +267,7 @@
   <div class="wrap">
     <div class="brand">
       <div>
-        <h1>🃏 도깨비 리밸런서</h1>
+        <h1><img src="./logo.png" class="logo" alt="" width="40" height="40"> 도깨비 리밸런서</h1>
         <div class="sub">새넌의 도깨비(Shannon's Demon) · 한국 개별종목 변동성 수확 백테스트 &amp; 리밸런싱 알림</div>
       </div>
       <div class="spacer"></div>
