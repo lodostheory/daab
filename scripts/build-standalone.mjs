@@ -78,10 +78,34 @@ async function main() {
     `globalThis.__DOKKAEBI_UNIVERSE__ = ${JSON.stringify(universe.stocks)};\n\n` +
     parts.join('\n\n');
 
+  /*
+   * 로고는 상대경로로 걸려 있어 file:// 로 열면 404 가 된다. 단일 파일로 쓰는 게
+   * 이 빌드의 뜻이므로 data URI 로 심어 넣는다. (데이터 파일은 없으면 데모로
+   * 자연스럽게 넘어가지만, 그림은 깨진 아이콘이 그대로 보인다.)
+   */
+  const logo = await readFile(path.join(APP, 'logo.png'));
+  const logoUri = 'data:image/png;base64,' + logo.toString('base64');
+
   const tag = '<script type="module" src="./app.js"></script>';
   if (!html.includes(tag)) throw new Error('index.html에서 모듈 script 태그를 찾지 못했습니다.');
 
-  const out = html.replace(
+  /*
+   * 그림은 **한 벌만** 심는다. 세 군데(파비콘·애플아이콘·헤더 <img>)에 그대로
+   * 넣으면 같은 92KB 가 base64 로 세 번 들어가 파일이 270KB 쯤 헛되이 불어난다.
+   * 눈에 보이는 <img> 에만 넣고, 아이콘 두 개는 그 src 를 script 로 받아 쓴다
+   * (아이콘까지 script 로 미루면 깨진 아이콘이 잠깐 보이는 일은 없다).
+   */
+  const withLogo = html
+    .replace('<img src="./logo.png"', `<img src="${logoUri}"`)
+    .replace('<link rel="icon" type="image/png" href="./logo.png">', '<link rel="icon" type="image/png">')
+    .replace('<link rel="apple-touch-icon" href="./logo.png">',
+      '<link rel="apple-touch-icon">\n<script>addEventListener("DOMContentLoaded",function(){'
+      + 'var i=document.querySelector("h1 img.logo");if(!i)return;'
+      + 'document.querySelectorAll(\'link[rel="icon"],link[rel="apple-touch-icon"]\')'
+      + '.forEach(function(l){l.href=i.src;});});</script>');
+
+  const out = withLogo
+    .replace(
     tag,
     `<script type="module">\n${bundle}\n</script>`
   ).replace(
