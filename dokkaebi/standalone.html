@@ -73,31 +73,13 @@
   .guest-bar.err b{color:#7a2820}
 
   /* ── 탭 ── */
-  nav.tabs{display:flex;gap:4px;align-items:center;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
+  nav.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:18px;overflow-x:auto}
   nav.tabs button{
     background:none;border:0;padding:11px 16px;font-size:14px;font-weight:600;color:var(--muted);
     cursor:pointer;border-bottom:2.5px solid transparent;white-space:nowrap;font-family:inherit;
   }
   nav.tabs button:hover{color:var(--ink)}
   nav.tabs button.on{color:var(--accent);border-bottom-color:var(--accent)}
-  /*
-   * ③ 리밸런싱만 색을 채운 단추로 둔다. 나머지 넷은 '보는' 탭이고 이것만
-   * '오늘 무엇을 사고 팔지'가 나오는 탭이라, 글자 크기로는 그 차이가 안 보인다.
-   * 밑줄 대신 테두리 링으로 선택 표시를 한다 — 알약 모양에는 밑줄이 안 어울리고,
-   * 색이 이미 차 있어 글자색을 바꿔서는 지금 이 탭인지 알 수 없다.
-   */
-  nav.tabs button.cta{
-    background:var(--accent);color:#fff;border-radius:999px;padding:8px 15px;
-    margin:0 2px;border-bottom-color:transparent;align-self:center;
-  }
-  nav.tabs button.cta:hover{background:#2f4bc0;color:#fff}
-  /* 지금 이 탭일 때는 색을 한 단계 더 눌러 담고 테두리 링을 두른다.
-     --accent-weak 로 링을 그렸더니 배경과 거의 같은 색이라 켜짐/꺼짐이 구별되지 않았다. */
-  nav.tabs button.cta.on{
-    background:#27409f;color:#fff;border-bottom-color:transparent;
-    box-shadow:0 0 0 3px rgba(59,91,219,.30);
-  }
-  nav.tabs button.cta:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   /*
    * '이론 설명'은 ①~④ 와 갈래가 다르다 — 넷은 오늘 무엇을 할지 정하는
    * 작업 순서이고, 이건 아무 때나 펼쳐 보는 읽을거리다. 번호를 붙일 수
@@ -114,11 +96,10 @@
   /* 그림문자는 글자색이 먹지 않아 제 색으로 튄다. 투명도로 눌러야 흐려진다. */
   nav.tabs button.ref .bk{opacity:.55;margin-right:5px;font-size:13px}
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
-  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가는데
-     단추로 만든 ③ 까지 넘어가면 뜻이 없어지므로, 좁을 때는 여백을 조인다. */
+  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가므로
+     좁을 때는 여백을 조여 되도록 다 들어가게 한다. */
   @media (max-width:520px){
     nav.tabs button{padding:10px 8px;font-size:13px}
-    nav.tabs button.cta{padding:7px 11px;margin:0 1px}
     nav.tabs button.ref{margin-left:3px;padding-left:9px}
   }
 
@@ -302,7 +283,7 @@
   <nav class="tabs">
     <button data-tab="port" class="on">① 포트폴리오</button>
     <button data-tab="kelly">② 켈리 비중</button>
-    <button data-tab="signal" class="cta">③ 리밸런싱</button>
+    <button data-tab="signal">③ 리밸런싱</button>
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
   </nav>
