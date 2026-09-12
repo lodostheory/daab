@@ -11,7 +11,7 @@ import {
 import { lineChart, stackedArea, barChart, LEVEL_COLOR } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
 import {
-  trendState, withLivePrice, trendBadges, smaSeries, MA_PERIODS,
+  trendState, withLivePrice, trendBadges, smaSeries,
   supportResistance, volumeStats,
 } from './indicators.js';
 import { cloud } from './auth.js';
@@ -394,17 +394,14 @@ function renderGuestBar(user) {
   bar.hidden = !!user;
   if (user) return;
 
-  const btn = $('guestSignIn');
   const msg = bar.querySelector('.g-msg');
   if (cloud.error) {
     bar.classList.add('err');
     msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> ' +
       '로그인 기능을 불러오지 못했습니다 — 입력한 내용은 새로고침하면 사라집니다. ' +
       '(' + cloud.error + ')';
-    if (btn) btn.disabled = true;
   } else {
     bar.classList.remove('err');
-    if (btn) btn.disabled = false;
   }
 }
 
@@ -469,10 +466,14 @@ function renderAuth(user) {
   } else {
     box.hidden = true;
     inBtn.hidden = false;
-    if (cloud.error) {
-      inBtn.disabled = true;
-      inBtn.title = cloud.error;
-    }
+    /*
+     * 로그인 단추는 이제 헤더의 이것 하나뿐이다(안내 바에 있던 같은 단추는
+     * 없앴다). 그래서 한 번 잠그면 반드시 풀어 주는 쪽도 있어야 한다 —
+     * 없애기 전에는 안내 바 쪽이 그 일을 하고 있었다.
+     */
+    inBtn.disabled = !!cloud.error;
+    if (cloud.error) inBtn.title = cloud.error;
+    else inBtn.removeAttribute('title');
   }
 }
 
@@ -489,7 +490,6 @@ async function setupAuth() {
     }
   });
 
-  $('guestSignIn').addEventListener('click', () => $('signInBtn').click());
 
   $('signOutBtn').addEventListener('click', async () => {
     clearTimeout(cloudTimer);
@@ -1100,6 +1100,14 @@ function refreshTrends(seriesMap) {
 const MA_COLOR = { 5: '#e8590c', 20: '#c0392b', 60: '#3b5bdb', 120: '#1f7a4d' };
 
 /*
+ * 차트에 그리는 이평선. 지표가 쓰는 MA_PERIODS(5·20·60·120) 와 **일부러 다르다.**
+ * 정배열 판정은 네 선을 다 봐야 하므로 계산은 그대로 두고, 그림에서만 5일선과
+ * 120일선을 뺐다 — 5일선은 종가에 거의 붙어 다녀 선이 하나 더 있는 값을 못 하고,
+ * 120일선은 6개월 창에서 거의 직선이라 자리만 차지한다.
+ */
+const TREND_MA = [20, 60];
+
+/*
  * 이번 접속에서 실제로 시세를 받아 온 종목. state.live 는 통째로 저장됐다가
  * 다음에 열 때 되살아나므로, 저장된 거래량을 그대로 '오늘 장중 누적'이라고
  * 그리면 월요일 아침에 지난 금요일치 막대가 오늘 것인 양 서 있게 된다.
@@ -1167,7 +1175,7 @@ function drawTrendChart() {
 
   // 이평은 '전체'로 구한 뒤 자른다. 잘라 놓고 구하면 앞부분이 사라진다 —
   // 최근 60일만 보려는데 120일선이 통째로 없어지는 일이 생긴다.
-  const full = MA_PERIODS.map((p) => ({ p, v: smaSeries(closes, p) }));
+  const full = TREND_MA.map((p) => ({ p, v: smaSeries(closes, p) }));
   const n = Number(pick.dataset.range || $('trendRange').value) || 120;
   const from = Math.max(0, closes.length - n);
 
@@ -1214,7 +1222,7 @@ function drawTrendChart() {
 
   $('trendLegend').innerHTML =
     `<span><i style="background:#98a2ad"></i>종가</span>`
-    + MA_PERIODS.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
+    + TREND_MA.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
     + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
     + (levels.some((l) => l.kind === 'resistance')
       ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>저항선</span>` : '')
