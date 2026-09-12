@@ -42,7 +42,7 @@ const kst = () => new Intl.DateTimeFormat('ko-KR', {
 
 export function parseConfig(raw) {
   if (!raw || !String(raw).trim()) {
-    throw new Error('DOKKAEBI_PORTFOLIO 가 비어 있습니다. 앱 ④ 탭의 "알림 설정 내보내기"로 만든 JSON을 넣으세요.');
+    throw new Error('DOKKAEBI_PORTFOLIO 가 비어 있습니다. 앱 ③ 탭의 "알림 설정 내보내기"로 만든 JSON을 넣으세요.');
   }
   let c;
   try { c = JSON.parse(raw); } catch (e) {
