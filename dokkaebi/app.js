@@ -12,7 +12,7 @@ import { lineChart, stackedArea, barChart, LEVEL_COLOR } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
 import {
   trendState, withLivePrice, trendBadges, smaSeries,
-  supportResistance, volumeStats,
+  supportResistance, volumeStats, rsi, macd,
 } from './indicators.js';
 import { cloud } from './auth.js';
 
@@ -1205,11 +1205,50 @@ function drawTrendChart() {
   // 거래량 막대 색 — 그날 올랐으면 빨강, 내렸으면 파랑 (국내 관행)
   const up = closes.map((v, i) => (i === 0 ? null : v >= closes[i - 1]));
 
+  /*
+   * RSI·MACD 는 **전체**로 계산한 뒤 자른다. 잘라 놓고 구하면 6개월 창에서
+   * RSI 앞 14칸과 MACD 앞 33칸이 통째로 비어 버린다(이평선과 같은 이유다).
+   */
+  const rsiOn = $('trendRsi') && $('trendRsi').checked;
+  const macdOn = $('trendMacd') && $('trendMacd').checked;
+  const panels = [];
+  if (rsiOn) {
+    const r = rsi(closes, 14);
+    panels.push({
+      h: 0.20, name: 'RSI', domain: [0, 100],
+      fmt: (v) => v.toFixed(1),
+      lines: [{ values: r.slice(from), color: '#7048e8', width: 1.5, name: 'RSI(14)' }],
+      // 30 아래는 과매도, 70 위는 과매수로 흔히 본다. 눈금 대신 이 두 줄만 긋는다.
+      guides: [{ value: 70, label: '70' }, { value: 50, color: '#e9ecef' }, { value: 30, label: '30' }],
+    });
+  }
+  if (macdOn) {
+    const m = macd(closes);
+    panels.push({
+      h: 0.18, name: 'MACD', symmetric: true,
+      fmt: (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(1)),
+      bars: m.hist.slice(from),
+      // 0 위로 올라오면 단기가 장기를 앞지르는 중 — 국내 관행대로 빨강/파랑
+      barColor: (i, v) => (v >= 0 ? '#e03131' : '#1971c2'),
+      barOpacity: () => 0.75,
+      /*
+       * MACD 선과 신호선은 일부러 같이 그리지 않는다. 셋은 단위가 같아
+       * (히스토그램 = MACD − 신호선) 한 축에 얹는 것이 관행이지만, 실제로 재 보면
+       * 히스토그램이 칸의 16~29% 밖에 못 쓴다 — 정작 보자고 한 막대가 제일
+       * 안 보이게 된다. 막대만 두면 칸을 가득 쓴다.
+       */
+      guides: [{ value: 0, color: '#adb5bd', dash: false }],
+    });
+  }
+
+  // 패널이 늘면 그림이 눌리므로 그만큼 키운다
+  const baseH = vol ? 340 : 300;
+
   lineChart(host, {
     dates: dates.slice(from),
     format: wonShort,
     tipFormat: (v) => won(v) + '원',
-    height: vol ? 340 : 300,
+    height: baseH + panels.length * 90,
     series: [
       { name: '종가', color: '#98a2ad', values: winClose, width: 1.4 },
       ...full.map(({ p, v }) => ({
@@ -1217,6 +1256,7 @@ function drawTrendChart() {
       })),
     ],
     volume: vol ? { values: winVol, up: up.slice(from), partialLast: vol.partialLast } : null,
+    panels,
     levels,
   });
 
@@ -1227,7 +1267,9 @@ function drawTrendChart() {
     + (levels.some((l) => l.kind === 'resistance')
       ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>저항선</span>` : '')
     + (levels.some((l) => l.kind === 'support')
-      ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '');
+      ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '')
+    + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '')
+    + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>' : '');
 
   renderTrendVolNote(vol, sr, closes[closes.length - 1]);
 
@@ -1945,6 +1987,8 @@ async function init() {
   $('trendPick').addEventListener('change', drawTrendChart);
   $('trendRange').addEventListener('change', drawTrendChart);
   $('trendSR').addEventListener('change', drawTrendChart);
+  $('trendRsi').addEventListener('change', drawTrendChart);
+  $('trendMacd').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.

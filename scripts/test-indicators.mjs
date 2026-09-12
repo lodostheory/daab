@@ -1,7 +1,7 @@
 /* indicators.js 검증 — `node scripts/test-indicators.mjs` */
 import {
   sma, smaSeries, lastCross, bounceOffMa, trendState, withLivePrice, trendBadges, MA_PERIODS,
-  volumeStats, pivots, supportResistance,
+  volumeStats, pivots, supportResistance, ema, rsi, macd,
 } from '../dokkaebi/indicators.js';
 
 let pass = 0, fail = 0;
@@ -436,6 +436,125 @@ console.log('\n[9] 실데이터 — 삼성전자');
     } else {
       console.log('  (거래량 아직 수집 전 — 워크플로 실행 후 채워짐)');
     }
+  }
+}
+
+/* ───────────────── 10. ema ───────────────── */
+console.log('\n[10] ema — 지수이동평균');
+{
+  const v = [1, 2, 3, 4, 5, 6];
+  const e3 = ema(v, 3);
+  ok('앞부분은 null', e3[0] === null && e3[1] === null);
+  // 시작점은 앞 3개의 단순평균 = 2
+  ok('첫 값은 단순평균으로 앉힌다', near(e3[2], 2), String(e3[2]));
+  // k = 2/4 = 0.5 → 4*0.5 + 2*0.5 = 3
+  ok('그 다음부터 지수평활', near(e3[3], 3), String(e3[3]));
+  ok('계속 이어진다', near(e3[4], 4) && near(e3[5], 5), JSON.stringify(e3));
+  ok('길이가 원본과 같다', e3.length === v.length);
+
+  // 값이 죽 같으면 EMA 도 그 값에 머문다
+  const flat = new Array(20).fill(7);
+  ok('평평하면 그 값 그대로', ema(flat, 5).slice(4).every((x) => near(x, 7)));
+  ok('자료가 모자라면 전부 null', ema([1, 2], 5).every((x) => x === null));
+  ok('빈 배열도 터지지 않는다', ema([], 5).length === 0);
+}
+
+/* ───────────────── 11. rsi ───────────────── */
+console.log('\n[11] rsi — 와일더 방식');
+{
+  // 끝까지 오르기만 하면 내린 날이 없다 → RS 가 무한대 → 100
+  const up = Array.from({ length: 40 }, (_, i) => 100 + i);
+  const ru = rsi(up, 14);
+  ok('내내 오르면 100', near(ru[ru.length - 1], 100), String(ru[ru.length - 1]));
+  const down = Array.from({ length: 40 }, (_, i) => 100 - i);
+  ok('내내 내리면 0', near(rsi(down, 14).at(-1), 0), String(rsi(down, 14).at(-1)));
+
+  /*
+   * 같은 폭으로 오르내리면 평균상승과 평균하락이 거의 같아 50 언저리에 머문다.
+   * 정확히 50 은 아니다 — 와일더 평활은 마지막 날이 오른 날이냐 내린 날이냐에
+   * 따라 한쪽으로 조금 기운 채 끝난다. 그래서 '한 점이 50'이 아니라
+   * '띠 안에서 논다'로 확인한다.
+   */
+  const zig = [];
+  for (let i = 0; i < 40; i++) zig.push(100 + (i % 2 ? 1 : 0));
+  const rz = rsi(zig, 14).slice(-10);
+  ok('같은 폭으로 오르내리면 50 언저리에 머문다',
+    rz.every((x) => x > 45 && x < 55), JSON.stringify(rz.map((x) => x.toFixed(1))));
+
+  ok('앞 period 칸은 null', rsi(up, 14).slice(0, 14).every((x) => x === null));
+  ok('첫 값이 period 자리에서 나온다', rsi(up, 14)[14] !== null);
+  ok('길이가 원본과 같다', rsi(up, 14).length === up.length);
+  ok('자료가 모자라면 전부 null', rsi([1, 2, 3], 14).every((x) => x === null));
+
+  /*
+   * 널리 도는 예제 수열로 손계산과 맞춰 본다. 손으로 센 값은
+   *   상승합 3.34 / 하락합 1.40 → 평균 0.238571 / 0.100000
+   *   RS = 2.385714 → RSI = 100 − 100/3.385714 = 70.4641
+   * 이고, 다음 날(−0.28)까지 평활하면 66.2496 이다.
+   *
+   * 이 두 값이 '평활 계수를 EMA 것(2/(n+1))으로 잘못 쓴' 흔한 실수를 걸러낸다.
+   * 그렇게 쓰면 두 번째 값이 66.25 가 아니라 62.51 로 나온다.
+   */
+  const wilder = [
+    44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08,
+    45.89, 46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64,
+  ];
+  const rw = rsi(wilder, 14);
+  ok('손계산 첫 값 70.4641 과 맞는다', Math.abs(rw[14] - 70.4641) < 0.001, String(rw[14]));
+  ok('그 다음 값 66.2496 과 맞는다', Math.abs(rw[15] - 66.2496) < 0.001, String(rw[15]));
+  // EMA 계수를 썼다면 62.51 이 나온다 — 그 자리와 확실히 떨어져 있는지 본다
+  ok('EMA 계수(2/15)를 쓴 값(62.51)이 아니다', Math.abs(rw[15] - 62.51) > 3, String(rw[15]));
+
+  ok('모든 값이 0~100 사이', rsi(wilder, 14).filter((x) => x !== null).every((x) => x >= 0 && x <= 100));
+}
+
+/* ───────────────── 12. macd ───────────────── */
+console.log('\n[12] macd — 12/26/9');
+{
+  const v = Array.from({ length: 120 }, (_, i) => 100 + Math.sin(i / 7) * 10 + i * 0.2);
+  const m = macd(v);
+  ok('세 줄 다 원본 길이', m.macd.length === v.length && m.signal.length === v.length && m.hist.length === v.length);
+  ok('MACD 는 26번째부터', m.macd[24] === null && m.macd[25] !== null, `${m.macd[24]} / ${m.macd[25]}`);
+  ok('신호선은 MACD 보다 늦게 시작', m.signal.findIndex((x) => x !== null) > m.macd.findIndex((x) => x !== null));
+
+  // 히스토그램은 정의상 MACD − 신호선이다
+  const bad = m.hist.map((h, i) => (h === null ? 0 : Math.abs(h - (m.macd[i] - m.signal[i])))).filter((d) => d > 1e-12);
+  ok('히스토그램 = MACD − 신호선', bad.length === 0, String(bad.length));
+  ok('둘 다 있는 칸에서만 히스토그램이 나온다',
+    m.hist.every((h, i) => (h === null) === (m.macd[i] === null || m.signal[i] === null)));
+
+  // 죽 오르기만 하면 단기 EMA 가 장기 EMA 위에 있다 → MACD 양수
+  const rise = Array.from({ length: 80 }, (_, i) => 100 + i);
+  ok('내내 오르면 MACD 가 양수', macd(rise).macd.at(-1) > 0, String(macd(rise).macd.at(-1)));
+  ok('내내 내리면 MACD 가 음수', macd(rise.slice().reverse()).macd.at(-1) < 0);
+
+  // 평평하면 둘 다 0
+  const flat = new Array(80).fill(50);
+  const mf = macd(flat);
+  ok('평평하면 MACD 도 히스토그램도 0', near(mf.macd.at(-1), 0) && near(mf.hist.at(-1), 0),
+    `${mf.macd.at(-1)} / ${mf.hist.at(-1)}`);
+
+  ok('자료가 모자라면 전부 null', macd([1, 2, 3]).macd.every((x) => x === null));
+  ok('빈 배열도 터지지 않는다', macd([]).macd.length === 0);
+}
+
+/* ───────────────── 13. 실데이터 RSI·MACD ───────────────── */
+console.log('\n[13] 실데이터 — 삼성전자 RSI·MACD');
+{
+  const { readFile: rf } = await import('node:fs/promises');
+  const raw = await rf('dokkaebi/data/prices/005930.json', 'utf8').then(JSON.parse).catch(() => null);
+  if (!raw) console.log('  (시세 파일 없음 — 건너뜀)');
+  else {
+    const r = rsi(raw.close, 14).filter((x) => x !== null);
+    ok('RSI 가 전부 0~100 사이', r.every((x) => x >= 0 && x <= 100),
+      `${Math.min(...r).toFixed(1)} ~ ${Math.max(...r).toFixed(1)}`);
+    ok('RSI 가 한 값에 붙박이지 않는다', new Set(r.map((x) => x.toFixed(0))).size > 20);
+
+    const m = macd(raw.close);
+    const h = m.hist.filter((x) => x !== null);
+    ok('히스토그램에 양수와 음수가 모두 있다', h.some((x) => x > 0) && h.some((x) => x < 0));
+    ok('MACD 가 종가 대비 지나치게 크지 않다',
+      Math.max(...m.macd.filter((x) => x !== null).map(Math.abs)) < raw.close.at(-1) * 0.5);
   }
 }
 

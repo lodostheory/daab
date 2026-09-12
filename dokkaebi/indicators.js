@@ -413,3 +413,108 @@ export function supportResistance(closes, o = {}) {
   out.resistance = pick(levels.filter((l) => l.price >= price));
   return out;
 }
+
+/* ══════════════════════ RSI · MACD ══════════════════════ */
+
+/**
+ * 지수이동평균. 앞 period 개의 단순평균으로 시작한다.
+ *
+ * 첫 값 하나로 시작하는 구현도 흔하지만, 그러면 초반 수십 개가 그 한 값에
+ * 끌려다닌다. 단순평균으로 앉히면 빨리 제자리를 찾는다.
+ * 자료가 모자라는 앞부분은 null 이라 차트에서 선이 늦게 시작한다.
+ */
+export function ema(values, period) {
+  const out = new Array(values.length).fill(null);
+  if (period < 1 || values.length < period) return out;
+
+  let sum = 0;
+  for (let i = 0; i < period; i++) {
+    if (!Number.isFinite(values[i])) return out;   // 앞부분이 비면 시작점을 못 잡는다
+    sum += values[i];
+  }
+  let prev = sum / period;
+  out[period - 1] = prev;
+
+  const k = 2 / (period + 1);
+  for (let i = period; i < values.length; i++) {
+    const v = values[i];
+    if (!Number.isFinite(v)) { out[i] = null; continue; }
+    prev = v * k + prev * (1 - k);
+    out[i] = prev;
+  }
+  return out;
+}
+
+/**
+ * RSI — 와일더 방식.
+ *
+ * 오른 날의 상승폭 평균과 내린 날의 하락폭 평균을 견준다.
+ *   RS = 평균상승 / 평균하락,  RSI = 100 − 100/(1+RS)
+ * 첫 평균은 period 일의 단순평균, 이후는 와일더 평활
+ *   평균 = (직전평균 × (period−1) + 오늘값) / period
+ * 이다. 흔히 쓰는 EMA(period) 와는 계수가 달라서(1/period vs 2/(period+1))
+ * 섞으면 값이 눈에 띄게 어긋난다.
+ *
+ * 내린 날이 하나도 없으면 RS 가 무한대라 RSI 는 100 이다. 0 으로 나누는 꼴을
+ * 피하려고 따로 잡아 준다. 반대로 오른 날이 없으면 0.
+ */
+export function rsi(closes, period = 14) {
+  const out = new Array(closes.length).fill(null);
+  if (period < 1 || closes.length <= period) return out;
+
+  let gain = 0, loss = 0;
+  for (let i = 1; i <= period; i++) {
+    if (!Number.isFinite(closes[i]) || !Number.isFinite(closes[i - 1])) return out;
+    const d = closes[i] - closes[i - 1];
+    if (d >= 0) gain += d; else loss -= d;
+  }
+  let avgG = gain / period;
+  let avgL = loss / period;
+  const level = () => (avgL === 0 ? (avgG === 0 ? 50 : 100) : 100 - 100 / (1 + avgG / avgL));
+  out[period] = level();
+
+  for (let i = period + 1; i < closes.length; i++) {
+    if (!Number.isFinite(closes[i]) || !Number.isFinite(closes[i - 1])) { out[i] = null; continue; }
+    const d = closes[i] - closes[i - 1];
+    avgG = (avgG * (period - 1) + (d > 0 ? d : 0)) / period;
+    avgL = (avgL * (period - 1) + (d < 0 ? -d : 0)) / period;
+    out[i] = level();
+  }
+  return out;
+}
+
+/**
+ * MACD — 빠른 EMA 와 느린 EMA 의 차, 그리고 그 차의 EMA(신호선).
+ * 히스토그램은 둘의 간격이다: 0 위로 올라오면 단기가 장기를 앞지르는 중이다.
+ *
+ * 신호선은 MACD 선이 **생긴 뒤부터** 세어야 한다. null 을 0 으로 채워 넣고
+ * 평균을 내면 신호선이 한참 눌린 채 시작해 히스토그램에 가짜 봉우리가 생긴다.
+ *
+ * @returns {{macd:(number|null)[], signal:(number|null)[], hist:(number|null)[]}}
+ */
+export function macd(closes, o = {}) {
+  const { fast = 12, slow = 26, signal = 9 } = o;
+  const n = closes.length;
+  const out = {
+    macd: new Array(n).fill(null),
+    signal: new Array(n).fill(null),
+    hist: new Array(n).fill(null),
+  };
+
+  const ef = ema(closes, fast);
+  const es = ema(closes, slow);
+  for (let i = 0; i < n; i++) {
+    if (Number.isFinite(ef[i]) && Number.isFinite(es[i])) out.macd[i] = ef[i] - es[i];
+  }
+
+  // MACD 가 시작되는 자리부터 잘라 신호선을 구한 뒤, 제자리에 되돌려 놓는다
+  const from = out.macd.findIndex((v) => Number.isFinite(v));
+  if (from < 0) return out;
+  const sig = ema(out.macd.slice(from), signal);
+  for (let i = 0; i < sig.length; i++) {
+    if (!Number.isFinite(sig[i])) continue;
+    out.signal[from + i] = sig[i];
+    out.hist[from + i] = out.macd[from + i] - sig[i];
+  }
+  return out;
+}
