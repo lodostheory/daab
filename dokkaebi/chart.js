@@ -76,8 +76,29 @@ export function lineChart(host, o) {
    * 단위가 전혀 달라 한 축에 얹을 수 없지만, 같은 x축을 나눠 써야
    * '이 날 이만큼 오르며 이만큼 거래됐다'가 한눈에 읽힌다.
    */
-  const vol = o.volume && Array.isArray(o.volume.values) ? o.volume : null;
   const levels = Array.isArray(o.levels) ? o.levels : [];
+
+  /*
+   * 가격 그림 아래에 쌓는 보조 패널. 거래량·RSI·MACD 가 모두 여기로 들어온다.
+   * 예전에는 거래량 전용 코드가 따로 있었는데, 지표가 늘 때마다 같은 뼈대를
+   * 베껴 쓰게 되므로 하나로 합쳤다 — o.volume 은 그 지름길로 남겨 둔다.
+   */
+  const panels = [];
+  if (o.volume && Array.isArray(o.volume.values)) {
+    const v = o.volume;
+    panels.push({
+      h: 0.22, fmt: fmtVol, name: '거래량', unit: '주',
+      bars: v.values,
+      // 오른 날 빨강, 내린 날 파랑. up 이 없으면 회색.
+      barColor: (i) => (v.up && v.up[i] != null ? (v.up[i] ? '#e03131' : '#1971c2') : '#adb5bd'),
+      // 장중 누적치인 마지막 칸은 아직 끝나지 않은 값이라 흐리게 둔다
+      barOpacity: (i) => (v.partialLast && i === v.values.length - 1 ? 0.35 : 0.5),
+      zeroBase: true, partialLast: v.partialLast,
+    });
+  }
+  for (const p of (Array.isArray(o.panels) ? o.panels : [])) {
+    if (p && (Array.isArray(p.bars) || (p.lines && p.lines.length))) panels.push(p);
+  }
 
   const W = Math.max(host.clientWidth || 720, 320);
   const H = height;
@@ -91,9 +112,23 @@ export function lineChart(host, o) {
   const levelLabel = (v) => (tight ? String(format(v)).replace(/원$/, '') : format(v));
   const iw = W - M.l - M.r;
   const ih = H - M.t - M.b;
-  const volH = vol ? Math.round(ih * 0.22) : 0;
-  const volGap = vol ? 12 : 0;
-  const ph = ih - volH - volGap;          // 가격 그림이 쓰는 높이
+
+  // 패널마다 제 몫의 높이를 떼어 주고, 사이에 12px 씩 띄운다
+  const PANEL_GAP = 12;
+  let used = 0;
+  for (const p of panels) {
+    p.height = Math.round(ih * (p.h || 0.2));
+    used += p.height + PANEL_GAP;
+  }
+  const ph = ih - used;                   // 가격 그림이 쓰는 높이
+  // 패널의 아래쪽 y 좌표를 미리 정해 둔다 (위에서부터 차례로)
+  let cursor = M.t + ph;
+  for (const p of panels) {
+    cursor += PANEL_GAP;
+    p.top = cursor;
+    p.bottom = cursor + p.height;
+    cursor = p.bottom;
+  }
 
   const svg = el('svg', { width: '100%', height: H, viewBox: `0 0 ${W} ${H}`, class: 'chart' }, host);
 
@@ -191,29 +226,86 @@ export function lineChart(host, o) {
     }
   }
 
-  // 거래량 막대 — 가격 그림 아래 자락에
-  if (vol) {
-    const vMax = vol.values.reduce((m, v) => (Number.isFinite(v) && v > m ? v : m), 1);
-    const base = M.t + ih;
-    // 막대 사이를 최소 0.6px 은 띄운다. 붙여 놓으면 한 덩어리로 보인다.
-    const bw = Math.max(1, (iw / Math.max(dates.length, 1)) - 0.6);
-    for (let i = 0; i < vol.values.length; i++) {
-      const v = vol.values[i];
-      if (!Number.isFinite(v) || v <= 0) continue;
-      const h = Math.max(0.8, (v / vMax) * volH);
-      const up = vol.up ? vol.up[i] : null;
-      el('rect', {
-        x: (x(i) - bw / 2).toFixed(2), y: (base - h).toFixed(2),
-        width: bw.toFixed(2), height: h.toFixed(2),
-        fill: up === null ? '#adb5bd' : (up ? '#e03131' : '#1971c2'),
-        // 장중 누적치인 마지막 칸은 아직 끝나지 않은 값이라 흐리게 둔다
-        opacity: vol.partialLast && i === vol.values.length - 1 ? 0.35 : 0.5,
+  /*
+   * 보조 패널. 값의 크기가 제각각(거래량은 수백만, RSI 는 0~100, MACD 는
+   * 종가 단위)이라 패널마다 제 축을 따로 잡는다.
+   */
+  const panelY = [];      // 패널별 y 변환 함수 — 나중에 툴팁에서도 쓴다
+  for (const p of panels) {
+    let lo = Infinity, hi = -Infinity;
+    const scan = (arr) => { for (const v of arr) { if (!Number.isFinite(v)) continue; if (v < lo) lo = v; if (v > hi) hi = v; } };
+    if (p.bars) scan(p.bars);
+    for (const ln of p.lines || []) scan(ln.values);
+    if (Array.isArray(p.domain)) { lo = p.domain[0]; hi = p.domain[1]; }
+    else {
+      if (!Number.isFinite(lo)) { lo = 0; hi = 1; }
+      if (p.zeroBase) lo = Math.min(0, lo);
+      // 0 을 가운데 두어야 읽히는 지표(MACD 히스토그램)는 위아래를 맞춘다
+      if (p.symmetric) { const m = Math.max(Math.abs(lo), Math.abs(hi)) || 1; lo = -m; hi = m; }
+      if (lo === hi) { lo -= 1; hi += 1; }
+      const pad = (hi - lo) * 0.08;
+      lo -= pad; hi += pad;
+    }
+    const py = (v) => p.bottom - ((v - lo) / (hi - lo || 1)) * p.height;
+    panelY.push(py);
+
+    // 패널 윗변 — 여기까지가 이 패널의 자리라는 표시
+    el('line', { x1: M.l, x2: M.l + iw, y1: p.top, y2: p.top, class: 'grid' }, svg);
+
+    // 기준선 (RSI 30/70, MACD 0 같은 것)
+    for (const g of p.guides || []) {
+      const gy = py(g.value);
+      if (gy < p.top - 0.5 || gy > p.bottom + 0.5) continue;
+      el('line', {
+        x1: M.l, x2: M.l + iw, y1: gy, y2: gy,
+        stroke: g.color || '#c8ced6', 'stroke-width': 1,
+        ...(g.dash === false ? {} : { 'stroke-dasharray': '3 3' }),
+      }, svg);
+      if (g.label) {
+        const t = el('text', { x: M.l - 8, y: gy + 3.5, class: 'axis', 'text-anchor': 'end' }, svg);
+        t.textContent = g.label;
+      }
+    }
+
+    // 막대
+    if (p.bars) {
+      const bw = Math.max(1, (iw / Math.max(dates.length, 1)) - 0.6);
+      const zeroY = py(Math.max(lo, Math.min(0, hi)));
+      for (let i2 = 0; i2 < p.bars.length; i2++) {
+        const v = p.bars[i2];
+        if (!Number.isFinite(v)) continue;
+        if (p.zeroBase && v <= 0) continue;
+        const vy = py(v);
+        const top = Math.min(vy, zeroY);
+        const hgt = Math.max(0.8, Math.abs(vy - zeroY));
+        el('rect', {
+          x: (x(i2) - bw / 2).toFixed(2), y: top.toFixed(2),
+          width: bw.toFixed(2), height: hgt.toFixed(2),
+          fill: p.barColor ? p.barColor(i2, v) : '#adb5bd',
+          opacity: p.barOpacity ? p.barOpacity(i2, v) : 0.6,
+        }, svg);
+      }
+    }
+
+    // 선
+    for (const ln of p.lines || []) {
+      let d = '', started = false;
+      for (let i2 = 0; i2 < ln.values.length; i2++) {
+        const v = ln.values[i2];
+        if (!Number.isFinite(v)) { started = false; continue; }
+        d += (started ? 'L' : 'M') + x(i2).toFixed(2) + ' ' + py(v).toFixed(2) + ' ';
+        started = true;
+      }
+      el('path', {
+        d, fill: 'none', stroke: ln.color, 'stroke-width': ln.width || 1.5,
+        'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+        ...(ln.dash ? { 'stroke-dasharray': ln.dash } : {}),
       }, svg);
     }
-    // 거래량 눈금은 위쪽 한 줄만. 여러 줄은 좁은 자락을 어지럽히기만 한다.
-    el('line', { x1: M.l, x2: M.l + iw, y1: base - volH, y2: base - volH, class: 'grid' }, svg);
-    const vl = el('text', { x: M.l - 8, y: base - volH + 4, class: 'axis', 'text-anchor': 'end' }, svg);
-    vl.textContent = fmtVol(vMax);
+
+    // 패널 이름 — 왼쪽 축 자리에 작게
+    const nm = el('text', { x: M.l - 8, y: p.top + 10, class: 'axis', 'text-anchor': 'end' }, svg);
+    nm.textContent = p.name || '';
   }
 
   // 선
@@ -264,10 +356,20 @@ export function lineChart(host, o) {
         html += `<span><i style="background:${s.color}"></i>${s.name} <b>${tipFormat(v)}</b></span>`;
       } else dots[k].setAttribute('opacity', 0);
     });
-    if (vol && Number.isFinite(vol.values[i])) {
-      const partial = vol.partialLast && i === vol.values.length - 1;
-      html += `<span><i style="background:#adb5bd"></i>거래량 `
-        + `<b>${fmtVol(vol.values[i])}주</b>${partial ? ' <em>장중</em>' : ''}</span>`;
+    // 보조 패널 값도 같은 날짜 칸에서 읽어 보여 준다
+    for (const p of panels) {
+      const fmt = p.fmt || ((v) => v.toFixed(2));
+      if (p.bars && Number.isFinite(p.bars[i])) {
+        const partial = p.partialLast && i === p.bars.length - 1;
+        const col = p.barColor ? p.barColor(i, p.bars[i]) : '#adb5bd';
+        html += `<span><i style="background:${col}"></i>${p.name || ''} `
+          + `<b>${fmt(p.bars[i])}${p.unit || ''}</b>${partial ? ' <em>장중</em>' : ''}</span>`;
+      }
+      for (const ln of p.lines || []) {
+        if (!Number.isFinite(ln.values[i])) continue;
+        html += `<span><i style="background:${ln.color}"></i>${ln.name || p.name || ''} `
+          + `<b>${fmt(ln.values[i])}${p.unit || ''}</b></span>`;
+      }
     }
     tip.innerHTML = html;
     tip.style.display = 'block';
