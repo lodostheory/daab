@@ -167,7 +167,7 @@ const state = {
    */
   cashTouched: false,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
-           period: 'all', startDate: '', endDate: '' },
+           period: '1y', startDate: '', endDate: '' },
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
