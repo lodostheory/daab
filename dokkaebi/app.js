@@ -157,8 +157,15 @@ const state = {
   // 기준가를 들고 있어야 고친 값에 맞춰 등락률이 따라 움직인다.
   // volume 은 '오늘 장 시작부터 지금까지' 누적 거래량이다. 아직 끝나지 않은
   // 값이라 추세 차트의 마지막 막대를 흐리게 그리고, 급증 판정에서는 뺀다.
-  live: { shares: {}, prices: {}, prevClose: {}, volume: {}, cash: 4000000 },
+  live: { shares: {}, prices: {}, prevClose: {}, volume: {}, cash: 10000000 },
   autoCash: true,      // 주수를 바꾸면 현금을 그만큼 자동으로 조정한다
+  /*
+   * 보유 현금을 사람이 직접 건드렸는가. 건드리기 전까지는 ① 초기 자본을 그대로
+   * 따라간다 — 처음 여는 사람이 ① 에 5천만원을 적어 놓고 ④ 로 갔을 때 400만원이
+   * 놓여 있으면 주문 지시서가 통째로 헛것이 되기 때문이다. 한 번 손대면(또는
+   * 주수를 넣어 현금이 실제 잔고를 뜻하게 되면) 다시는 따라가지 않는다.
+   */
+  cashTouched: false,
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
            period: 'all', startDate: '', endDate: '' },
 };
@@ -240,6 +247,7 @@ function syncPayload() {
     endDate: state.endDate,
     live: state.live,
     autoCash: state.autoCash,
+    cashTouched: state.cashTouched,
     kelly: state.kelly,
   };
 }
@@ -273,6 +281,14 @@ function replaceState(incoming = {}) {
     live: { ...d.live, ...(incoming.live || {}) },
     kelly: { ...d.kelly, ...(incoming.kelly || {}) },
   });
+  /*
+   * cashTouched 가 생기기 전에 저장된 설정에는 이 값이 없다. 그런 설정의
+   * 보유 현금은 사람이 넣어 둔 실제 잔고이므로 '이미 손댄 것'으로 본다 —
+   * false 로 두면 ① 초기 자본을 건드리는 순간 남의 잔고를 덮어쓴다.
+   */
+  if (incoming.cashTouched === undefined) {
+    state.cashTouched = Number.isFinite(incoming.live && incoming.live.cash);
+  }
   applyStateToInputs();
   renderPort();
   renderSignal();
@@ -665,6 +681,12 @@ async function updatePeriodBounds() {
 function collectConfig() {
   state.cashWeight = Number($('cashWeight').value) || 0;
   state.capital = parseNum($('capital').value) || 10000000;
+  // 아직 손대지 않은 보유 현금은 초기 자본을 그대로 따라간다
+  if (!state.cashTouched && state.live.cash !== state.capital) {
+    state.live.cash = state.capital;
+    syncCashInput();
+    refreshSignalCells();
+  }
   state.rule = {
     mode: $('ruleMode').value,
     period: $('rulePeriod').value,
@@ -938,6 +960,9 @@ function signalRowHtml(h) {
  * 타이핑 중인 칸은 건드리지 않는다.
  */
 function syncCashInput() {
+  const note = $('cashMirrorNote');
+  // 값이 왜 저절로 움직이는지 밝혀 둔다. 손대는 순간 이 안내도 사라진다.
+  if (note) note.hidden = !!state.cashTouched;
   const el = $('holdCash');
   if (!el || el === document.activeElement) return;
   el.value = groupNum(Math.round(state.live.cash), true);
@@ -953,6 +978,8 @@ function bindSignalInputs(tb) {
     // 한 글자씩 칠 때마다 증분으로 계산하므로 되돌리면 현금도 정확히 복구된다.
     if (state.autoCash) {
       state.live.cash = Math.round(state.live.cash - (v - prev) * (state.live.prices[code] || 0));
+      // 주수를 넣은 순간 현금은 '실제 잔고'가 된다. 초기 자본을 따라가면 덮어쓴다.
+      state.cashTouched = true;
       syncCashInput();
     }
     saveState();
@@ -1832,6 +1859,8 @@ function applyStateToInputs() {
   $('cashYield').value = state.cashYieldPct;
   $('holdCash').value = groupNum(Math.round(state.live.cash), true);
   $('holdCash').classList.toggle('neg-val', state.live.cash < 0);
+  // 설정을 통째로 갈아 끼웠으니 '초기 자본을 따라가는 중' 안내도 다시 판정한다
+  if ($('cashMirrorNote')) $('cashMirrorNote').hidden = !!state.cashTouched;
   $('autoCash').checked = state.autoCash !== false;
   const kf = String(state.kelly.fraction);
   const preset = ['1', '0.5', '0.25'].includes(kf);
@@ -1898,6 +1927,8 @@ async function init() {
 
   attachMoneyInput($('holdCash'), (v) => {
     state.live.cash = v;
+    state.cashTouched = true;          // 이제부터는 초기 자본을 따라가지 않는다
+    if ($('cashMirrorNote')) $('cashMirrorNote').hidden = true;
     $('holdCash').classList.toggle('neg-val', v < 0);
     saveState();
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다

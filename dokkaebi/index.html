@@ -705,11 +705,14 @@
         <div class="row" style="margin-bottom:10px;align-items:flex-end">
           <div style="width:190px">
             <label class="f" for="holdCash">보유 현금(원)</label>
-            <input type="text" id="holdCash" inputmode="numeric" value="4,000,000" autocomplete="off" class="num-in">
+            <input type="text" id="holdCash" inputmode="numeric" value="10,000,000" autocomplete="off" class="num-in">
           </div>
           <label class="chk" style="padding-bottom:7px">
             <input type="checkbox" id="autoCash" checked> 주수를 바꾸면 현금도 자동 조정
           </label>
+          <span class="dim" id="cashMirrorNote" style="font-size:12px;padding-bottom:9px" hidden>
+            ① 초기 자본을 따라가는 중입니다 — 여기에 실제 잔고를 적으면 따로 움직입니다.
+          </span>
         </div>
         <div class="tbl-wrap">
           <table id="holdTable">
