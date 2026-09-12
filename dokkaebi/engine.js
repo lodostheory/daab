@@ -728,6 +728,64 @@ export function kellyWeights(o) {
   };
 }
 
+/* ──────────────────── 현금 파킹 이자 ──────────────────── */
+
+/** 'YYYY-MM-DD' 두 개 사이의 달력 일수. 시간대에 휘둘리지 않도록 UTC 로 센다. */
+function daysBetween(a, b) {
+  const p = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  return Math.round((p(b) - p(a)) / 86400000);
+}
+
+/**
+ * 보유 현금에 하루치 이자를 붙인다.
+ *
+ * 일할 이자율은 백테스트와 **같은 식**을 쓴다 — (1+연이율)^(1/365) − 1.
+ * 달력일 기준이라 주말·휴일에도 붙는다(예금 이자가 그렇다). 화면과 백테스트가
+ * 다른 식을 쓰면 같은 설정으로 다른 답이 나온다.
+ *
+ * 며칠 만에 열었으면 그 사이 날짜를 한꺼번에 복리로 쳐 준다.
+ *
+ * @param {Object} o
+ * @param {number} o.cash       지금 보유 현금
+ * @param {number} o.annualPct  연 이율(%)
+ * @param {string} o.from       마지막으로 이자를 붙인 날 'YYYY-MM-DD'
+ * @param {string} o.to         오늘 'YYYY-MM-DD'
+ * @returns {{cash:number, gain:number, days:number, date:string}}
+ *   date 는 **다음에 기억해 둘 날짜**다. 아래 '날짜를 붙잡아 두는' 경우가 있어
+ *   그냥 to 를 쓰면 안 된다.
+ */
+export function accrueCashInterest(o) {
+  const { cash, annualPct, from, to } = o;
+  const none = { cash, gain: 0, days: 0, date: from };
+
+  if (!from || !to || !(annualPct > 0)) return { ...none, date: from || to };
+  const days = daysBetween(from, to);
+  // 시계가 거꾸로 갔거나(시간대 장난) 같은 날이면 아무 일도 없다
+  if (days <= 0) return none;
+
+  /*
+   * 잔고가 0 이거나 마이너스면 붙일 이자가 없다. 마이너스에 예금 이율을 곱하면
+   * 빚이 불어나는 꼴인데, 이 칸의 이율은 예금 이율이지 신용 이자가 아니다.
+   * 대신 날짜는 오늘로 넘겨 둔다 — 안 그러면 나중에 현금을 채웠을 때
+   * 그동안 쌓인 날수가 한꺼번에 터진다.
+   */
+  if (!(cash > 0)) return { ...none, date: to };
+
+  const daily = Math.pow(1 + annualPct / 100, 1 / 365) - 1;
+  const gain = Math.round(cash * (Math.pow(1 + daily, days) - 1));
+
+  /*
+   * 반올림해서 0 원이면 날짜를 **붙잡아 둔다.** 잔고가 적으면 하루치가 1원도
+   * 안 되는데, 그때마다 날짜를 넘기면 영원히 한 푼도 붙지 않는다. 며칠 모아
+   * 1원이 될 때까지 기다린다.
+   */
+  if (gain === 0) return none;
+
+  return { cash: cash + gain, gain, days, date: to };
+}
+
+/* ──────────────────── 밴드가 발동하는 가격 ──────────────────── */
+
 /**
  * 켈리 비율 c 를 썼을 때 초과 성장률이 전체 켈리 대비 몇 배인가.
  *   g(c·f*) − r = c·f*ᵀμₑ − ½c²f*ᵀΣf*  이고 Σf* = μₑ 이므로

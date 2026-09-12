@@ -584,6 +584,22 @@
             <p>실제 계좌의 보유 주수와 현금을 넣으면 목표비중 대비 이탈을 계산해
             <b>주문 지시서</b>를 만들어 줍니다.</p>
 
+            <p><b>보유 현금에는 하루에 한 번 이자가 붙습니다.</b> ① 포트폴리오의
+            <b>현금 이자(연 %)</b> 로 계산하며, 백테스트와 같은 식(연이율의 365제곱근)을
+            씁니다. 달력일 기준이라 주말·휴일에도 붙고, 며칠 만에 여시면 그 사이 날짜를
+            한꺼번에 복리로 쳐 줍니다. 붙은 날에는 칸 옆에 얼마가 붙었는지 표시됩니다.</p>
+
+            <p>몇 가지는 일부러 붙이지 않습니다. <b>처음 여는 날</b>은 언제부터 들고 있던
+            돈인지 알 수 없어 소급하지 않고 그날부터 셉니다. <b>현금이 0 이하</b>면
+            붙이지 않습니다 — 이 칸의 이율은 예금 이율이지 신용 이자가 아니라서,
+            마이너스에 곱하면 빚이 불어나는 꼴이 됩니다. 하루치가 <b>1원이 안 되면</b>
+            1원이 될 때까지 모았다가 붙입니다.</p>
+
+            <p class="pos">이자는 <b>이 앱이 계산해 넣는 값</b>이지 증권사에서 받아온
+            잔고가 아닙니다. 실제 계좌와 어긋날 수 있으니, 맞지 않으면 보유 현금 칸에
+            실제 잔고를 직접 적어 주세요. 이자를 원치 않으시면 <b>현금 이자(연 %)</b> 를
+            0 으로 두시면 됩니다.</p>
+
             <p><b>현재가는 네이버 시세로만 채워지며 직접 고칠 수 없습니다.</b> 손으로 넣을 수 있게
             두면 화면의 숫자와 실제 시세가 조용히 어긋나고, 그 상태로 만들어진 지시서는
             틀린 지시가 되기 때문입니다.</p>
@@ -617,6 +633,8 @@
           <label class="chk" style="padding-bottom:7px">
             <input type="checkbox" id="autoCash" checked> 주수를 바꾸면 현금도 자동 조정
           </label>
+          <span id="cashInterestNote" hidden
+            style="font-size:12px;padding-bottom:9px;font-weight:600;color:var(--good)"></span>
           <span class="dim" id="cashMirrorNote" style="font-size:12px;padding-bottom:9px" hidden>
             ① 초기 자본을 따라가는 중입니다 — 여기에 실제 잔고를 적으면 따로 움직입니다.
           </span>
@@ -2216,6 +2234,64 @@ function kellyWeights(o) {
   };
 }
 
+/* ──────────────────── 현금 파킹 이자 ──────────────────── */
+
+/** 'YYYY-MM-DD' 두 개 사이의 달력 일수. 시간대에 휘둘리지 않도록 UTC 로 센다. */
+function daysBetween(a, b) {
+  const p = (d) => Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+  return Math.round((p(b) - p(a)) / 86400000);
+}
+
+/**
+ * 보유 현금에 하루치 이자를 붙인다.
+ *
+ * 일할 이자율은 백테스트와 **같은 식**을 쓴다 — (1+연이율)^(1/365) − 1.
+ * 달력일 기준이라 주말·휴일에도 붙는다(예금 이자가 그렇다). 화면과 백테스트가
+ * 다른 식을 쓰면 같은 설정으로 다른 답이 나온다.
+ *
+ * 며칠 만에 열었으면 그 사이 날짜를 한꺼번에 복리로 쳐 준다.
+ *
+ * @param {Object} o
+ * @param {number} o.cash       지금 보유 현금
+ * @param {number} o.annualPct  연 이율(%)
+ * @param {string} o.from       마지막으로 이자를 붙인 날 'YYYY-MM-DD'
+ * @param {string} o.to         오늘 'YYYY-MM-DD'
+ * @returns {{cash:number, gain:number, days:number, date:string}}
+ *   date 는 **다음에 기억해 둘 날짜**다. 아래 '날짜를 붙잡아 두는' 경우가 있어
+ *   그냥 to 를 쓰면 안 된다.
+ */
+function accrueCashInterest(o) {
+  const { cash, annualPct, from, to } = o;
+  const none = { cash, gain: 0, days: 0, date: from };
+
+  if (!from || !to || !(annualPct > 0)) return { ...none, date: from || to };
+  const days = daysBetween(from, to);
+  // 시계가 거꾸로 갔거나(시간대 장난) 같은 날이면 아무 일도 없다
+  if (days <= 0) return none;
+
+  /*
+   * 잔고가 0 이거나 마이너스면 붙일 이자가 없다. 마이너스에 예금 이율을 곱하면
+   * 빚이 불어나는 꼴인데, 이 칸의 이율은 예금 이율이지 신용 이자가 아니다.
+   * 대신 날짜는 오늘로 넘겨 둔다 — 안 그러면 나중에 현금을 채웠을 때
+   * 그동안 쌓인 날수가 한꺼번에 터진다.
+   */
+  if (!(cash > 0)) return { ...none, date: to };
+
+  const daily = Math.pow(1 + annualPct / 100, 1 / 365) - 1;
+  const gain = Math.round(cash * (Math.pow(1 + daily, days) - 1));
+
+  /*
+   * 반올림해서 0 원이면 날짜를 **붙잡아 둔다.** 잔고가 적으면 하루치가 1원도
+   * 안 되는데, 그때마다 날짜를 넘기면 영원히 한 푼도 붙지 않는다. 며칠 모아
+   * 1원이 될 때까지 기다린다.
+   */
+  if (gain === 0) return none;
+
+  return { cash: cash + gain, gain, days, date: to };
+}
+
+/* ──────────────────── 밴드가 발동하는 가격 ──────────────────── */
+
 /**
  * 켈리 비율 c 를 썼을 때 초과 성장률이 전체 켈리 대비 몇 배인가.
  *   g(c·f*) − r = c·f*ᵀμₑ − ½c²f*ᵀΣf*  이고 Σf* = μₑ 이므로
@@ -3399,6 +3475,12 @@ const state = {
    * 주수를 넣어 현금이 실제 잔고를 뜻하게 되면) 다시는 따라가지 않는다.
    */
   cashTouched: false,
+  /*
+   * 현금 이자를 마지막으로 붙인 날(서울 기준 'YYYY-MM-DD'). 비어 있으면 처음
+   * 여는 것이므로 소급하지 않고 오늘을 기준으로 잡는다 — 언제부터 들고 있던
+   * 돈인지 알 길이 없는데 지난 날짜를 지어내 붙일 수는 없다.
+   */
+  cashInterestDate: '',
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
            period: '1y', startDate: '', endDate: '' },
 };
@@ -3421,6 +3503,47 @@ function saveState() {
   if (!cloud.user) return;
   cacheLocal();
   scheduleCloudSave();
+}
+
+/**
+ * 하루 한 번 현금에 이자를 붙인다.
+ *
+ * 붙이고 나면 cashTouched 를 세운다. 안 그러면 ① 초기 자본을 따라가는 상태로
+ * 남아, collectConfig 가 '현금이 초기 자본과 다르다'며 곧바로 되돌려 놓는다 —
+ * 붙인 이자가 다음 설정 입력 한 번에 사라진다.
+ *
+ * @returns {{gain:number, days:number}|null} 실제로 붙였을 때만
+ */
+function applyCashInterest() {
+  const today = kstDate();
+  const r = accrueCashInterest({
+    cash: Number(state.live.cash) || 0,
+    annualPct: Number(state.cashYieldPct) || 0,
+    from: state.cashInterestDate,
+    to: today,
+  });
+  const moved = r.date !== state.cashInterestDate;
+  state.cashInterestDate = r.date;
+  if (!r.gain) {
+    if (moved) saveState();
+    return null;
+  }
+  state.live.cash = r.cash;
+  state.cashTouched = true;
+  syncCashInput();
+  refreshSignalCells();
+  saveState();
+  setCashInterestNote(r.gain, r.days);
+  return { gain: r.gain, days: r.days };
+}
+
+/** 이자가 붙었다고 알린다. 잔고가 저 혼자 움직이면 놀라기 때문이다. */
+function setCashInterestNote(gain, days) {
+  const el = $('cashInterestNote');
+  if (!el) return;
+  el.textContent = `현금 이자 ${groupNum(gain)}원이 붙었습니다`
+    + (days > 1 ? ` (${days}일치)` : '');
+  el.hidden = false;
 }
 
 /** 지금 상태를 이 기기의 계정 사본에 적어 둔다 */
@@ -3481,6 +3604,7 @@ function syncPayload() {
     live: state.live,
     autoCash: state.autoCash,
     cashTouched: state.cashTouched,
+    cashInterestDate: state.cashInterestDate,
     kelly: state.kelly,
   };
 }
@@ -3523,6 +3647,7 @@ function replaceState(incoming = {}) {
     state.cashTouched = Number.isFinite(incoming.live && incoming.live.cash);
   }
   applyStateToInputs();
+  applyCashInterest();        // 불러온 설정 기준으로 그동안의 이자를 얹는다
   renderPort();
   renderSignal();
   updatePeriodBounds();
@@ -4800,6 +4925,9 @@ const AUTO_INTERVAL_MS = 60_000;
  */
 async function autoTick(force = false) {
   if (autoBusy) return;
+  // 이자는 장 시간과 무관하다. 아래 '장이 닫혔으면 그만' 보다 먼저 본다 —
+  // 탭을 열어 둔 채 날이 바뀌는 경우를 여기서 잡는다.
+  applyCashInterest();
   if (!force && typeof document !== 'undefined' && document.hidden) return;
   if (!state.holdings.length) {
     setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
