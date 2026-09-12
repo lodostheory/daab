@@ -845,9 +845,8 @@
             오른쪽 끝의 가격에 마우스를 올리면 <b>몇 번 부딪혔고 며칠 전이었는지</b>
             나옵니다.</p>
 
-            <p><b>RSI</b>와 <b>MACD</b>는 체크하면 아래에 칸이 하나씩 더 생깁니다.
-            기본은 꺼져 있습니다 — 늘 보는 것이 아니라 판단이 애매할 때 꺼내 보는
-            재료라서, 켜 두면 정작 가격 그림이 눌립니다.</p>
+            <p><b>RSI</b>와 <b>MACD</b>는 아래에 칸이 하나씩 붙어 함께 그려집니다.
+            체크를 풀면 사라지고, 그만큼 가격 그림이 넓어집니다.</p>
 
             <p><b>RSI(14)</b>는 오른 날의 상승폭 평균과 내린 날의 하락폭 평균을 견준
             값입니다. 흔히 <b>70 위를 과매수, 30 아래를 과매도</b>로 보고 그 두 줄을
@@ -855,11 +854,11 @@
             막대(히스토그램)는 그 간격이 신호선보다 얼마나 벌어졌는지입니다 —
             0 위로 올라오면 단기가 장기를 앞지르는 중입니다.</p>
 
-            <p>MACD 칸에는 <b>막대만</b> 그립니다. MACD 선과 신호선을 같이 얹는 것이
-            관행이지만, 실제로 재 보니 두 선의 진폭이 훨씬 커서 <b>막대가 칸의
-            16~29% 밖에 쓰지 못했습니다</b> — 정작 보자고 한 것이 제일 안 보이게
-            됩니다. 막대 하나로도 읽는 데 모자라지 않습니다: 0 위냐 아래냐가
-            두 선의 위아래이고, 길이가 그 간격입니다.</p>
+            <p>MACD 칸에는 <b>막대와 두 선(MACD·신호선)</b>을 함께 그립니다. 셋은
+            단위가 같아(막대 = MACD − 신호선) 한 축에 얹는 것이 관행입니다. 다만
+            두 선의 진폭이 막대보다 훨씬 커서 <b>막대는 칸의 16~29% 정도만 씁니다</b>
+            — 막대가 작아 보이는 것은 고장이 아니라 그 때문이고, 대신 MACD 칸을
+            다른 칸보다 넓게 잡아 두었습니다.</p>
 
             <p class="pos"><b>둘 다 도깨비의 매매 판단에는 쓰이지 않습니다.</b>
             RSI 가 30 아래라고 도깨비가 더 사지 않고, MACD 가 꺾였다고 팔지 않습니다.
@@ -894,8 +893,8 @@
           </div>
           <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
             <label class="chk"><input type="checkbox" id="trendSR" checked> 지지·저항선</label>
-            <label class="chk"><input type="checkbox" id="trendRsi"> RSI</label>
-            <label class="chk"><input type="checkbox" id="trendMacd"> MACD</label>
+            <label class="chk"><input type="checkbox" id="trendRsi" checked> RSI</label>
+            <label class="chk"><input type="checkbox" id="trendMacd" checked> MACD</label>
           </div>
         </div>
         <div id="trendChart"></div>
@@ -4481,18 +4480,27 @@ function drawTrendChart() {
   if (macdOn) {
     const m = macd(closes);
     panels.push({
-      h: 0.18, name: 'MACD', symmetric: true,
+      /*
+       * 셋은 단위가 같아(히스토그램 = MACD − 신호선) 한 축에 얹는 것이 관행이다.
+       * 다만 두 선의 진폭이 막대보다 훨씬 커서, 같은 축에 두면 막대가 칸의
+       * 16~29% 밖에 못 쓴다(삼성전자 16 · SK하이닉스 18 · NAVER 29). 그만큼
+       * 칸을 넓게 잡아 절대 높이로 벌충한다 — 비율은 어쩔 수 없다.
+       */
+      h: 0.26, name: 'MACD', symmetric: true,
       fmt: (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(1)),
       bars: m.hist.slice(from),
       // 0 위로 올라오면 단기가 장기를 앞지르는 중 — 국내 관행대로 빨강/파랑
       barColor: (i, v) => (v >= 0 ? '#e03131' : '#1971c2'),
-      barOpacity: () => 0.75,
+      barOpacity: () => 0.55,
       /*
-       * MACD 선과 신호선은 일부러 같이 그리지 않는다. 셋은 단위가 같아
-       * (히스토그램 = MACD − 신호선) 한 축에 얹는 것이 관행이지만, 실제로 재 보면
-       * 히스토그램이 칸의 16~29% 밖에 못 쓴다 — 정작 보자고 한 막대가 제일
-       * 안 보이게 된다. 막대만 두면 칸을 가득 쓴다.
+       * 빨강·파랑은 이미 막대(와 위쪽 20·60일선)가 쓰고 있다. 두 선까지 같은 색을
+       * 주면 범례에 똑같은 색 네 개가 서고 어느 것이 어느 것인지 알 수 없다.
+       * 여기서는 색이 방향을 뜻하지 않으므로 다른 계열로 뺀다.
        */
+      lines: [
+        { values: m.macd.slice(from), color: '#1c2126', width: 1.5, name: 'MACD' },
+        { values: m.signal.slice(from), color: '#f08c00', width: 1.4, name: '신호선' },
+      ],
       guides: [{ value: 0, color: '#adb5bd', dash: false }],
     });
   }
@@ -4505,7 +4513,7 @@ function drawTrendChart() {
   const baseH = vol ? 340 : 300;
   const height = expanded
     ? Math.max(360, Math.min(window.innerHeight - 260, 900))
-    : baseH + panels.length * 90;
+    : baseH + panels.length * 100;
 
   lineChart(host, {
     dates: dates.slice(from),
@@ -4532,7 +4540,9 @@ function drawTrendChart() {
     + (levels.some((l) => l.kind === 'support')
       ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '')
     + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '')
-    + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>' : '');
+    + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>'
+      + '<span><i style="background:#1c2126"></i>MACD</span>'
+      + '<span><i style="background:#f08c00"></i>신호선</span>' : '');
 
   renderTrendVolNote(vol, sr, closes[closes.length - 1]);
 

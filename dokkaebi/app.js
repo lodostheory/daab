@@ -1235,18 +1235,27 @@ function drawTrendChart() {
   if (macdOn) {
     const m = macd(closes);
     panels.push({
-      h: 0.18, name: 'MACD', symmetric: true,
+      /*
+       * 셋은 단위가 같아(히스토그램 = MACD − 신호선) 한 축에 얹는 것이 관행이다.
+       * 다만 두 선의 진폭이 막대보다 훨씬 커서, 같은 축에 두면 막대가 칸의
+       * 16~29% 밖에 못 쓴다(삼성전자 16 · SK하이닉스 18 · NAVER 29). 그만큼
+       * 칸을 넓게 잡아 절대 높이로 벌충한다 — 비율은 어쩔 수 없다.
+       */
+      h: 0.26, name: 'MACD', symmetric: true,
       fmt: (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString('ko-KR') : v.toFixed(1)),
       bars: m.hist.slice(from),
       // 0 위로 올라오면 단기가 장기를 앞지르는 중 — 국내 관행대로 빨강/파랑
       barColor: (i, v) => (v >= 0 ? '#e03131' : '#1971c2'),
-      barOpacity: () => 0.75,
+      barOpacity: () => 0.55,
       /*
-       * MACD 선과 신호선은 일부러 같이 그리지 않는다. 셋은 단위가 같아
-       * (히스토그램 = MACD − 신호선) 한 축에 얹는 것이 관행이지만, 실제로 재 보면
-       * 히스토그램이 칸의 16~29% 밖에 못 쓴다 — 정작 보자고 한 막대가 제일
-       * 안 보이게 된다. 막대만 두면 칸을 가득 쓴다.
+       * 빨강·파랑은 이미 막대(와 위쪽 20·60일선)가 쓰고 있다. 두 선까지 같은 색을
+       * 주면 범례에 똑같은 색 네 개가 서고 어느 것이 어느 것인지 알 수 없다.
+       * 여기서는 색이 방향을 뜻하지 않으므로 다른 계열로 뺀다.
        */
+      lines: [
+        { values: m.macd.slice(from), color: '#1c2126', width: 1.5, name: 'MACD' },
+        { values: m.signal.slice(from), color: '#f08c00', width: 1.4, name: '신호선' },
+      ],
       guides: [{ value: 0, color: '#adb5bd', dash: false }],
     });
   }
@@ -1259,7 +1268,7 @@ function drawTrendChart() {
   const baseH = vol ? 340 : 300;
   const height = expanded
     ? Math.max(360, Math.min(window.innerHeight - 260, 900))
-    : baseH + panels.length * 90;
+    : baseH + panels.length * 100;
 
   lineChart(host, {
     dates: dates.slice(from),
@@ -1286,7 +1295,9 @@ function drawTrendChart() {
     + (levels.some((l) => l.kind === 'support')
       ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '')
     + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '')
-    + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>' : '');
+    + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>'
+      + '<span><i style="background:#1c2126"></i>MACD</span>'
+      + '<span><i style="background:#f08c00"></i>신호선</span>' : '');
 
   renderTrendVolNote(vol, sr, closes[closes.length - 1]);
 
