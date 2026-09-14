@@ -5274,6 +5274,12 @@ function applyKellyWeights() {
   $('cashWeight').value = state.cashWeight;
   renderPort();
   saveState();
+  /*
+   * ③ 의 목표·이탈도 새 비중으로 맞춰 둔다. 적용 직후에는 ① 로 넘어가므로
+   * 낡은 값이 눈에 띄지는 않지만, 그 사이 ③ 의 칸들은 실제로 옛 목표를 들고
+   * 있다 — 비중을 바꾼 순간 화면과 상태가 갈리지 않게 한다.
+   */
+  refreshSignalCells({ notify: false });
   $('applyNote').textContent = '적용했습니다.';
   setTimeout(() => { $('applyNote').textContent = ''; }, 2500);
   document.querySelector('nav.tabs button[data-tab="port"]').click();
