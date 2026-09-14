@@ -476,6 +476,8 @@ async function onSignedIn(user) {
   await reconcileOnSignIn();
   await migrateLegacy(user);
   cacheLocal();               // 어느 경로로 정리됐든 이 기기 사본을 맞춰 둔다
+  // 어느 설정을 쓰기로 정해진 뒤라야 그 종목들로 켈리를 돌릴 수 있다
+  await autoApplyKelly(user);
 }
 
 /**
@@ -508,6 +510,10 @@ function onSignedOut() {
   clearTimeout(cloudTimer);
   replaceState();
   setSync('동기화 대기');
+  // 다시 로그인하면 그때 또 한 번 돈다
+  autoKellyUid = '';
+  autoKellyUndo = null;
+  $('autoKellyNote').classList.add('hide');
 }
 
 function renderAuth(user) {
@@ -1802,9 +1808,17 @@ function kellyRange(lastDate) {
 /** 표본이 이만큼도 안 되면 공분산 추정이 의미가 없다 (약 3개월) */
 const KELLY_MIN_SAMPLES = 60;
 
-async function runKelly() {
+/**
+ * @param {{auto?:boolean}} [o] auto 면 사용자가 누른 게 아니므로 alert 을 띄우지
+ *   않는다. 자동 적용 쪽에서 성공 여부를 봐야 하므로 boolean 을 돌려준다.
+ * @returns {Promise<boolean>} 계산이 끝나 lastKelly 가 새로 채워졌는가
+ */
+async function runKelly(o = {}) {
   const codes = state.holdings.map((h) => h.code);
-  if (!codes.length) { alert('① 포트폴리오 탭에서 종목을 먼저 추가하세요.'); return; }
+  if (!codes.length) {
+    if (!o.auto) alert('① 포트폴리오 탭에서 종목을 먼저 추가하세요.');
+    return false;
+  }
 
   collectConfig();
   const k = collectKellyConfig();
@@ -1848,9 +1862,11 @@ async function runKelly() {
 
     lastKelly = { codes, res, ladder, dates, mom, k };
     renderKelly();
+    return true;
   } catch (e) {
     $('kellyNote').textContent = '⚠️ ' + e.message;
     console.error(e);
+    return false;
   } finally {
     btn.disabled = false;
     btn.textContent = '▶ 켈리 비중 계산';
@@ -1940,7 +1956,11 @@ function renderKelly() {
   }).join('');
 }
 
-function applyKellyWeights() {
+/**
+ * @param {{silent?:boolean}} [o] silent 면 자동 적용이다. 보고 있던 탭을
+ *   가로채지 않고, 알림도 ① 의 배너 쪽에 맡긴다.
+ */
+function applyKellyWeights(o = {}) {
   if (!lastKelly) return;
   const { codes, res } = lastKelly;
   // 소수점 1자리로 반올림해 넣고, 잔차는 현금이 흡수한다
@@ -1966,9 +1986,77 @@ function applyKellyWeights() {
   $('cashWeight').value = state.cashWeight;
   renderPort();
   saveState();
+  refreshSignalCells({ notify: false });   // ③ 의 목표·이탈도 새 비중으로
+  if (o.silent) return;
   $('applyNote').textContent = '적용했습니다.';
   setTimeout(() => { $('applyNote').textContent = ''; }, 2500);
   document.querySelector('nav.tabs button[data-tab="port"]').click();
+}
+
+/* ─────────────────── 로그인할 때 켈리 비중 자동 적용 ─────────────────── */
+/*
+ * 로그인할 때마다 최근 1년 기준으로 켈리 비중을 한 번 돌려 ① 목표비중에 얹는다.
+ *
+ * 덮어쓰는 것이 손으로 맞춰 둔 재무 설정이므로 조용히 하지 않는다 — 무엇이
+ * 어떻게 바뀌었는지 ① 에 띄우고, 직전 비중으로 되돌리는 버튼을 같이 둔다.
+ * 데이터가 모자라 계산이 안 되면(② 에 사유가 남는다) 기존 비중은 건드리지
+ * 않는다. 틀린 비중보다 옛 비중이 낫다.
+ */
+let autoKellyUid = '';        // 같은 로그인에서 두 번 돌지 않게 (토큰 갱신도 watch 를 깨운다)
+let autoKellyUndo = null;     // 직전 비중 — 되돌리기용
+
+async function autoApplyKelly(user) {
+  if (!user || autoKellyUid === user.uid) return;
+  autoKellyUid = user.uid;
+  if (!state.holdings.length) return;
+
+  // 추정 기간을 '최근 1년' 으로 맞춘 뒤 돈다. ② 화면이 말하는 기간과 실제로
+  // 쓴 기간이 갈리면 안 된다.
+  state.kelly = { ...state.kelly, period: '1y' };
+  $('kellyPeriod').value = '1y';
+  toggleKellyDates();
+
+  const before = {
+    weights: state.holdings.map((h) => ({ code: h.code, weight: h.weight })),
+    cashWeight: state.cashWeight,
+  };
+
+  if (!await runKelly({ auto: true })) return;
+  applyKellyWeights({ silent: true });
+
+  const changes = state.holdings
+    .map((h) => {
+      const b = before.weights.find((x) => x.code === h.code);
+      return { name: store.meta(h.code).name, from: b ? b.weight : 0, to: h.weight };
+    })
+    .filter((c) => Math.abs(c.to - c.from) >= 0.05);
+  if (Math.abs(before.cashWeight - state.cashWeight) >= 0.05) {
+    changes.push({ name: '현금', from: before.cashWeight, to: state.cashWeight });
+  }
+
+  autoKellyUndo = before;
+  const head = changes.slice(0, 3)
+    .map((c) => `${c.name} ${c.from.toFixed(1)}→${c.to.toFixed(1)}%`).join(' · ');
+  $('autoKellyDetail').textContent = changes.length
+    ? `${head}${changes.length > 3 ? ` 외 ${changes.length - 3}개` : ''}.`
+    : '바뀐 비중은 없습니다 (이미 켈리 비중이었습니다).';
+  $('autoKellyNote').classList.remove('hide');
+}
+
+/** 자동 적용을 로그인 직전 비중으로 되돌린다 */
+function undoAutoKelly() {
+  if (!autoKellyUndo) return;
+  state.holdings.forEach((h) => {
+    const b = autoKellyUndo.weights.find((x) => x.code === h.code);
+    if (b) h.weight = b.weight;
+  });
+  state.cashWeight = autoKellyUndo.cashWeight;
+  $('cashWeight').value = state.cashWeight;
+  autoKellyUndo = null;
+  $('autoKellyNote').classList.add('hide');
+  renderPort();
+  saveState();
+  refreshSignalCells({ notify: false });
 }
 
 /* ────────────────────────── 데이터 탭 ────────────────────────── */
@@ -2099,8 +2187,10 @@ async function init() {
     $('kellyCustomWrap').classList.toggle('hide', $('kellyFraction').value !== 'custom');
   });
   $('kellyPeriod').addEventListener('change', () => { toggleKellyDates(); collectKellyConfig(); });
-  $('runKelly').addEventListener('click', runKelly);
-  $('applyKelly').addEventListener('click', applyKellyWeights);
+  // 이벤트 객체가 옵션 자리로 흘러 들어가지 않게 감싼다
+  $('runKelly').addEventListener('click', () => runKelly());
+  $('applyKelly').addEventListener('click', () => applyKellyWeights());
+  $('autoKellyUndo').addEventListener('click', undoAutoKelly);
   $('logScale').addEventListener('change', drawCharts);
 
   attachMoneyInput($('holdCash'), (v) => {
