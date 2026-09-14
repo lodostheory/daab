@@ -13,12 +13,15 @@
  *   DOKKAEBI_PORTFOLIO   앱의 '알림 설정 내보내기' 가 만든 JSON (GitHub Secret)
  *   TELEGRAM_TOKEN       @BotFather 가 준 봇 토큰
  *   TELEGRAM_CHAT_ID     받을 대화방 id
- *   NOTIFY_STATE         중복 알림 억제용 상태 파일 경로 (선택)
+ *   NOTIFY_STATE         직전 신호를 적어 두는 파일 경로 (선택)
  *
  * 사용법
- *   node scripts/notify-rebalance.mjs            # 검사 후 필요하면 전송
+ *   node scripts/notify-rebalance.mjs            # 검사 후 이탈이면 전송
  *   node scripts/notify-rebalance.mjs --dry-run  # 보내지 않고 메시지만 출력
- *   node scripts/notify-rebalance.mjs --force    # 중복 억제를 무시하고 전송
+ *
+ * 중복 억제는 없다 — 밴드를 벗어나 있으면 돌 때마다 보낸다. 직전 신호는 여전히
+ * 적어 두지만, 보낼지 말지를 가르는 데 쓰지 않고 로그에 '같은 신호인지' 만
+ * 알려 준다. 다시 억제하고 싶으면 main() 의 그 한 줄을 조건문으로 되돌리면 된다.
  */
 
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
@@ -30,7 +33,6 @@ import { collectPrices } from '../worker.js';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const has = (n) => process.argv.includes('--' + n);
 const DRY = has('dry-run');
-const FORCE = has('force');
 const STATE = process.env.NOTIFY_STATE || path.join(ROOT, '.notify-state', 'last.json');
 
 const won = (v) => Math.round(v).toLocaleString('ko-KR');
@@ -209,10 +211,11 @@ async function main() {
 
   const key = signalKey(res);
   const prev = await readState();
-  if (!FORCE && prev.key === key) {
-    console.log('직전과 같은 신호 — 중복 알림을 보내지 않습니다.');
-    return;
-  }
+  // 억제하지 않는다. 같은 신호인지만 로그에 남긴다 — 밴드를 벗어나 있으면
+  // 돌 때마다 보내는 것이 지금의 약속이다.
+  console.log(prev.key === key
+    ? '직전과 같은 신호입니다 — 억제 없이 그대로 보냅니다.'
+    : '새 신호입니다.');
 
   let names = {};
   try {
