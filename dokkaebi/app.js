@@ -223,7 +223,7 @@ function applyCashInterest() {
   state.live.cash = r.cash;
   state.cashTouched = true;
   syncCashInput();
-  refreshSignalCells();
+  refreshSignalCells({ notify: false });
   saveState();
   setCashInterestNote(r.gain, r.days);
   return { gain: r.gain, days: r.days };
@@ -745,7 +745,7 @@ function collectConfig() {
   if (!state.cashTouched && state.live.cash !== state.capital) {
     state.live.cash = state.capital;
     syncCashInput();
-    refreshSignalCells();
+    refreshSignalCells({ notify: false });
   }
   state.rule = {
     mode: $('ruleMode').value,
@@ -1060,7 +1060,16 @@ function syncSignalInputs(tb) {
 }
 
 /** 계산 결과 칸만 갱신한다. 입력칸은 손대지 않는다 */
-function refreshSignalCells() {
+/**
+ * 보유 표의 값들과 주문 지시서를 제자리에서 다시 그린다. 행 구조는 건드리지
+ * 않으므로 입력칸의 포커스가 살아 있다.
+ *
+ * @param {Object} [o]
+ * @param {boolean} [o.notify=true] 지시가 바뀌었을 때 브라우저 알림을 띄울지.
+ *   설정을 만지다 다시 그리는 경우에는 끈다 — ① 탭에서 밴드를 조절하는 중에
+ *   알림이 튀어나오면 놀라기만 한다.
+ */
+function refreshSignalCells(o = {}) {
   const tb = $('holdTable').querySelector('tbody');
   const res = currentOrders();
   for (const tr of tb.querySelectorAll('tr[data-c]')) {
@@ -1098,7 +1107,7 @@ function refreshSignalCells() {
       ? '목표비중이 0% 입니다 — 전량 정리 대상'
       : `절대 편차 ${row ? (row.driftAbs >= 0 ? '+' : '') + row.driftAbs.toFixed(1) : '0'}%p`;
   }
-  renderOrders(res);
+  renderOrders(res, o);
 }
 
 async function renderSignal() {
@@ -1457,7 +1466,7 @@ function trendCellHtml(code) {
   return badges + (badges && ma20 ? '<br>' : '') + ma20;
 }
 
-function renderOrders(res) {
+function renderOrders(res, o = {}) {
   const st = $('signalStatus');
   const worst = res.rows.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null);
 
@@ -1481,7 +1490,8 @@ function renderOrders(res) {
       <div class="s">모든 종목이 밴드(${bandLabel()}) 안에 있습니다${worst && !worst.mustExit ? ` · 최대 이탈 ${Math.abs(worst.driftRel).toFixed(1)}% (${store.meta(worst.code).name})` : ''}</div></div>`;
   }
 
-  notifyOrders(res);        // 지시서가 만들어지는 바로 그 자리에서 알린다
+  // 지시서가 만들어지는 바로 그 자리에서 알린다 (설정을 만지는 중에는 뺀다)
+  if (o.notify !== false) notifyOrders(res);
 
   const tb = $('orderTable').querySelector('tbody');
   const actionable = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
@@ -1984,7 +1994,16 @@ function bindConfigInputs() {
   const ids = ['cashWeight', 'ruleMode', 'rulePeriod', 'absBand', 'relBand', 'minHold',
     'buyBps', 'sellBps', 'taxBps', 'slipBps', 'cashYield', 'startDate', 'endDate'];
   for (const id of ids) {
-    $(id).addEventListener('change', () => { collectConfig(); updateSum(); });
+    /*
+     * 밴드·비용을 바꾸면 ③ 리밸런싱의 이탈 판정과 주문 지시서가 곧바로 달라진다.
+     * 예전에는 여기서 state.rule 만 고치고 화면은 그대로 두어, ③ 탭을 다시 열
+     * 때까지 옛 밴드로 내린 판정이 남아 있었다.
+     */
+    $(id).addEventListener('change', () => {
+      collectConfig();
+      updateSum();
+      refreshSignalCells({ notify: false });
+    });
   }
   $('cashWeight').addEventListener('input', updateSum);
   $('backPeriod').addEventListener('change', () => { toggleBackDates(); collectConfig(); });
