@@ -269,7 +269,12 @@ export function lineChart(host, o) {
 
     // 막대
     if (p.bars) {
-      const bw = Math.max(1, (iw / Math.max(dates.length, 1)) - 0.6);
+      /*
+       * 막대 너비는 칸 간격에서 실선 하나만큼 뺀 값이다. 다만 위아래로 한계를
+       * 둔다 — 1주일 창처럼 점이 다섯 개뿐이면 간격이 200px 가까이 벌어져,
+       * 그대로 두면 막대가 차트를 가득 메운 색 덩어리가 된다. 24px 로 끊는다.
+       */
+      const bw = Math.max(1, Math.min((iw / Math.max(dates.length, 1)) - 0.6, 24));
       const zeroY = py(Math.max(lo, Math.min(0, hi)));
       for (let i2 = 0; i2 < p.bars.length; i2++) {
         const v = p.bars[i2];
@@ -278,8 +283,10 @@ export function lineChart(host, o) {
         const vy = py(v);
         const top = Math.min(vy, zeroY);
         const hgt = Math.max(0.8, Math.abs(vy - zeroY));
+        // 첫·마지막 막대는 중심이 그림 끝에 놓여 절반이 잘린다. 안쪽으로 민다.
+        const bx = Math.max(M.l, Math.min(M.l + iw - bw, x(i2) - bw / 2));
         el('rect', {
-          x: (x(i2) - bw / 2).toFixed(2), y: top.toFixed(2),
+          x: bx.toFixed(2), y: top.toFixed(2),
           width: bw.toFixed(2), height: hgt.toFixed(2),
           fill: p.barColor ? p.barColor(i2, v) : '#adb5bd',
           opacity: p.barOpacity ? p.barOpacity(i2, v) : 0.6,

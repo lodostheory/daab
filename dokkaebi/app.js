@@ -9,11 +9,11 @@ import {
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
 } from './engine.js';
-import { lineChart, stackedArea, barChart, LEVEL_COLOR } from './chart.js';
+import { lineChart, stackedArea, barChart } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
 import {
   trendState, withLivePrice, trendBadges, smaSeries,
-  supportResistance, volumeStats, rsi, macd,
+  volumeStats, rsi, macd,
 } from './indicators.js';
 import { cloud } from './auth.js';
 
@@ -1175,11 +1175,11 @@ const MA_COLOR = { 5: '#e8590c', 20: '#c0392b', 60: '#3b5bdb', 120: '#1f7a4d' };
 
 /*
  * 차트에 그리는 이평선. 지표가 쓰는 MA_PERIODS(5·20·60·120) 와 **일부러 다르다.**
- * 정배열 판정은 네 선을 다 봐야 하므로 계산은 그대로 두고, 그림에서만 5일선과
- * 120일선을 뺐다 — 5일선은 종가에 거의 붙어 다녀 선이 하나 더 있는 값을 못 하고,
- * 120일선은 6개월 창에서 거의 직선이라 자리만 차지한다.
+ * 정배열 판정은 네 선을 다 봐야 하므로 계산은 그대로 두고, 그림에서는 120일선만
+ * 뺐다 — 6개월 창에서도 거의 직선이라 자리만 차지한다. 5일선은 짧은 창(1주일·
+ * 1개월)에서 종가의 방향을 읽는 데 쓰인다.
  */
-const TREND_MA = [20, 60];
+const TREND_MA = [5, 20, 60];
 
 /*
  * 이번 접속에서 실제로 시세를 받아 온 종목. state.live 는 통째로 저장됐다가
@@ -1253,28 +1253,8 @@ function drawTrendChart() {
   const n = Number(pick.dataset.range || $('trendRange').value) || 120;
   const from = Math.max(0, closes.length - n);
 
-  /*
-   * 지지·저항은 **보이는 구간**에서만 찾는다. 이평선과 달리 앞을 더 보면
-   * 더 정확해지는 물건이 아니라, 2년치에서 뽑은 자리와 3개월치에서 뽑은
-   * 자리는 아예 다른 이야기다. 화면에 없는 근거로 그은 선은 확인할 길이 없다.
-   */
-  const srOn = !$('trendSR') || $('trendSR').checked;
   const winClose = closes.slice(from);
   const winVol = vol ? vol.values.slice(from) : null;
-  const sr = srOn && !s.demo
-    ? supportResistance(winClose, { k: 5, volume: winVol })
-    : { support: [], resistance: [] };
-
-  const levelOf = (kind) => (l) => ({
-    price: l.price,
-    kind,
-    title: `${kind === 'support' ? '지지' : '저항'} ${won(l.price)}원`
-      + ` · ${l.touches}번 부딪힘 · 마지막 ${l.ageDays}거래일 전`,
-  });
-  const levels = [
-    ...sr.resistance.map(levelOf('resistance')),
-    ...sr.support.map(levelOf('support')),
-  ];
 
   // 거래량 막대 색 — 그날 올랐으면 빨강, 내렸으면 파랑 (국내 관행)
   const up = closes.map((v, i) => (i === 0 ? null : v >= closes[i - 1]));
@@ -1347,23 +1327,18 @@ function drawTrendChart() {
     ],
     volume: vol ? { values: winVol, up: up.slice(from), partialLast: vol.partialLast } : null,
     panels,
-    levels,
   });
 
   $('trendLegend').innerHTML =
     `<span><i style="background:#98a2ad"></i>종가</span>`
     + TREND_MA.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
     + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
-    + (levels.some((l) => l.kind === 'resistance')
-      ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>저항선</span>` : '')
-    + (levels.some((l) => l.kind === 'support')
-      ? `<span><i style="background:${LEVEL_COLOR.support}"></i>지지선</span>` : '')
     + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '')
     + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>'
       + '<span><i style="background:#1c2126"></i>MACD</span>'
       + '<span><i style="background:#f08c00"></i>신호선</span>' : '');
 
-  renderTrendVolNote(vol, sr, closes[closes.length - 1]);
+  renderTrendVolNote(vol);
 
   if (line) {
     const badges = trendBadges(trendMap[code]);
@@ -1371,30 +1346,24 @@ function drawTrendChart() {
   }
 }
 
-/** 차트 아래 한 줄 요약 — 거래량이 평소 대비 어땠고, 가장 가까운 선은 어디인가. */
-function renderTrendVolNote(vol, sr, price) {
+/**
+ * 차트 아래 한 줄 요약 — 거래량이 평소 대비 어땠는가.
+ *
+ * 기준(중앙값)은 화면에 보이는 구간이 아니라 **가진 기록 전체**로 잡는다.
+ * 1주일 창의 다섯 칸으로 '평소'를 정하면 그 주가 통째로 한산했을 때 한산한
+ * 날이 평소가 되어 버린다.
+ */
+function renderTrendVolNote(vol) {
   const note = $('trendVolNote');
   if (!note) return;
+  note.textContent = '';
+  if (!vol) return;
 
-  const bits = [];
-  if (vol) {
-    const v = volumeStats(vol.values, { partial: vol.partialLast ? vol.values[vol.values.length - 1] : null });
-    if (v.ratio !== null) {
-      const tag = v.surge ? '평소보다 많습니다' : v.dry ? '평소보다 적습니다' : '평소 수준입니다';
-      bits.push(`직전 거래일 거래량 ${v.ratio.toFixed(1)}배 — ${tag}`
-        + (vol.partialLast ? ' (오늘치는 아직 쌓이는 중이라 뺐습니다)' : ''));
-    }
-  }
-  // 위아래로 가장 가까운 선까지 몇 % 남았는지.
-  // 두 목록 다 가격 내림차순이라, 저항은 맨 끝(가장 낮은 것)이 현재가에 가장 가깝고
-  // 지지는 맨 앞(가장 높은 것)이 가장 가깝다.
-  const near = (arr, pick) => (arr.length ? pick(arr) : null);
-  const res = near(sr.resistance, (a) => a[a.length - 1]);
-  const sup = near(sr.support, (a) => a[0]);
-  if (res) bits.push(`위로 저항선까지 +${((res.price / price - 1) * 100).toFixed(1)}%`);
-  if (sup) bits.push(`아래로 지지선까지 ${((sup.price / price - 1) * 100).toFixed(1)}%`);
-
-  note.textContent = bits.join(' · ');
+  const v = volumeStats(vol.values, { partial: vol.partialLast ? vol.values[vol.values.length - 1] : null });
+  if (v.ratio === null) return;
+  const tag = v.surge ? '평소보다 많습니다' : v.dry ? '평소보다 적습니다' : '평소 수준입니다';
+  note.textContent = `직전 거래일 거래량 ${v.ratio.toFixed(1)}배 — ${tag}`
+    + (vol.partialLast ? ' (오늘치는 아직 쌓이는 중이라 뺐습니다)' : '');
 }
 
 /**
@@ -2120,7 +2089,6 @@ async function init() {
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
   $('trendPick').addEventListener('change', drawTrendChart);
   $('trendRange').addEventListener('change', drawTrendChart);
-  $('trendSR').addEventListener('change', drawTrendChart);
 
   /*
    * 그림을 눌러 펼치고, 한 번 더 눌러 닫는다.
