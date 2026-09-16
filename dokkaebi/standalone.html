@@ -356,7 +356,7 @@
           <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다
           (Esc 로도 닫힙니다). 펼친 채로도 종목·기간·체크박스를 그대로 쓸 수 있습니다.</p>
 
-          <p>종가와 이동평균선(<b>5·20·60일</b>)을 함께 그립니다. 위 <b>추세</b> 칸의 배지가
+          <p>종가와 이동평균선(<b>5·20·60일</b>)을 함께 그립니다. 제목 옆의 <b>추세 배지</b>가
           어떤 모양에서 나온 것인지 눈으로 확인하는 용도입니다.</p>
           <p>120일선은 <b>계산에는 쓰지만 그리지는 않습니다.</b> 6개월 창에서도 거의
           직선이라 자리만 차지하기 때문입니다. 다만 <b>정배열·역배열 배지는 네 선
@@ -745,12 +745,11 @@
             건드리지 않습니다 — 1주 차이로 사고팔면 세금·수수료만 나가고 얻는 것이 없기 때문입니다.
             정수 주수 기준이며, 매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함됩니다.</p>
 
-            <p><b>추세 칸은 참고일 뿐 주문을 막지 않습니다.</b> 정배열(5>20>60>120일선),
-            골든/데드크로스(20일선이 60일선을 통과), 20일선 반등, 20일선 대비 거리를
-            보여 줍니다. 이미 받아 둔 일별 종가로 계산하며, 장중에는 현재가를 오늘 자리에
-            얹어 이평선이 하루 늦지 않게 합니다.</p>
+            <p><b>추세는 이 표에서 빼고 ① 포트폴리오의 추세 차트에 모아 두었습니다.</b>
+            정배열(5>20>60>120일선), 골든/데드크로스(20일선이 60일선을 통과), 20일선 반등은
+            차트 제목 옆에 배지로 뜹니다.</p>
 
-            <p>이 지표를 <b>매수 조건으로 걸지 않은 이유</b>가 있습니다. 도깨비의 매수 신호는
+            <p>추세를 <b>매수 조건으로 걸지 않은 이유</b>가 있습니다. 도깨비의 매수 신호는
             '떨어져서 비중이 목표 아래로 갔다'이고 정배열·반등은 '오르는 중이다'라 정면으로
             어긋납니다. 실데이터로 세어 보면 매수 시점에 정배열인 경우는 <b>6.7%</b>뿐이라,
             추세 동의를 조건으로 걸면 매수의 90% 이상이 막혀 전략의 한쪽 다리가 끊깁니다.
@@ -765,7 +764,7 @@
         </details>
         <div class="tbl-wrap">
           <table id="orderTable">
-            <thead><tr><th class="l">종목</th><th class="l">구분</th><th class="l">추세 <span style="font-weight:400">(참고)</span></th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
+            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>주문 후 비중</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -4506,7 +4505,8 @@ function drawTrendIfVisible() {
 }
 
 /*
- * 종목별 추세 상태. 주문 지시서에 '참고'로 곁들인다 — 매매를 막지는 않는다.
+ * 종목별 추세 상태. 추세 차트 제목 옆의 배지가 이것이다 — 참고일 뿐 매매를
+ * 막지는 않는다(주문 지시서에도 한 칸 있었으나 걷어냈다).
  * 계산은 이미 받아 둔 일별 종가로 하므로 네이버를 새로 부르지 않는다.
  * 시세가 갱신되면 그 값을 오늘 자리에 얹어 다시 센다(장중에 이평이 하루 늦지 않게).
  */
@@ -4785,27 +4785,6 @@ function currentOrders() {
   });
 }
 
-/**
- * 주문 지시서의 '추세' 칸. 배지 몇 개와 20일선 대비 거리.
- * 자료가 모자라거나 데모 시세면 숫자를 지어내지 않고 '-' 로 둔다.
- */
-function trendCellHtml(code) {
-  const t = trendMap[code];
-  if (!t || t.demo) return '<span class="dim">-</span>';
-
-  const badges = trendBadges(t).map(
-    (b) => `<span class="pill ${b.tone === 'pos' ? 'up' : 'down'}" title="${b.title}">${b.label}</span>`
-  ).join(' ');
-
-  const d = t.distMa20;
-  const ma20 = d === null ? ''
-    : `<span class="dim num" style="font-size:11.5px" title="20일선 ${won(t.ma[20])}원">`
-      + `20일선 ${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%</span>`;
-
-  if (!badges && !ma20) return '<span class="dim">-</span>';
-  return badges + (badges && ma20 ? '<br>' : '') + ma20;
-}
-
 function renderOrders(res, o = {}) {
   const st = $('signalStatus');
   const worst = res.rows.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null);
@@ -4841,7 +4820,6 @@ function renderOrders(res, o = {}) {
     return `<tr>
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
       <td class="l"><span class="pill ${r.side}">${r.side === 'buy' ? '매수' : '매도'}</span></td>
-      <td class="l" style="white-space:normal;line-height:1.9">${trendCellHtml(r.code)}</td>
       <td class="num">${r.qty.toLocaleString()}주</td>
       <td class="num">${won(r.price)}</td>
       <td class="num">${won(r.amount)}</td>

@@ -1201,7 +1201,8 @@ function drawTrendIfVisible() {
 }
 
 /*
- * 종목별 추세 상태. 주문 지시서에 '참고'로 곁들인다 — 매매를 막지는 않는다.
+ * 종목별 추세 상태. 추세 차트 제목 옆의 배지가 이것이다 — 참고일 뿐 매매를
+ * 막지는 않는다(주문 지시서에도 한 칸 있었으나 걷어냈다).
  * 계산은 이미 받아 둔 일별 종가로 하므로 네이버를 새로 부르지 않는다.
  * 시세가 갱신되면 그 값을 오늘 자리에 얹어 다시 센다(장중에 이평이 하루 늦지 않게).
  */
@@ -1480,27 +1481,6 @@ function currentOrders() {
   });
 }
 
-/**
- * 주문 지시서의 '추세' 칸. 배지 몇 개와 20일선 대비 거리.
- * 자료가 모자라거나 데모 시세면 숫자를 지어내지 않고 '-' 로 둔다.
- */
-function trendCellHtml(code) {
-  const t = trendMap[code];
-  if (!t || t.demo) return '<span class="dim">-</span>';
-
-  const badges = trendBadges(t).map(
-    (b) => `<span class="pill ${b.tone === 'pos' ? 'up' : 'down'}" title="${b.title}">${b.label}</span>`
-  ).join(' ');
-
-  const d = t.distMa20;
-  const ma20 = d === null ? ''
-    : `<span class="dim num" style="font-size:11.5px" title="20일선 ${won(t.ma[20])}원">`
-      + `20일선 ${d >= 0 ? '+' : ''}${(d * 100).toFixed(1)}%</span>`;
-
-  if (!badges && !ma20) return '<span class="dim">-</span>';
-  return badges + (badges && ma20 ? '<br>' : '') + ma20;
-}
-
 function renderOrders(res, o = {}) {
   const st = $('signalStatus');
   const worst = res.rows.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null);
@@ -1536,7 +1516,6 @@ function renderOrders(res, o = {}) {
     return `<tr>
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
       <td class="l"><span class="pill ${r.side}">${r.side === 'buy' ? '매수' : '매도'}</span></td>
-      <td class="l" style="white-space:normal;line-height:1.9">${trendCellHtml(r.code)}</td>
       <td class="num">${r.qty.toLocaleString()}주</td>
       <td class="num">${won(r.price)}</td>
       <td class="num">${won(r.amount)}</td>
