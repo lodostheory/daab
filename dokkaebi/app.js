@@ -1316,17 +1316,11 @@ function drawTrendChart() {
    */
   const rsiOn = $('trendRsi') && $('trendRsi').checked;
   const macdOn = $('trendMacd') && $('trendMacd').checked;
+  /*
+   * 칸 차례는 MACD 가 먼저, RSI 가 아래다. 아래로 갈수록 눈금이 좁은 것이
+   * 아니라, 요청대로 둘의 자리를 맞바꾼 것이다.
+   */
   const panels = [];
-  if (rsiOn) {
-    const r = rsi(closes, 14);
-    panels.push({
-      h: 0.20, name: 'RSI', domain: [0, 100],
-      fmt: (v) => v.toFixed(1),
-      lines: [{ values: r.slice(from), color: '#7048e8', width: 1.5, name: 'RSI(14)' }],
-      // 30 아래는 과매도, 70 위는 과매수로 흔히 본다. 눈금 대신 이 두 줄만 긋는다.
-      guides: [{ value: 70, label: '70' }, { value: 50, color: '#e9ecef' }, { value: 30, label: '30' }],
-    });
-  }
   if (macdOn) {
     const m = macd(closes);
     panels.push({
@@ -1355,6 +1349,16 @@ function drawTrendChart() {
     });
   }
 
+  if (rsiOn) {
+    const r = rsi(closes, 14);
+    panels.push({
+      h: 0.20, name: 'RSI', domain: [0, 100],
+      fmt: (v) => v.toFixed(1),
+      lines: [{ values: r.slice(from), color: '#7048e8', width: 1.5, name: 'RSI(14)' }],
+      // 30 아래는 과매도, 70 위는 과매수로 흔히 본다. 눈금 대신 이 두 줄만 긋는다.
+      guides: [{ value: 70, label: '70' }, { value: 50, color: '#e9ecef' }, { value: 30, label: '30' }],
+    });
+  }
   /*
    * 펼친 상태에서는 화면 높이에 맞춘다. 창 높이에서 위쪽 조작줄과 아래쪽
    * 범례·요약줄이 차지하는 만큼(대략 260px)을 빼고 나머지를 그림에 준다.
@@ -1384,10 +1388,11 @@ function drawTrendChart() {
     `<span><i style="background:#98a2ad"></i>종가</span>`
     + TREND_MA.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
     + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
-    + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '')
+    // 범례도 칸 차례대로 — MACD 가 먼저, RSI 가 뒤
     + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>'
       + '<span><i style="background:#1c2126"></i>MACD</span>'
-      + '<span><i style="background:#f08c00"></i>신호선</span>' : '');
+      + '<span><i style="background:#f08c00"></i>신호선</span>' : '')
+    + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '');
 
   renderTrendVolNote(vol);
 
