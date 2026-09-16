@@ -578,6 +578,8 @@ function setupTabs() {
       });
       // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
       if (b.dataset.tab === 'signal') { ensureNotifyPermission(); renderSignal(); }
+      // 폭은 보이게 된 뒤라야 제대로 잰다. 여기서 받아서 그린다.
+      if (b.dataset.tab === 'port') renderTrendCard();
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
@@ -678,6 +680,8 @@ function renderPort() {
   });
 
   updateSum();
+  // 종목이 바뀌면 차트의 종목 목록도 따라가야 한다 (받아 둔 시세를 다시 쓴다)
+  renderTrendCard();
 }
 
 /*
@@ -1145,6 +1149,53 @@ async function renderSignal() {
   syncSignalInputs(tb);
   syncCashInput();
   refreshSignalCells();
+  /*
+   * 추세 차트는 ① 로 옮겼지만, 여기서 갱신한 현재가가 차트의 마지막 점이다.
+   * ① 이 열려 있는 동안 시세가 들어오면 그림도 따라가야 한다.
+   */
+  drawTrendIfVisible();
+}
+
+/**
+ * ① 의 추세 차트를 채운다.
+ *
+ * 차트가 ③ 에 있던 시절에는 renderSignal 이 시계열까지 같이 받아 왔다. ① 로
+ * 옮긴 뒤로는 ③ 을 한 번도 열지 않아도 그려져야 하므로, 여기서 따로 받는다
+ * (store.seriesMap 은 받아 둔 것을 다시 쓰므로 네이버를 거듭 부르지 않는다).
+ */
+let trendLoading = false;
+async function renderTrendCard() {
+  const card = $('trendCard');
+  const codes = state.holdings.map((h) => h.code);
+  if (card) card.classList.toggle('hide', codes.length === 0);
+  if (!codes.length || trendLoading) return;
+
+  trendLoading = true;
+  try {
+    const map = await store.seriesMap(codes);
+    // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (renderSignal 과 같은 규칙)
+    for (const c of codes) {
+      if (!state.live.prices[c] && map[c]) {
+        state.live.prices[c] = map[c].close[map[c].close.length - 1];
+      }
+    }
+    refreshTrends(map);
+    syncTrendPick();
+    drawTrendChart();
+  } catch (e) {
+    console.error('[추세] 시세를 받지 못했습니다', e);
+  } finally {
+    trendLoading = false;
+  }
+}
+
+/*
+ * 숨어 있는 동안에는 그리지 않는다. display:none 인 칸은 폭이 0 이라 720px 로
+ * 넘어가 버리고, 그 폭이 viewBox 에 박혀 탭을 열면 그림만 늘어나 보인다.
+ */
+function drawTrendIfVisible() {
+  const tab = $('tab-port');
+  if (!tab || tab.classList.contains('hide')) return;
   syncTrendPick();
   drawTrendChart();
 }
@@ -1397,8 +1448,13 @@ function syncTrendPick() {
   // 고르던 게 없으면 밴드를 벗어난 종목을 먼저 보여 준다 — 지금 판단이 필요한 종목이다
   if (keep) pick.value = keep;
   else {
-    const res = codes.length ? currentOrders() : null;
-    const breached = res && res.rows.find((r) => r.breached);
+    // 비중 합이 0 이면 normalizeWeights 가 던진다(고치는 중에 잠깐 그럴 수 있다).
+    // 어느 종목을 먼저 보여 줄지 못 정하는 것뿐이니, 차트까지 멈추게 두지 않는다.
+    let breached = null;
+    try {
+      const res = codes.length ? currentOrders() : null;
+      breached = res && res.rows.find((r) => r.breached);
+    } catch { /* noop */ }
     pick.value = breached ? breached.code : (codes[0] || '');
   }
 }
@@ -2042,6 +2098,7 @@ async function init() {
   bindConfigInputs();
   renderPort();
   renderDataBadge();
+  renderTrendCard();      // ① 이 기본 탭이라 처음부터 보인다
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) autoTick();
@@ -2152,7 +2209,7 @@ async function init() {
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { drawCharts(); drawTrendChart(); }, 180);
+    rt = setTimeout(() => { drawCharts(); drawTrendIfVisible(); }, 180);
   });
 }
 
