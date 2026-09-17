@@ -466,10 +466,17 @@ export function computeOrders(o) {
       ((absBand > 0 || relBand > 0) && mustExit);
     if (breached) anyBreach = true;
 
+    /*
+     * 목표비중을 그대로 주수로 옮기면 몇 주인가. 밴드와 무관한 값이라, 밴드
+     * 안이라 이번에 주문하지 않는 종목도 '원래 목표는 몇 주'인지 말해 준다
+     * (화면의 '목표 주수' 칸이 이것이다).
+     */
+    let ideal = px > 0 ? (wTgt * total) / px : 0;
+    if (integerShares) ideal = Math.floor(ideal + 1e-9);
+
     // 밴드 안에 있는 종목은 건드리지 않는다. 1주 차이로 사고팔면 세금과
     // 수수료만 나가고 얻는 것이 없다.
-    let want = px > 0 ? (wTgt * total) / px : 0;
-    if (integerShares) want = Math.floor(want + 1e-9);
+    let want = ideal;
     if (onlyBreached && !breached) want = sh;
     const qty = want - sh;
     const side = qty > 0 ? 'buy' : qty < 0 ? 'sell' : 'hold';
@@ -486,6 +493,9 @@ export function computeOrders(o) {
       // 목표가 음수로 들어왔다(있을 수 없는 지시). 화면이 짚어 줄 수 있게 남긴다.
       targetNegative: rawTgt < 0,
       side, qty: Math.abs(qty), amount, targetShares: want,
+      // targetShares 는 '이번 주문 뒤 주수'(밴드 안이면 지금 주수 그대로),
+      // idealShares 는 '목표비중대로라면 몇 주'다. 둘을 섞으면 안 된다.
+      idealShares: ideal,
     });
   }
 
