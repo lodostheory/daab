@@ -169,6 +169,7 @@ console.log('\n[4-2] 목표비중 0% 인데 들고 있으면 — 전량 정리 �
   ok('밴드 이탈로 잡힌다', c.breached === true);
   ok('전량 매도 지시', c.side === 'sell' && c.qty === 500, `${c.side} ${c.qty}`);
   ok('목표 주수는 0', c.targetShares === 0, String(c.targetShares));
+  ok('목표비중이 0 이면 목표 주수도 0', c.idealShares === 0, String(c.idealShares));
 
   // 안 들고 있으면 정리할 것도 없다
   const none = computeOrders({ ...base, holdings: { A: 300, B: 200, C: 0 }, absBand: 0, relBand: 25 });
@@ -255,6 +256,22 @@ console.log('\n[5-2] computeOrders — 밴드를 벗어난 종목만 주문하�
   ok('B 는 건드리지 않는다', byCode.B.side === 'hold' && byCode.B.qty === 0, `side=${byCode.B.side} qty=${byCode.B.qty}`);
   ok('C 도 건드리지 않는다', byCode.C.side === 'hold' && byCode.C.qty === 0, `side=${byCode.C.side} qty=${byCode.C.qty}`);
   ok('건드리지 않은 종목의 목표주수 = 현재주수', byCode.B.targetShares === 310 && byCode.C.targetShares === 290);
+  /*
+   * idealShares 는 '목표비중대로라면 몇 주'다. 밴드 안이라 주문하지 않는
+   * 종목도 이 값은 목표를 가리켜야 한다 — targetShares 와 섞이면 화면의
+   * '목표 주수' 칸이 '지금 주수'를 되풀이하게 된다.
+   */
+  // 총자산은 주식 1,050만 + 현금 100만 = 1,150만. 목표 30% 는 345만원 = 345주다.
+  const want30 = Math.floor((0.3 * res.total) / prices.A);
+  ok('밴드 안이어도 목표 주수는 목표비중을 가리킨다',
+    want30 === 345 && byCode.B.idealShares === 345 && byCode.C.idealShares === 345,
+    `기대=${want30} B=${byCode.B.idealShares}(보유 310) C=${byCode.C.idealShares}(보유 290)`);
+  ok('이탈 종목은 목표 주수와 주문 후 주수가 같다',
+    byCode.A.idealShares === byCode.A.targetShares,
+    `ideal=${byCode.A.idealShares} target=${byCode.A.targetShares}`);
+  ok('목표 주수는 내림 — 없는 주수를 지어내지 않는다',
+    res.rows.every((r) => r.idealShares <= (r.weightTarget * res.total) / r.price + 1e-9),
+    JSON.stringify(res.rows.map((r) => [r.code, r.idealShares])));
   ok('이탈 종목은 목표비중으로 수렴', Math.abs((byCode.A.targetShares * prices.A) / res.total - 0.3) < 0.02,
     `w=${((byCode.A.targetShares * prices.A) / res.total).toFixed(4)}`);
 

@@ -702,6 +702,12 @@
 
             <p>받아올 때마다 이탈을 다시 판정하고, <b>주문 지시서가 새로 만들어지면
             브라우저 알림</b>을 띄웁니다.</p>
+
+            <p><b>목표 주수</b>는 ① 에서 정한 목표비중을 그대로 주수로 옮기면 몇 주인가입니다
+            — <code>목표비중 × 총자산 ÷ 현재가</code>를 내림한 값입니다. <b>밴드와는 무관</b>해서,
+            밴드 안이라 이번에 주문이 나가지 않는 종목도 '원래 목표는 몇 주'인지 보여 줍니다.
+            그래서 목표 주수와 보유 주수가 달라도 주문 지시서가 비어 있을 수 있습니다 — 그
+            차이가 밴드 안이면 건드리지 않는 것이 도깨비의 규칙입니다.</p>
           </div>
         </details>
         <div class="row" style="margin-bottom:10px;align-items:flex-end">
@@ -721,7 +727,7 @@
         <div class="tbl-wrap">
           <table id="holdTable">
             <thead>
-              <tr><th class="l">종목</th><th>보유 주수</th><th>현재가(원)</th><th>전일 대비</th><th>평가금액</th><th>현재비중</th><th>목표</th><th>이탈</th></tr>
+              <tr><th class="l">종목</th><th>목표 주수</th><th>보유 주수</th><th>현재가(원)</th><th>전일 대비</th><th>평가금액</th><th>현재비중</th><th>목표</th><th>이탈</th></tr>
             </thead>
             <tbody></tbody>
           </table>

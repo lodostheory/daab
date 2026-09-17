@@ -1014,6 +1014,7 @@ function signalRowHtml(h) {
   const m = store.meta(h.code);
   return `<tr data-c="${h.code}">
       <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
+      <td class="num dim v-want">-</td>
       <td><input type="text" class="sh-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:92px"></td>
       <td class="num v-px">-</td>
       <td class="num dim v-day">-</td>
@@ -1102,6 +1103,27 @@ function refreshSignalCells(o = {}) {
       day.textContent = '-';
       day.className = 'num dim v-day';
       day.title = '전일종가를 받아 두지 못해 계산할 수 없습니다';
+    }
+
+    /*
+     * 목표 주수 — 목표비중을 그대로 주수로 옮기면 몇 주인가(밴드와 무관).
+     * 보유 주수와의 차이를 같이 일러 두면 '몇 주 사고팔면 목표인가'가 바로
+     * 읽힌다. 다만 그 차이가 곧 주문은 아니다 — 밴드 안이면 주문은 나가지
+     * 않으므로, 그 사정은 제목에 적어 둔다.
+     */
+    const want = tr.querySelector('.v-want');
+    if (row && row.price > 0) {
+      const gap = row.idealShares - row.shares;
+      want.textContent = row.idealShares.toLocaleString() + '주';
+      want.className = 'num v-want' + (gap === 0 ? ' dim' : '');
+      want.title = gap === 0
+        ? '보유 주수와 같습니다'
+        : `보유 ${row.shares.toLocaleString()}주 → ${gap > 0 ? '+' : ''}${gap.toLocaleString()}주`
+          + (row.breached ? '' : ' (밴드 안이라 이번 지시서에는 넣지 않습니다)');
+    } else {
+      want.textContent = '-';
+      want.className = 'num dim v-want';
+      want.title = '현재가를 몰라 계산할 수 없습니다';
     }
 
     tr.querySelector('.v-val').textContent = won(row ? row.value : 0);
