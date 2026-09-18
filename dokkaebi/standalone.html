@@ -1185,47 +1185,6 @@
         </div>
       </div>
 
-      <div class="card" id="strendCard">
-        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="strendBadgeLine"></span>
-          <button class="btn sm" id="strendFullClose" type="button">✕ 닫기</button>
-        </h2>
-        <details class="help">
-          <summary>이 그래프를 읽는 법</summary>
-          <div class="body">
-            <p>① 포트폴리오의 추세 차트와 같은 그림입니다. 다른 점은 <b>가로줄</b>입니다 —
-            <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
-            지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
-            <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
-            <b>초단기 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
-            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
-          </div>
-        </details>
-        <div class="row" style="margin-bottom:10px">
-          <div style="width:200px">
-            <label class="f" for="strendPick">종목</label>
-            <select id="strendPick"></select>
-          </div>
-          <div style="width:140px">
-            <label class="f" for="strendRange">기간</label>
-            <select id="strendRange">
-              <option value="5">최근 1주일</option>
-              <option value="20" selected>최근 1개월</option>
-              <option value="60">최근 3개월</option>
-              <option value="120">최근 6개월</option>
-              <option value="250">최근 1년</option>
-              <option value="500">최근 2년</option>
-            </select>
-          </div>
-          <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
-            <label class="chk"><input type="checkbox" id="strendMacd" checked> MACD</label>
-            <label class="chk"><input type="checkbox" id="strendRsi" checked> RSI</label>
-          </div>
-        </div>
-        <div id="strendChart"></div>
-        <div class="legend" id="strendLegend"></div>
-        <div class="dim" id="strendVolNote" style="font-size:12.5px;margin-top:6px"></div>
-      </div>
-
       <div class="card" id="shortOrderCard">
         <h2>주문 지시서</h2>
         <details class="help">
@@ -1273,6 +1232,47 @@
             파일로 커밋하지 말고 반드시 시크릿으로만 넣으세요.</p>
           </div>
         </details>
+      </div>
+
+      <div class="card" id="strendCard">
+        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="strendBadgeLine"></span>
+          <button class="btn sm" id="strendFullClose" type="button">✕ 닫기</button>
+        </h2>
+        <details class="help">
+          <summary>이 그래프를 읽는 법</summary>
+          <div class="body">
+            <p>① 포트폴리오의 추세 차트와 같은 그림입니다. 다른 점은 <b>가로줄</b>입니다 —
+            <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
+            지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
+            <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
+            <b>초단기 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
+            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
+          </div>
+        </details>
+        <div class="row" style="margin-bottom:10px">
+          <div style="width:200px">
+            <label class="f" for="strendPick">종목</label>
+            <select id="strendPick"></select>
+          </div>
+          <div style="width:140px">
+            <label class="f" for="strendRange">기간</label>
+            <select id="strendRange">
+              <option value="5">최근 1주일</option>
+              <option value="20" selected>최근 1개월</option>
+              <option value="60">최근 3개월</option>
+              <option value="120">최근 6개월</option>
+              <option value="250">최근 1년</option>
+              <option value="500">최근 2년</option>
+            </select>
+          </div>
+          <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
+            <label class="chk"><input type="checkbox" id="strendMacd" checked> MACD</label>
+            <label class="chk"><input type="checkbox" id="strendRsi" checked> RSI</label>
+          </div>
+        </div>
+        <div id="strendChart"></div>
+        <div class="legend" id="strendLegend"></div>
+        <div class="dim" id="strendVolNote" style="font-size:12.5px;margin-top:6px"></div>
       </div>
     </div>
   </section>
@@ -2353,6 +2353,13 @@ function computeShortOrders(o) {
 
   const rows = [];
   let total = 0, estCost = 0, breached = false;
+  /*
+   * 매입금액과 평가금액은 '둘 다 셀 수 있는 줄' 만 더한다. 기준단가나 현재가가
+   * 빠진 종목을 한쪽에만 넣으면 수익률이 그 종목 크기만큼 통째로 틀어진다
+   * (기준단가를 아직 안 적은 종목 하나가 전체 수익률을 +30% 로 만드는 식).
+   * 몇 줄을 셌는지(pairs)도 함께 돌려주어 화면이 그 사실을 말할 수 있게 한다.
+   */
+  let bought = 0, valued = 0, pairs = 0;
   for (const h of holdings) {
     const code = String(h.code);
     const shares = Math.max(0, Math.floor(Number(h.shares) || 0));
@@ -2360,6 +2367,7 @@ function computeShortOrders(o) {
     const price = Number(prices[code]) || 0;
     const value = shares * price;
     total += value;
+    if (shares > 0 && base > 0 && price > 0) { bought += shares * base; valued += value; pairs++; }
 
     // 기준단가나 현재가가 없으면 수익률을 지어내지 않는다. '-' 로 둔다.
     const ret = base > 0 && price > 0 ? price / base - 1 : null;
@@ -2388,7 +2396,12 @@ function computeShortOrders(o) {
       cost, gross, net: gross - cost,
     });
   }
-  return { rows, total, estCost, breached };
+  return {
+    rows, total, estCost, breached,
+    bought, valued, pairs,
+    // 기준단가 대비 전체 수익률. 셀 수 있는 줄이 없으면 0 이 아니라 null 이다.
+    totalRet: bought > 0 ? valued / bought - 1 : null,
+  };
 }
 
 /* ────────────────────────────── 비중 헬퍼 ────────────────────────────── */
@@ -5910,13 +5923,36 @@ function renderShortOrders(res) {
 
   const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
   const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+  /*
+   * 평가금액 밑에 매입금액과 수익률을 붙인다. 평가금액만 있으면 '지금 얼마어치를
+   * 들고 있다' 는 것만 알 뿐, 그게 딴 것인지 잃은 것인지가 안 보인다.
+   *
+   * 다만 두 금액은 엔진이 '둘 다 셀 수 있는 줄' 로만 맞춰 낸 값(bought/valued)이다.
+   * 기준단가를 아직 안 적은 종목이 있으면 평가금액 합계(total)와 셈의 범위가
+   * 달라지므로, 그럴 때는 몇 종목으로 낸 수익률인지 밝힌다.
+   */
+  const plAmt = res.valued - res.bought;
+  const plCls = plAmt > 0 ? 'pos' : plAmt < 0 ? 'neg' : 'dim';
+  const some = res.pairs > 0 && res.pairs < res.rows.length ? ` <span class="dim">(${res.pairs}종목 기준)</span>` : '';
+  /*
+   * 두 줄로 나눈다. 폰에서 이 칸은 150px 남짓이라 한 줄에 몰면 '원)' 한 글자만
+   * 다음 줄로 떨어져 금액이 두 동강 난 것처럼 보인다. 같은 이유로 평가손익
+   * 금액은 줄에 적지 않고 짚었을 때 뜨게 둔다 — 수익률이 이미 그 말을 한다.
+   */
+  const buyLine = res.bought > 0
+    ? `<div class="d" title="매입금액 ${won(res.bought)}원">매입 ${wonShort(res.bought)}${some}</div>`
+      + `<div class="d"><span class="${plCls}"`
+      + ` title="평가손익 ${plAmt >= 0 ? '+' : ''}${won(plAmt)}원 (평가 ${won(res.valued)}원 − 매입 ${won(res.bought)}원)">`
+      + `${signPct(res.totalRet)}</span></div>`
+    : '<div class="d">기준단가를 적으면 매입금액·수익률이 나옵니다</div>';
+
   $('shortSummary').innerHTML = [
-    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목` },
+    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목`, x: buyLine },
     { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: `${acts.length}종목 전량` },
     { k: '기준단가 대비 손익', v: (gain >= 0 ? '+' : '') + wonShort(gain), t: won(gain) + '원', d: '매도 대상만 · 비용 제외' },
     { k: '예상 거래비용', v: wonShort(res.estCost), t: won(res.estCost) + '원', d: '세금·수수료·슬리피지 포함' },
   ].map((c) => `<div class="metric"><div class="k">${c.k}</div>` +
-    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div>${c.x || ''}</div>`).join('');
 }
 
 function shortOrderText() {

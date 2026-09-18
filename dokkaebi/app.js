@@ -2221,13 +2221,36 @@ function renderShortOrders(res) {
 
   const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
   const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+  /*
+   * 평가금액 밑에 매입금액과 수익률을 붙인다. 평가금액만 있으면 '지금 얼마어치를
+   * 들고 있다' 는 것만 알 뿐, 그게 딴 것인지 잃은 것인지가 안 보인다.
+   *
+   * 다만 두 금액은 엔진이 '둘 다 셀 수 있는 줄' 로만 맞춰 낸 값(bought/valued)이다.
+   * 기준단가를 아직 안 적은 종목이 있으면 평가금액 합계(total)와 셈의 범위가
+   * 달라지므로, 그럴 때는 몇 종목으로 낸 수익률인지 밝힌다.
+   */
+  const plAmt = res.valued - res.bought;
+  const plCls = plAmt > 0 ? 'pos' : plAmt < 0 ? 'neg' : 'dim';
+  const some = res.pairs > 0 && res.pairs < res.rows.length ? ` <span class="dim">(${res.pairs}종목 기준)</span>` : '';
+  /*
+   * 두 줄로 나눈다. 폰에서 이 칸은 150px 남짓이라 한 줄에 몰면 '원)' 한 글자만
+   * 다음 줄로 떨어져 금액이 두 동강 난 것처럼 보인다. 같은 이유로 평가손익
+   * 금액은 줄에 적지 않고 짚었을 때 뜨게 둔다 — 수익률이 이미 그 말을 한다.
+   */
+  const buyLine = res.bought > 0
+    ? `<div class="d" title="매입금액 ${won(res.bought)}원">매입 ${wonShort(res.bought)}${some}</div>`
+      + `<div class="d"><span class="${plCls}"`
+      + ` title="평가손익 ${plAmt >= 0 ? '+' : ''}${won(plAmt)}원 (평가 ${won(res.valued)}원 − 매입 ${won(res.bought)}원)">`
+      + `${signPct(res.totalRet)}</span></div>`
+    : '<div class="d">기준단가를 적으면 매입금액·수익률이 나옵니다</div>';
+
   $('shortSummary').innerHTML = [
-    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목` },
+    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목`, x: buyLine },
     { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: `${acts.length}종목 전량` },
     { k: '기준단가 대비 손익', v: (gain >= 0 ? '+' : '') + wonShort(gain), t: won(gain) + '원', d: '매도 대상만 · 비용 제외' },
     { k: '예상 거래비용', v: wonShort(res.estCost), t: won(res.estCost) + '원', d: '세금·수수료·슬리피지 포함' },
   ].map((c) => `<div class="metric"><div class="k">${c.k}</div>` +
-    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div>${c.x || ''}</div>`).join('');
 }
 
 function shortOrderText() {
