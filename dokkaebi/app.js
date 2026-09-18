@@ -2280,6 +2280,9 @@ function shortOrderText() {
 let volumeData = null;
 let volumeFailed = false;
 
+/** 하루 변화가 이만큼 넘으면 매매가 아닌 주식수 변동으로 보고 표시를 남긴다(%p). */
+const FR_ODD = 2;
+
 /**
  * 외국인 칸 — 전일 대비 소진율 변화(%p)를 굵게, 그날의 소진율을 흐리게.
  *
@@ -2294,9 +2297,18 @@ function frCell(r) {
   }
   const cls = d > 0 ? 'pos' : d < 0 ? 'neg' : 'dim';
   const d20 = r.frD20 === undefined || r.frD20 === null ? null : r.frD20;
-  const tip = `기준일 소진율 ${r.fr}%`
+  /*
+   * 하루 만에 2%p 넘게 움직였으면 표시를 해 둔다. 실측한 하루 변화는 99%가
+   * 0.64%p 안쪽이고, 이만한 값은 대개 매매가 아니라 상장주식수가 바뀐 것이다
+   * (무상증자·분할·전환). 소진율은 보유 '비율' 이라 주식수가 늘면 산 사람이
+   * 없어도 뚝 떨어진다. 감추지는 않는다 — 진짜 큰 매수일 수도 있으므로
+   * 순위에는 두되, 그대로 믿지는 말라고 말해 준다.
+   */
+  const odd = Math.abs(d) >= FR_ODD;
+  const tip = `${odd ? '하루 만에 크게 변했습니다 — 증자·분할 등으로 상장주식수가 바뀌었을 수 있습니다. ' : ''}`
+    + `기준일 소진율 ${r.fr}%`
     + (d20 === null ? '' : ` · 20거래일 전 대비 ${d20 >= 0 ? '+' : ''}${d20}%p`);
-  return `<span class="${cls}" title="${tip}">${d >= 0 ? '+' : ''}${d.toFixed(2)}%p</span>`
+  return `<span class="${cls}" title="${tip}">${odd ? '⚠ ' : ''}${d >= 0 ? '+' : ''}${d.toFixed(2)}%p</span>`
     + `<div class="dim" style="font-size:11px">${r.fr === null ? '' : r.fr.toFixed(1) + '%'}</div>`;
 }
 
@@ -2367,9 +2379,15 @@ async function renderVolume() {
    * 보여 주면 외국인이 아무것도 안 한 날처럼 읽히므로, 없다고 말한다.
    */
   const fr = Number(volumeData.withForeign || 0);
+  /*
+   * 소진율은 시세보다 하루 늦게 채워진다 — 장 마감 직후에 받으면 그날 칸에
+   * 전날 값이 그대로 들어 있다. 순위를 낸 날이 시세 기준일과 다르면 밝힌다.
+   */
+  const fd = volumeData.foreignDate;
   const frNote = fr === 0
     ? ' · 외국인 소진율은 아직 없습니다 (다음 시세 갱신부터)'
-    : (fr < stocks.length ? ` · 외국인 소진율은 ${fr}종목만 있습니다` : '');
+    : (fd && fd !== date ? ` · 외국인 소진율은 ${fd} 기준입니다 (하루 늦게 채워집니다)` : '')
+      + (fr < stocks.length ? ` · 외국인 소진율은 ${fr}종목만 있습니다` : '');
   $('volTable').dataset.sort = sortBy;
   $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시`
     + ` · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준${frNote}`;

@@ -10,7 +10,7 @@
  * 실행: node scripts/test-volume.mjs
  */
 
-import { buildVolume, foreignChange } from './build-volume.mjs';
+import { buildVolume, buildVolumeFile, foreignChange, foreignCarryRate, pickForeignDate } from './build-volume.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -118,7 +118,62 @@ console.log('\n[4] 외국인 소진율 변화');
     JSON.stringify(sh.stocks[0]));
 }
 
-console.log('\n[5] foreignChange 단독');
+console.log('\n[5] 소진율은 하루 늦게 채워진다');
+{
+  /*
+   * 장 마감 직후에 받으면 그날 칸에 전날 값이 그대로 들어 있다. 실측한 것이
+   * 그렇다 — 기준일은 299/299 종목이 전일과 같은 값이었고, 그 앞 나흘은 7~10%
+   * 였다. 그 상태로 '전일 대비' 를 내면 온 시장이 +0.00%p 가 되어 외국인이
+   * 아무것도 하지 않은 날처럼 보인다.
+   */
+  const dates = series('A').dates;
+  const mk = (code, last) => {
+    const ratio = dates.map((_, i) => 40 + i * 0.1 + (code === 'B' ? 5 : 0));
+    ratio[29] = last === 'carry' ? ratio[28] : ratio[28] + 0.3;
+    return series(code, { foreign: { dates, ratio } });
+  };
+  const carried = [mk('A', 'carry'), mk('B', 'carry'), mk('C', 'carry')];
+  const r = buildVolume(carried);
+  ok('마지막 날이 통째로 그대로면 하루 물러선다', r.foreignDate === dates[28],
+    `${r.foreignDate} (기준일 ${r.date})`);
+  ok('물러선 날로 변화를 낸다', r.stocks.every((s) => s.frD1 !== null && s.frD1 !== 0),
+    JSON.stringify(r.stocks.map((s) => s.frD1)));
+  ok('시세 기준일은 그대로다', r.date === dates[29]);
+
+  const moved = [mk('A', 'move'), mk('B', 'move'), mk('C', 'move')];
+  const m = buildVolume(moved);
+  ok('실제로 움직인 날은 물러서지 않는다', m.foreignDate === dates[29], m.foreignDate);
+
+  // 몇 종목만 그대로인 것은 흔한 일이다 — 그걸로 물러서면 안 된다
+  const mixed = [mk('A', 'carry'), mk('B', 'move'), mk('C', 'move')];
+  ok('일부만 그대로면 그날을 그대로 쓴다', buildVolume(mixed).foreignDate === dates[29]);
+
+  const rate = foreignCarryRate(carried, dates[29]);
+  ok('그대로인 비율을 센다', rate.rate === 1 && rate.total === 3, JSON.stringify(rate));
+  ok('일부만 그대로면 비율도 그만큼', Math.abs(foreignCarryRate(mixed, dates[29]).rate - 1 / 3) < 1e-9);
+
+  ok('소진율이 아예 없으면 기준일도 없다', buildVolume([series('A'), series('B')]).foreignDate === null);
+  ok('물러설 만큼 물러섰는데 그대로면 포기한다',
+    pickForeignDate([series('A', { foreign: { dates, ratio: dates.map(() => 50) } })], dates[29]) === null);
+}
+
+console.log('\n[6] 파일 한 벌 만들기');
+{
+  /*
+   * 수집기(fetch-prices.mjs)와 이 스크립트가 같은 것을 쓰도록 한 곳에서 만든다.
+   * 예전에 두 군데서 따로 조립했다가 새로 생긴 칸이 한쪽에만 빠져, 화면이
+   * '외국인 자료가 없다' 고 말하는 일이 있었다.
+   */
+  const dates = series('A').dates;
+  const ratio = dates.map((_, i) => 40 + i * 0.1);
+  const { file } = buildVolumeFile([series('A', { foreign: { dates, ratio } })]);
+  for (const k of ['date', 'generatedAt', 'source', 'count', 'basePeriod', 'foreignDate', 'withForeign', 'stocks']) {
+    ok(`파일에 ${k} 가 있다`, file[k] !== undefined, JSON.stringify(Object.keys(file)));
+  }
+  ok('count 는 실제 종목 수', file.count === file.stocks.length);
+}
+
+console.log('\n[7] foreignChange 단독');
 {
   const f = { dates: ['2026-01-01', '2026-01-02', '2026-01-03'], ratio: [50, 51, 52.5] };
   const r = foreignChange(f, '2026-01-03', [1, 2]);

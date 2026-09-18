@@ -230,22 +230,21 @@ async function main() {
    * 않고 이 하나만 받게 하려는 것이라, 시세를 갱신할 때 같이 갱신해야 한다.
    */
   try {
-    const { buildVolume } = await import('./build-volume.mjs');
+    const { buildVolumeFile } = await import('./build-volume.mjs');
     const series = [];
     for (const f of files) {
       try { series.push(JSON.parse(await readFile(path.join(PRICES, f), 'utf8'))); }
       catch { /* 손상 파일 무시 */ }
     }
-    const v = buildVolume(series);
-    await writeFile(path.join(DATA, 'volume.json'), JSON.stringify({
-      date: v.date,
-      generatedAt: new Date().toISOString(),
-      source: '네이버 일별 시세(siseJson) — 저장소에 받아 둔 자료',
-      count: v.stocks.length,
-      basePeriod: 20,
-      stocks: v.stocks,
-    }), 'utf8');
-    console.log(`volume.json — 기준일 ${v.date} · ${v.stocks.length}종목`);
+    /*
+     * 파일 내용은 build-volume.mjs 가 만든다. 예전에 여기서 따로 조립했다가
+     * 새로 생긴 칸(withForeign)이 빠져, 화면이 '외국인 자료가 없다' 고 말하는
+     * 일이 있었다. 한 곳에서만 만든다.
+     */
+    const { file } = buildVolumeFile(series);
+    await writeFile(path.join(DATA, 'volume.json'), JSON.stringify(file), 'utf8');
+    console.log(`volume.json — 기준일 ${file.date} · ${file.count}종목`
+      + ` · 외국인소진율 ${file.withForeign}종목${file.foreignDate ? ` (기준 ${file.foreignDate})` : ''}`);
   } catch (e) {
     // 순위 파일이 없다고 시세 갱신까지 실패로 만들지는 않는다. 화면은 그 사실을 말한다.
     console.warn('volume.json 생성 실패:', e.message);

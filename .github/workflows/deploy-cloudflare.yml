@@ -37,7 +37,9 @@ jobs:
           node-version: '20'
 
       - name: 엔진 검증
-        run: node scripts/test-engine.mjs
+        run: |
+          node scripts/test-engine.mjs
+          node scripts/test-volume.mjs
 
       - name: 단일 파일 빌드 최신화
         run: node scripts/build-standalone.mjs
