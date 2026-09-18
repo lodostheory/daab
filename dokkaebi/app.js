@@ -632,15 +632,22 @@ function addStock(code) {
     return;
   }
   if (state.holdings.find((h) => h.code === code)) return;
-  state.holdings.push({ code, weight: 10 });
-  equalizeIfNeeded();
+  /*
+   * 새 종목의 목표비중은 0% 다. 예전에는 담자마자 전 종목을 균등 분배했는데,
+   * 손으로 맞춰 둔(또는 ② 켈리로 적용한) 비중이 종목 하나 담는 순간 통째로
+   * 사라졌다. 비중을 정하는 것은 별개의 일이므로 섞지 않는다 — 균등 분배가
+   * 필요하면 '동일비중' 단추가 그대로 있다.
+   *
+   * 0% 로 넣으면 합계도 그대로라(더해지는 값이 0) 100% 를 흩뜨리지 않는다.
+   */
+  state.holdings.push({ code, weight: 0 });
   renderPort();
   saveState();
   updatePeriodBounds();
 }
 
+/** 주식 몫을 종목 수로 균등 분배한다. '동일비중' 단추가 부른다. */
 function equalizeIfNeeded() {
-  // 종목 추가 시 주식 몫을 균등 분배해 합계 100%를 유지
   const stockShare = Math.max(0, 100 - Number(state.cashWeight || 0));
   const n = state.holdings.length;
   if (!n) return;
@@ -727,8 +734,13 @@ function refreshWeightWarn() {
   $('weightWarnDetail').textContent = parts.join(' · ') + '.';
 }
 
+/** 목표비중 합계(주식 + 현금, %). 0 이면 정규화할 수 없다. */
+function weightSum() {
+  return state.holdings.reduce((a, h) => a + (h.weight || 0), 0) + Number(state.cashWeight || 0);
+}
+
 function updateSum() {
-  const sum = state.holdings.reduce((a, h) => a + (h.weight || 0), 0) + Number(state.cashWeight || 0);
+  const sum = weightSum();
   const e = $('weightSum');
   e.textContent = sum.toFixed(1) + '%';
   e.className = 'num ' + (Math.abs(sum - 100) < 0.05 ? '' : 'pos');
@@ -1117,6 +1129,34 @@ function fillDayCell(day, code) {
  */
 function refreshSignalCells(o = {}) {
   const tb = $('holdTable').querySelector('tbody');
+  /*
+   * 목표비중이 하나도 없으면(주식도 현금도 0) 정규화할 수가 없다 —
+   * normalizeWeights 가 던진다. 새 종목이 0% 로 들어오게 된 뒤로 이 상태가
+   * 흔해졌으므로(현금까지 0 으로 둔 경우), 예외를 그대로 터뜨리는 대신
+   * 화면이 무엇을 해야 하는지 말한다.
+   */
+  if (!(weightSum() > 0)) {
+    for (const tr of tb.querySelectorAll('tr[data-c]')) {
+      fillDayCell(tr.querySelector('.v-day'), tr.dataset.c);
+      for (const sel of ['.v-want', '.v-val', '.v-now', '.v-tgt', '.v-drift']) {
+        const td = tr.querySelector(sel);
+        if (!td) continue;
+        td.textContent = '-';
+        td.className = `num dim ${sel.slice(1)}`;
+        td.title = '① 에서 목표비중을 정하면 계산됩니다';
+      }
+    }
+    const st = $('signalStatus');
+    st.className = 'status-big alert';
+    st.innerHTML = '<span class="ico">✍️</span><div>'
+      + '<div class="t">목표비중을 먼저 정하세요</div>'
+      + '<div class="s">① 포트폴리오에서 종목과 현금의 목표비중이 모두 0% 입니다 — '
+      + "무엇을 얼마나 들고 있어야 하는지가 없으면 이탈을 잴 수 없습니다. '동일비중' 단추나 ② 켈리 비중을 쓰면 한 번에 채워집니다.</div></div>";
+    $('orderTable').querySelector('tbody').innerHTML =
+      '<tr><td colspan="6" class="dim l">목표비중이 없어 계산하지 않았습니다.</td></tr>';
+    $('orderSummary').innerHTML = '';
+    return;
+  }
   const res = currentOrders();
   for (const tr of tb.querySelectorAll('tr[data-c]')) {
     const row = res.rows.find((r) => r.code === tr.dataset.c);
