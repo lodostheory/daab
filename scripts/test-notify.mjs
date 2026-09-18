@@ -39,6 +39,11 @@ console.log('\n[1] 설정 파싱 — 잘못된 입력을 조용히 넘기지 않
   ok('undefined 는 거부', bad(undefined));
   ok('JSON 아닌 값은 거부', bad('{종목: 삼성}'));
   ok('종목 없으면 거부', bad(JSON.stringify({ ...CFG, holdings: [] })));
+  // 초단기 JSON 을 ③ 시크릿에 넣는 실수 — '비중 합계가 0' 이 아니라 어디가 바뀌었는지 말해야 한다
+  const swapped = (() => { try { parseConfig(JSON.stringify({ kind: 'short', holdings: [{ code: '005930', shares: 10, base: 100000 }] })); return ''; } catch (e) { return e.message; } })();
+  ok('초단기 JSON 이 들어오면 어디에 넣어야 하는지 말한다', /DOKKAEBI_SHORT/.test(swapped) && /초단기/.test(swapped), swapped);
+  const noweight = (() => { try { parseConfig(JSON.stringify({ holdings: [{ code: '005930' }], cashWeight: 0 })); return ''; } catch (e) { return e.message; } })();
+  ok("목표비중이 없으면 '비중 합계가 0' 대신 설정을 확인하라고 말한다", /목표비중이 없습니다/.test(noweight), noweight);
   ok('6자리 아닌 코드는 걸러진다',
     parseConfig(JSON.stringify({ ...CFG, holdings: [{ code: 'ABC', weight: 10 }, { code: '005930', weight: 30 }] })).holdings.length === 1);
 }
