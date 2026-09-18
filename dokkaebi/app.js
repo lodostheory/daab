@@ -2280,6 +2280,26 @@ function shortOrderText() {
 let volumeData = null;
 let volumeFailed = false;
 
+/**
+ * 외국인 칸 — 전일 대비 소진율 변화(%p)를 굵게, 그날의 소진율을 흐리게.
+ *
+ * 변화가 순위의 기준이라 앞에 세운다. 소진율 자체(54.3%)는 '원래 외국인이 많이
+ * 들고 있는 종목인가' 를 말해 주는 배경이라 아래에 흐리게 둔다. 값이 없으면
+ * 0%p 가 아니라 '-' 다 — 0 은 '사지도 팔지도 않았다' 는 뜻이 되어 버린다.
+ */
+function frCell(r) {
+  const d = r.frD1;
+  if (d === undefined || d === null) {
+    return '<span class="dim" title="이 종목은 소진율이 오지 않았습니다">-</span>';
+  }
+  const cls = d > 0 ? 'pos' : d < 0 ? 'neg' : 'dim';
+  const d20 = r.frD20 === undefined || r.frD20 === null ? null : r.frD20;
+  const tip = `기준일 소진율 ${r.fr}%`
+    + (d20 === null ? '' : ` · 20거래일 전 대비 ${d20 >= 0 ? '+' : ''}${d20}%p`);
+  return `<span class="${cls}" title="${tip}">${d >= 0 ? '+' : ''}${d.toFixed(2)}%p</span>`
+    + `<div class="dim" style="font-size:11px">${r.fr === null ? '' : r.fr.toFixed(1) + '%'}</div>`;
+}
+
 async function renderVolume() {
   const tb = $('volTable') && $('volTable').querySelector('tbody');
   if (!tb) return;
@@ -2300,7 +2320,7 @@ async function renderVolume() {
   if (!volumeData) {
     $('volAsOf').textContent = '';
     $('volNote').textContent = '';
-    tb.innerHTML = '<tr><td colspan="8" class="dim l">거래량 자료를 불러오지 못했습니다 — 배포된 주소가 아니면 이 파일이 없습니다.</td></tr>';
+    tb.innerHTML = '<tr><td colspan="9" class="dim l">거래량 자료를 불러오지 못했습니다 — 배포된 주소가 아니면 이 파일이 없습니다.</td></tr>';
     return;
   }
 
@@ -2327,6 +2347,11 @@ async function renderVolume() {
     ratio: (r) => (r.volRatio === null ? -Infinity : r.volRatio),
     gain: (r) => (r.ratio === null ? -Infinity : r.ratio),
     loss: (r) => (r.ratio === null ? -Infinity : -r.ratio),
+    // 외국인소진율 변화(%p). 값이 없는 종목은 0 이 아니라 맨 뒤다 — 0 으로 치면
+    // '사지도 팔지도 않았다' 는 종목들 사이에 끼어들어 순위를 흐린다.
+    frd1: (r) => (r.frD1 === undefined || r.frD1 === null ? -Infinity : r.frD1),
+    frd20: (r) => (r.frD20 === undefined || r.frD20 === null ? -Infinity : r.frD20),
+    frs1: (r) => (r.frD1 === undefined || r.frD1 === null ? -Infinity : -r.frD1),
   }[sortBy] || ((r) => r.volume);
   const rows = stocks.slice().sort((a, b) => key(b) - key(a));
   const shown = n > 0 ? rows.slice(0, n) : rows;
@@ -2334,8 +2359,20 @@ async function renderVolume() {
   const label = {
     volume: '거래량', value: '거래대금', ratio: '평소 대비 배수',
     gain: '상승률', loss: '하락률',
+    frd1: '외국인 소진율 증가(전일)', frd20: '외국인 소진율 증가(20일)',
+    frs1: '외국인 소진율 감소(전일)',
   }[sortBy];
-  $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시 · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준`;
+  /*
+   * 소진율은 시세를 새로 받은 뒤에야 붙는다. 아직 없는 자료를 '변화 0' 으로
+   * 보여 주면 외국인이 아무것도 안 한 날처럼 읽히므로, 없다고 말한다.
+   */
+  const fr = Number(volumeData.withForeign || 0);
+  const frNote = fr === 0
+    ? ' · 외국인 소진율은 아직 없습니다 (다음 시세 갱신부터)'
+    : (fr < stocks.length ? ` · 외국인 소진율은 ${fr}종목만 있습니다` : '');
+  $('volTable').dataset.sort = sortBy;
+  $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시`
+    + ` · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준${frNote}`;
 
   tb.innerHTML = shown.map((r, i) => {
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
@@ -2356,9 +2393,10 @@ async function renderVolume() {
       <td class="num">${day}</td>
       <td class="num">${won(r.volume)}</td>
       <td class="num">${vr}</td>
-      <td class="num dim">${wonShort(r.value)}</td>
+      <td class="num dim vval">${wonShort(r.value)}</td>
+      <td class="num vfr">${frCell(r)}</td>
     </tr>`;
-  }).join('') || '<tr><td colspan="8" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
+  }).join('') || '<tr><td colspan="9" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
 }
 
 function setupVolume() {

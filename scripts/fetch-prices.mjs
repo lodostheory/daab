@@ -41,6 +41,9 @@ const DELAY_MS = Number(arg('delay', '350'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 외국인소진율을 남겨 둘 거래일 수. 순위(1일·5일·20일 변화)에 필요한 만큼만. */
+const FOREIGN_DAYS = 60;
+
 /* ────────────────────────── 시세 조회 ────────────────────────── */
 
 const ENDPOINT = (code, start, end) =>
@@ -66,6 +69,7 @@ function parseSiseJson(text) {
   const dates = [];
   const close = [];
   const volume = [];
+  const foreign = [];
   for (const r of rows) {
     if (!Array.isArray(r) || r.length < 5) continue;
     const d = String(r[0]);
@@ -75,13 +79,20 @@ function parseSiseJson(text) {
     dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
     close.push(px);
     /*
+     * 일곱 번째 칸이 외국인소진율(%)이다 — 외국인 보유주식수 ÷ 상장주식수.
+     * 매매 자체가 아니라 '들고 있는 비율' 이라 없는 날도 있고(응답에 칸이 아예
+     * 없거나 빈 값), 그럴 때 0 으로 채우면 '외국인이 다 팔았다' 가 된다. null 로 둔다.
+     */
+    const fr = r.length > 6 ? Number(r[6]) : NaN;
+    foreign.push(Number.isFinite(fr) && fr >= 0 ? fr : null);
+    /*
      * 거래량은 0 이 정상값일 수 있다(거래정지·정리매매). 빠진 칸만 0 으로 채우고
      * 그 날을 버리지는 않는다 — 버리면 종가와 길이가 어긋난다.
      */
     const vol = Number(r[5]);
     volume.push(Number.isFinite(vol) && vol > 0 ? Math.round(vol) : 0);
   }
-  return { dates, close, volume };
+  return { dates, close, volume, foreign };
 }
 
 async function fetchOne(code, attempt = 1) {
@@ -131,7 +142,7 @@ async function main() {
   for (const s of targets) {
     process.stdout.write(`  ${s.code} ${s.name.padEnd(12, ' ')} `);
     try {
-      const { dates, close, volume } = await fetchOne(s.code);
+      const { dates, close, volume, foreign } = await fetchOne(s.code);
       const out = {
         code: s.code,
         name: s.name,
@@ -143,6 +154,18 @@ async function main() {
         dates,
         close,
         volume,
+        /*
+         * 외국인소진율은 최근치만 남긴다. 순위는 '어제와 견주어 얼마나 늘었나' 를
+         * 보는 것이라 몇 년치가 필요 없고, 전 구간을 넣으면 종목마다 12KB 씩,
+         * 300종목이면 3.7MB 가 매일 통째로 다시 커밋된다.
+         * dates 를 같이 적어 두는 것은 종가 배열과 길이가 달라 짝이 어긋나기
+         * 쉽기 때문이다 — 스스로 말하는 편이 영리한 계산보다 안전하다.
+         */
+        foreign: {
+          note: '외국인소진율(%) = 외국인 보유주식수 ÷ 상장주식수. 매매가 아니라 보유 비율이다.',
+          dates: dates.slice(-FOREIGN_DAYS),
+          ratio: foreign.slice(-FOREIGN_DAYS),
+        },
       };
       await writeFile(path.join(PRICES, `${s.code}.json`), JSON.stringify(out), 'utf8');
       ok.push({ code: s.code, name: s.name, market: s.market || '', sector: s.sector || '', days: dates.length, from: dates[0], to: dates[dates.length - 1] });
