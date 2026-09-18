@@ -55,8 +55,22 @@ export function parseConfig(raw) {
   try { c = JSON.parse(raw); } catch (e) {
     throw new Error('DOKKAEBI_PORTFOLIO 가 올바른 JSON 이 아닙니다: ' + e.message);
   }
+  /*
+   * 반대 방향의 실수 — 초단기 JSON 을 DOKKAEBI_PORTFOLIO 에 넣은 경우. 목표비중이
+   * 없어 '비중 합계가 0' 이라는 엉뚱한 말로 죽는다(실제로 그랬다). 무엇이 어디에
+   * 잘못 들어갔는지 그대로 말한다.
+   */
+  if (c.kind === 'short') {
+    throw new Error('DOKKAEBI_PORTFOLIO 에 든 JSON 이 ⚡ 초단기 설정입니다(kind:"short"). '
+      + '이건 DOKKAEBI_SHORT 에 넣고, DOKKAEBI_PORTFOLIO 에는 ③ 리밸런싱 탭의 "알림 설정 내보내기"를 넣으세요.');
+  }
   const holdings = (c.holdings || []).filter((h) => /^\d{6}$/.test(String(h.code)));
   if (!holdings.length) throw new Error('설정에 종목이 없습니다.');
+  // 목표비중이 하나도 없으면 normalizeWeights 가 '비중 합계가 0' 으로 던진다. 여기서 먼저 말한다.
+  const wsum = holdings.reduce((a, h) => a + (Number(h.weight) || 0), 0) + (Number(c.cashWeight) || 0);
+  if (!(wsum > 0)) {
+    throw new Error('설정에 목표비중이 없습니다(합계 0). ③ 리밸런싱 탭의 "알림 설정 내보내기"로 만든 JSON 이 맞는지 확인하세요.');
+  }
   return {
     holdings,
     // 언제 내보낸 설정인지. 시크릿은 스냅샷이라 앱에서 주수·현금·밴드를 고치고
