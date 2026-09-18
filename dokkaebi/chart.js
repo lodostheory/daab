@@ -24,7 +24,7 @@ const fmtVol = (v) => {
 };
 
 /* 지지·저항 선 색. 국내 관행대로 저항(천장)은 빨강, 지지(바닥)는 파랑. */
-export const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2' };
+export const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2', base: '#868e96' };
 
 function niceTicks(min, max, count = 5) {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return [min];
@@ -212,7 +212,10 @@ export function lineChart(host, o) {
     const col = LEVEL_COLOR[o.lv.kind] || '#868e96';
     el('line', {
       x1: M.l, x2: M.l + iw, y1: o.y, y2: o.y,
-      stroke: col, 'stroke-width': 1.3, 'stroke-dasharray': '6 4', opacity: 0.75,
+      stroke: col, 'stroke-width': 1.3, opacity: 0.75,
+      // 점선이 기본이다. '이미 일어난 일'을 가리키는 줄(기준단가처럼)만 실선으로
+      // 둬서, 앞으로 닿을지 모르는 줄(익절·손절선)과 눈으로 갈라 놓는다.
+      ...(o.lv.solid ? {} : { 'stroke-dasharray': '6 4' }),
     }, svg);
     const t = el('text', {
       x: M.l + iw + 5, y: o.ly + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',

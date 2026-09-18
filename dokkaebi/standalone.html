@@ -101,13 +101,17 @@
    * 종목마다 기준단가를 적고 오르면·내리면 판다. 읽을거리(이론 설명)도 아니므로
    * 흐리게 두지는 않되, 선으로 한 번 더 갈라 ①~④ 의 순서에 끼지 않음을 보인다.
    */
-  nav.tabs button.alt{margin-left:6px;padding-left:15px;border-left:1px solid var(--line)}
   nav.tabs button.alt .bk{margin-right:4px;font-size:13px}
+  /* 갈래가 바뀌는 첫 탭만 오른쪽 끝으로 민다. 남는 자리가 그대로 경계가 된다. */
+  nav.tabs button.push{margin-left:auto;padding-left:15px;border-left:1px solid var(--line)}
   /* 폰 폭에서는 탭 여섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가므로
      좁을 때는 여백을 조여 되도록 다 들어가게 한다. */
   @media (max-width:520px){
     nav.tabs button{padding:10px 8px;font-size:13px}
-    nav.tabs button.ref,nav.tabs button.alt{margin-left:3px;padding-left:9px}
+    nav.tabs button.ref{margin-left:3px;padding-left:9px}
+    /* 좁은 화면에서는 줄이 가로로 밀리므로 '오른쪽 끝'이라는 것이 없다.
+       auto 여백을 두면 그만큼 빈 자리만 늘어나니 선으로만 가른다. */
+    nav.tabs button.push{margin-left:3px;padding-left:9px}
   }
 
   /* ── 패널 ── */
@@ -187,10 +191,12 @@
     overflow:auto;padding:14px 16px;box-shadow:none;
   }
   body.no-scroll{overflow:hidden}
-  #trendChart{cursor:zoom-in}
-  .chart-full #trendChart{cursor:zoom-out}
-  #trendFullClose{display:none}
-  .chart-full #trendFullClose{
+  /* 추세 차트는 ① 과 ⚡ 초단기 두 곳에 있다. 규칙은 하나로 둔다 —
+     한쪽에만 걸어 두면 다른 쪽에서 닫기 단추가 그냥 떠 있게 된다. */
+  #trendChart,#strendChart{cursor:zoom-in}
+  .chart-full #trendChart,.chart-full #strendChart{cursor:zoom-out}
+  #trendFullClose,#strendFullClose{display:none}
+  .chart-full #trendFullClose,.chart-full #strendFullClose{
     display:inline-flex;position:sticky;top:0;float:right;margin-left:8px;
   }
   .chart{display:block;overflow:visible}
@@ -293,8 +299,8 @@
     <button data-tab="signal">③ 리밸런싱</button>
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
-    <button data-tab="short" class="alt"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
-    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>초단기 결과</button>
+    <button data-tab="short" class="alt push"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
+    <button data-tab="shortlog" class="alt"><span class="bk" aria-hidden="true">🧾</span>초단기 결과</button>
   </nav>
 
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
@@ -1106,6 +1112,47 @@
         </div>
       </div>
 
+      <div class="card" id="strendCard">
+        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="strendBadgeLine"></span>
+          <button class="btn sm" id="strendFullClose" type="button">✕ 닫기</button>
+        </h2>
+        <details class="help">
+          <summary>이 그래프를 읽는 법</summary>
+          <div class="body">
+            <p>① 포트폴리오의 추세 차트와 같은 그림입니다. 다른 점은 <b>가로줄</b>입니다 —
+            <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
+            지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
+            <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
+            <b>초단기 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
+            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
+          </div>
+        </details>
+        <div class="row" style="margin-bottom:10px">
+          <div style="width:200px">
+            <label class="f" for="strendPick">종목</label>
+            <select id="strendPick"></select>
+          </div>
+          <div style="width:140px">
+            <label class="f" for="strendRange">기간</label>
+            <select id="strendRange">
+              <option value="5" selected>최근 1주일</option>
+              <option value="20">최근 1개월</option>
+              <option value="60">최근 3개월</option>
+              <option value="120">최근 6개월</option>
+              <option value="250">최근 1년</option>
+              <option value="500">최근 2년</option>
+            </select>
+          </div>
+          <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
+            <label class="chk"><input type="checkbox" id="strendMacd" checked> MACD</label>
+            <label class="chk"><input type="checkbox" id="strendRsi" checked> RSI</label>
+          </div>
+        </div>
+        <div id="strendChart"></div>
+        <div class="legend" id="strendLegend"></div>
+        <div class="dim" id="strendVolNote" style="font-size:12.5px;margin-top:6px"></div>
+      </div>
+
       <div class="card" id="shortOrderCard">
         <h2>주문 지시서</h2>
         <details class="help">
@@ -1239,7 +1286,7 @@ const fmtVol = (v) => {
 };
 
 /* 지지·저항 선 색. 국내 관행대로 저항(천장)은 빨강, 지지(바닥)는 파랑. */
-const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2' };
+const LEVEL_COLOR = { resistance: '#e03131', support: '#1971c2', base: '#868e96' };
 
 function niceTicks(min, max, count = 5) {
   if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return [min];
@@ -1426,7 +1473,10 @@ function lineChart(host, o) {
     const col = LEVEL_COLOR[o.lv.kind] || '#868e96';
     el('line', {
       x1: M.l, x2: M.l + iw, y1: o.y, y2: o.y,
-      stroke: col, 'stroke-width': 1.3, 'stroke-dasharray': '6 4', opacity: 0.75,
+      stroke: col, 'stroke-width': 1.3, opacity: 0.75,
+      // 점선이 기본이다. '이미 일어난 일'을 가리키는 줄(기준단가처럼)만 실선으로
+      // 둬서, 앞으로 닿을지 모르는 줄(익절·손절선)과 눈으로 갈라 놓는다.
+      ...(o.lv.solid ? {} : { 'stroke-dasharray': '6 4' }),
     }, svg);
     const t = el('text', {
       x: M.l + iw + 5, y: o.ly + 3.5, class: 'axis', fill: col, 'text-anchor': 'start',
@@ -4170,7 +4220,7 @@ function setupTabs() {
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
-      if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); }
+      if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
       if (b.dataset.tab === 'shortlog') renderShortLog();
     });
   });
@@ -4842,14 +4892,14 @@ async function renderSignal() {
  * 옮긴 뒤로는 ③ 을 한 번도 열지 않아도 그려져야 하므로, 여기서 따로 받는다
  * (store.seriesMap 은 받아 둔 것을 다시 쓰므로 네이버를 거듭 부르지 않는다).
  */
-let trendLoading = false;
-async function renderTrendCard() {
-  const card = $('trendCard');
-  const codes = state.holdings.map((h) => h.code);
+const trendLoadingBy = {};
+async function renderTrendCard(p = 'trend') {
+  const card = trendEl(p, 'Card');
+  const codes = TREND_VIEWS[p].codes();
   if (card) card.classList.toggle('hide', codes.length === 0);
-  if (!codes.length || trendLoading) return;
+  if (!codes.length || trendLoadingBy[p]) return;
 
-  trendLoading = true;
+  trendLoadingBy[p] = true;
   try {
     const map = await store.seriesMap(codes);
     // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (renderSignal 과 같은 규칙)
@@ -4859,13 +4909,13 @@ async function renderTrendCard() {
       }
     }
     refreshTrends(map);
-    refreshPortPrices();     // 저장된 종가로 채운 값도 ① 표에 보여 준다
-    syncTrendPick();
-    drawTrendChart();
+    if (p === 'trend') refreshPortPrices();   // 저장된 종가로 채운 값도 ① 표에 보여 준다
+    syncTrendPick(p);
+    drawTrendChart(p);
   } catch (e) {
     console.error('[추세] 시세를 받지 못했습니다', e);
   } finally {
-    trendLoading = false;
+    trendLoadingBy[p] = false;
   }
 }
 
@@ -4873,11 +4923,11 @@ async function renderTrendCard() {
  * 숨어 있는 동안에는 그리지 않는다. display:none 인 칸은 폭이 0 이라 720px 로
  * 넘어가 버리고, 그 폭이 viewBox 에 박혀 탭을 열면 그림만 늘어나 보인다.
  */
-function drawTrendIfVisible() {
-  const tab = $('tab-port');
+function drawTrendIfVisible(p = 'trend') {
+  const tab = $(TREND_VIEWS[p].tab);
   if (!tab || tab.classList.contains('hide')) return;
-  syncTrendPick();
-  drawTrendChart();
+  syncTrendPick(p);
+  drawTrendChart(p);
 }
 
 /*
@@ -4948,28 +4998,41 @@ function trendVolume(code, s, len) {
   return { values: out, partialLast };
 }
 
-/**
- * 추세 차트 — 종가 + 5/20/60/120일선.
- *
- * 위 '추세' 칸의 배지가 어떤 모양에서 나온 것인지 눈으로 확인하는 용도다.
- * 이평선의 앞부분은 null 이라 선이 늦게 시작한다(120일선은 120거래일째부터).
- *
- * 다시 그리는 시점을 renderSignal 과 선택 변경으로 한정한다. 주수를 한 글자씩
- * 칠 때마다(refreshSignalCells) 차트를 새로 그리면 타이핑이 버벅인다.
+/*
+ * 추세 차트는 두 곳에 있다 — ① 포트폴리오(prefix 'trend')와 ⚡ 초단기('strend').
+ * 그리는 코드는 하나이고, 어느 칸에 그릴지와 어느 종목 목록을 쓸지만 다르다.
+ * 칸 id 는 prefix + 고정 이름으로 맞춰 두었다(trendChart / strendChart …).
  */
-function drawTrendChart() {
-  const host = $('trendChart');
-  const pick = $('trendPick');
+const TREND_VIEWS = {
+  trend: { tab: 'tab-port', codes: () => state.holdings.map((h) => h.code) },
+  strend: { tab: 'tab-short', codes: () => state.short.holdings.map((h) => h.code) },
+};
+const trendEl = (p, name) => $(p + name);
+
+/**
+ * 추세 차트 — 종가 + 5/20/60일선.
+ *
+ * 제목 옆 배지가 어떤 모양에서 나온 것인지 눈으로 확인하는 용도다.
+ * 이평선의 앞부분은 null 이라 선이 늦게 시작한다(60일선은 60거래일째부터).
+ *
+ * 다시 그리는 시점을 한정한다 — 주수를 한 글자씩 칠 때마다 차트를 새로 그리면
+ * 타이핑이 버벅인다.
+ *
+ * @param {'trend'|'strend'} [p] 어느 칸에 그릴지
+ */
+function drawTrendChart(p = 'trend') {
+  const host = trendEl(p, 'Chart');
+  const pick = trendEl(p, 'Pick');
   if (!host || !pick) return;
 
   const code = pick.value;
   const s = trendSeries[code];
-  const line = $('trendBadgeLine');
+  const line = trendEl(p, 'BadgeLine');
 
   if (!s || !Array.isArray(s.close) || s.close.length < 2) {
     host.innerHTML = '<div class="empty">그릴 시세가 없습니다.</div>';
-    $('trendLegend').innerHTML = '';
-    if ($('trendVolNote')) $('trendVolNote').textContent = '';
+    trendEl(p, 'Legend').innerHTML = '';
+    if (trendEl(p, 'VolNote')) trendEl(p, 'VolNote').textContent = '';
     if (line) line.textContent = '';
     return;
   }
@@ -4982,7 +5045,7 @@ function drawTrendChart() {
   // 이평은 '전체'로 구한 뒤 자른다. 잘라 놓고 구하면 앞부분이 사라진다 —
   // 최근 60일만 보려는데 120일선이 통째로 없어지는 일이 생긴다.
   const full = TREND_MA.map((p) => ({ p, v: smaSeries(closes, p) }));
-  const n = Number(pick.dataset.range || $('trendRange').value) || 120;
+  const n = Number(pick.dataset.range || trendEl(p, 'Range').value) || 120;
   const from = Math.max(0, closes.length - n);
 
   const winClose = closes.slice(from);
@@ -4995,8 +5058,8 @@ function drawTrendChart() {
    * RSI·MACD 는 **전체**로 계산한 뒤 자른다. 잘라 놓고 구하면 6개월 창에서
    * RSI 앞 14칸과 MACD 앞 33칸이 통째로 비어 버린다(이평선과 같은 이유다).
    */
-  const rsiOn = $('trendRsi') && $('trendRsi').checked;
-  const macdOn = $('trendMacd') && $('trendMacd').checked;
+  const rsiOn = trendEl(p, 'Rsi') && trendEl(p, 'Rsi').checked;
+  const macdOn = trendEl(p, 'Macd') && trendEl(p, 'Macd').checked;
   /*
    * 칸 차례는 MACD 가 먼저, RSI 가 아래다. 아래로 갈수록 눈금이 좁은 것이
    * 아니라, 요청대로 둘의 자리를 맞바꾼 것이다.
@@ -5044,7 +5107,7 @@ function drawTrendChart() {
    * 펼친 상태에서는 화면 높이에 맞춘다. 창 높이에서 위쪽 조작줄과 아래쪽
    * 범례·요약줄이 차지하는 만큼(대략 260px)을 빼고 나머지를 그림에 준다.
    */
-  const expanded = $('trendCard') && $('trendCard').classList.contains('chart-full');
+  const expanded = trendEl(p, 'Card') && trendEl(p, 'Card').classList.contains('chart-full');
   const baseH = vol ? 340 : 300;
   const height = expanded
     ? Math.max(360, Math.min(window.innerHeight - 260, 900))
@@ -5063,19 +5126,23 @@ function drawTrendChart() {
     ],
     volume: vol ? { values: winVol, up: up.slice(from), partialLast: vol.partialLast } : null,
     panels,
+    levels: shortLevels(p, code),
   });
 
-  $('trendLegend').innerHTML =
+  trendEl(p, 'Legend').innerHTML =
     `<span><i style="background:#98a2ad"></i>종가</span>`
     + TREND_MA.map((p) => `<span><i style="background:${MA_COLOR[p]}"></i>${p}일선</span>`).join('')
     + (vol ? '<span><i style="background:#adb5bd"></i>거래량</span>' : '')
+    + (shortLevels(p, code).length
+      ? `<span><i style="background:${LEVEL_COLOR.resistance}"></i>익절선</span>`
+        + `<span><i style="background:${LEVEL_COLOR.support}"></i>손절선</span>` : '')
     // 범례도 칸 차례대로 — MACD 가 먼저, RSI 가 뒤
     + (macdOn ? '<span><i style="background:#e03131"></i>MACD 히스토그램</span>'
       + '<span><i style="background:#1c2126"></i>MACD</span>'
       + '<span><i style="background:#f08c00"></i>신호선</span>' : '')
     + (rsiOn ? '<span><i style="background:#7048e8"></i>RSI(14)</span>' : '');
 
-  renderTrendVolNote(vol);
+  renderTrendVolNote(vol, p);
 
   if (line) {
     const badges = trendBadges(trendMap[code]);
@@ -5090,8 +5157,8 @@ function drawTrendChart() {
  * 1주일 창의 다섯 칸으로 '평소'를 정하면 그 주가 통째로 한산했을 때 한산한
  * 날이 평소가 되어 버린다.
  */
-function renderTrendVolNote(vol) {
-  const note = $('trendVolNote');
+function renderTrendVolNote(vol, p = 'trend') {
+  const note = trendEl(p, 'VolNote');
   if (!note) return;
   note.textContent = '';
   if (!vol) return;
@@ -5110,39 +5177,98 @@ function renderTrendVolNote(vol) {
  * 그냥 CSS 로 늘리면 그림만 통째로 확대돼 선이 굵어지고 글자가 뭉개진다.
  * 레이아웃이 끝난 다음 크기를 재도록 한 프레임 미룬다.
  */
-function toggleTrendFull(want) {
-  const card = $('trendCard');
+function toggleTrendFull(want, p = 'trend') {
+  const card = trendEl(p, 'Card');
   if (!card) return;
   const on = want === undefined ? !card.classList.contains('chart-full') : !!want;
   card.classList.toggle('chart-full', on);
   // 펼친 동안 뒤쪽 본문이 같이 스크롤되면 어디를 보고 있는지 알 수 없게 된다
   document.body.classList.toggle('no-scroll', on);
-  requestAnimationFrame(() => drawTrendChart());
+  requestAnimationFrame(() => drawTrendChart(p));
+}
+
+/**
+ * 초단기 차트에 얹는 가로줄 — 기준단가와 그 위아래의 익절선·손절선.
+ * ① 차트에는 붙이지 않는다(거기서는 기준단가라는 것이 없다).
+ */
+function shortLevels(p, code) {
+  if (p !== 'strend') return [];
+  const h = state.short.holdings.find((x) => x.code === code);
+  if (!h || !(h.base > 0)) return [];
+  const { takePct, stopPct } = state.short.rule;
+  const out = [{ price: h.base, kind: 'base', solid: true, title: `기준단가 ${won(h.base)}원` }];
+  if (takePct > 0) {
+    const v = h.base * (1 + takePct / 100);
+    out.push({ price: v, kind: 'resistance', title: `익절선 +${takePct}% · ${won(v)}원` });
+  }
+  if (stopPct > 0) {
+    const v = h.base * (1 - stopPct / 100);
+    out.push({ price: v, kind: 'support', title: `손절선 −${stopPct}% · ${won(v)}원` });
+  }
+  return out;
+}
+
+/**
+ * 한 추세 차트의 조작칸을 잇는다. 두 인스턴스가 같은 규칙으로 움직이도록
+ * 한 곳에서만 매단다 — 한쪽에만 붙는 손질이 생기면 둘이 조용히 갈린다.
+ */
+function bindTrendView(p) {
+  const on = (name, ev, fn) => {
+    const el = trendEl(p, name);
+    if (el) el.addEventListener(ev, fn);
+  };
+  const redraw = () => drawTrendChart(p);
+  on('Pick', 'change', redraw);
+  on('Range', 'change', redraw);
+  on('Rsi', 'change', redraw);
+  on('Macd', 'change', redraw);
+  /*
+   * 그림을 누르면 화면 가득 펼친다. 한 번 더 누르면 닫힌다.
+   *
+   * 조작칸(종목·기간·체크박스)은 카드째 같이 펼쳐지므로 펼친 채로도 쓸 수 있다.
+   * 토글이 걸린 곳은 **그림 자체**뿐이라 그 칸들을 눌러도 닫히지 않는다.
+   */
+  on('Chart', 'click', () => toggleTrendFull(undefined, p));
+  on('FullClose', 'click', (e) => {
+    e.stopPropagation();          // 닫기 단추가 카드 안에 있어 클릭이 겹치지 않게
+    toggleTrendFull(false, p);
+  });
+  // 펼친 화면에서 빠져나올 길은 늘 있어야 한다. 닫기 단추를 못 찾아도 Esc.
+  document.addEventListener('keydown', (e) => {
+    const card = trendEl(p, 'Card');
+    if (e.key === 'Escape' && card && card.classList.contains('chart-full')) toggleTrendFull(false, p);
+  });
 }
 
 /** 종목 고르는 칸을 보유 종목으로 채운다. 고르고 있던 종목은 그대로 둔다. */
-function syncTrendPick() {
-  const pick = $('trendPick');
+function syncTrendPick(p = 'trend') {
+  const pick = trendEl(p, 'Pick');
   if (!pick) return;
-  const codes = state.holdings.map((h) => h.code);
+  const codes = TREND_VIEWS[p].codes();
   const keep = codes.includes(pick.value) ? pick.value : '';
   const key = codes.join(',');
   if (pick.dataset.key !== key) {
     pick.dataset.key = key;
     pick.innerHTML = codes.map((c) => `<option value="${c}">${store.meta(c).name}</option>`).join('');
   }
-  // 고르던 게 없으면 밴드를 벗어난 종목을 먼저 보여 준다 — 지금 판단이 필요한 종목이다
-  if (keep) pick.value = keep;
-  else {
-    // 비중 합이 0 이면 normalizeWeights 가 던진다(고치는 중에 잠깐 그럴 수 있다).
-    // 어느 종목을 먼저 보여 줄지 못 정하는 것뿐이니, 차트까지 멈추게 두지 않는다.
-    let breached = null;
-    try {
-      const res = codes.length ? currentOrders() : null;
-      breached = res && res.rows.find((r) => r.breached);
-    } catch { /* noop */ }
-    pick.value = breached ? breached.code : (codes[0] || '');
-  }
+  if (keep) { pick.value = keep; return; }
+  /*
+   * 고르던 게 없으면 '지금 판단이 필요한' 종목을 먼저 보여 준다 —
+   * ① 은 밴드를 벗어난 종목, 초단기는 익절·손절선에 닿은 종목.
+   */
+  let first = null;
+  try {
+    if (p === 'strend') {
+      const hit = currentShortOrders().rows.find((r) => r.signal);
+      first = hit && hit.code;
+    } else if (codes.length) {
+      // 비중 합이 0 이면 normalizeWeights 가 던진다(고치는 중에 잠깐 그럴 수 있다).
+      // 어느 종목을 먼저 보여 줄지 못 정하는 것뿐이니, 차트까지 멈추게 두지 않는다.
+      const breached = currentOrders().rows.find((r) => r.breached);
+      first = breached && breached.code;
+    }
+  } catch { /* noop */ }
+  pick.value = first || codes[0] || '';
 }
 
 function currentOrders() {
@@ -5536,6 +5662,7 @@ function bindShortInputs(tb) {
     h.base = v;
     saveState();
     refreshShortCells();
+    drawTrendIfVisible('strend');   // 기준단가가 곧 차트의 가로줄이다
   }));
   tb.querySelectorAll('.reset').forEach((b) => b.addEventListener('click', () => {
     const h = find(b.dataset.c);
@@ -5545,6 +5672,7 @@ function bindShortInputs(tb) {
     saveState();
     syncShortInputs(tb);
     refreshShortCells();
+    drawTrendIfVisible('strend');
   }));
   tb.querySelectorAll('.del').forEach((b) => b.addEventListener('click', () => removeShortStock(b.dataset.c)));
 }
@@ -5570,6 +5698,7 @@ function refreshShortView() {
   if (!tb || !tb.children.length) return;
   syncShortInputs(tb);
   refreshShortCells();
+  drawTrendIfVisible('strend');
 }
 
 async function renderShort() {
@@ -5583,6 +5712,7 @@ async function renderShort() {
     $('shortTable').querySelector('tbody').innerHTML = '';
     $('shortOrderTable').querySelector('tbody').innerHTML = '';
     $('shortSummary').innerHTML = '';
+    if ($('strendCard')) $('strendCard').classList.add('hide');
     return;
   }
 
@@ -5614,6 +5744,7 @@ async function renderShort() {
   }
   syncShortInputs(tb);
   refreshShortCells();
+  renderTrendCard('strend');
 }
 
 /** 계산 칸과 지시서를 제자리에서 다시 그린다. 입력칸은 손대지 않는다. */
@@ -5854,7 +5985,10 @@ function setupShort() {
 
   // 규칙은 치는 즉시 따라간다 (밴드 입력칸과 같은 이유 — change 는 포커스가 빠져야 뜬다)
   for (const id of ['shortTake', 'shortStop']) {
-    const apply = () => { collectShortRule(); saveState(); refreshShortView(); };
+    const apply = () => {
+      collectShortRule(); saveState(); refreshShortView();
+      drawTrendIfVisible('strend');   // 익절선·손절선이 차트에도 그어져 있다
+    };
     $(id).addEventListener('input', apply);
     $(id).addEventListener('change', apply);
   }
@@ -6266,8 +6400,7 @@ async function init() {
     refreshSignalCells();     // 표를 다시 그리면 타이핑이 끊긴다
   }, { allowNegative: true });
   $('autoCash').addEventListener('change', (e) => { state.autoCash = e.target.checked; saveState(); });
-  $('trendPick').addEventListener('change', drawTrendChart);
-  $('trendRange').addEventListener('change', drawTrendChart);
+  for (const p of Object.keys(TREND_VIEWS)) bindTrendView(p);
 
   /*
    * 그림을 눌러 펼치고, 한 번 더 눌러 닫는다.
@@ -6275,17 +6408,6 @@ async function init() {
    * 조작칸(종목·기간·체크박스)은 카드째 같이 펼쳐지므로 펼친 채로도 쓸 수 있다.
    * 토글이 걸린 곳은 **그림 자체**뿐이라 그 칸들을 눌러도 닫히지 않는다.
    */
-  $('trendChart').addEventListener('click', () => toggleTrendFull());
-  $('trendFullClose').addEventListener('click', (e) => {
-    e.stopPropagation();          // 닫기 단추가 카드 안에 있어 클릭이 겹치지 않게
-    toggleTrendFull(false);
-  });
-  // 펼친 화면에서 빠져나올 길은 늘 있어야 한다. 닫기 단추를 못 찾아도 Esc.
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && $('trendCard').classList.contains('chart-full')) toggleTrendFull(false);
-  });
-  $('trendRsi').addEventListener('change', drawTrendChart);
-  $('trendMacd').addEventListener('change', drawTrendChart);
   $('exportNotify').addEventListener('click', async () => {
     /*
      * 서버(GitHub Actions)가 이 화면과 똑같이 계산하려면 필요한 값만 추린다.
@@ -6331,7 +6453,7 @@ async function init() {
   let rt = null;
   window.addEventListener('resize', () => {
     clearTimeout(rt);
-    rt = setTimeout(() => { drawCharts(); drawTrendIfVisible(); }, 180);
+    rt = setTimeout(() => { drawCharts(); drawTrendIfVisible(); drawTrendIfVisible('strend'); }, 180);
   });
 }
 
