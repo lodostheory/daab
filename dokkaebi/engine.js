@@ -565,9 +565,20 @@ export function computeShortOrders(o) {
     const qty = signal && shares > 0 ? shares : 0;
     const side = qty > 0 ? 'sell' : 'hold';
     const amount = qty * price;
-    if (qty > 0) { estCost += amount * sellF; breached = true; }
+    /*
+     * 이 한 건의 매도에 드는 비용과, 그것까지 뺀 실현손익. 원장에 적히는 숫자라
+     * 화면이 따로 계산하지 않고 여기서 한 번만 낸다 — 두 곳에서 세면 언젠가
+     * 갈린다. gross 는 비용 전, net 은 비용까지 뺀 값이다.
+     */
+    const cost = qty > 0 ? amount * sellF : 0;
+    const gross = qty > 0 ? (price - base) * qty : 0;
+    estCost += cost;
+    if (qty > 0) breached = true;
 
-    rows.push({ code, shares, base, price, value, ret, signal, side, qty, amount });
+    rows.push({
+      code, shares, base, price, value, ret, signal, side, qty, amount,
+      cost, gross, net: gross - cost,
+    });
   }
   return { rows, total, estCost, breached };
 }

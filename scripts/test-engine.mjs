@@ -572,6 +572,19 @@ console.log('\n[초단기] 기준단가 대비 +20% 익절 · −10% 손절, 둘
   ok('비용은 실제로 파는 금액에만 붙는다', near(res.estCost, sellAmt * 26.2 / 1e4, 1e-6),
     `${res.estCost} vs ${sellAmt * 26.2 / 1e4}`);
 
+  /*
+   * 원장에 적히는 한 건의 손익. gross 는 비용 전, net 은 비용까지 뺀 값이다.
+   * 화면이 따로 세지 않도록 엔진이 한 번만 낸다.
+   */
+  ok('익절 한 건의 비용·손익', near(by.A.cost, 12500 * 10 * 26.2 / 1e4, 1e-9)
+    && near(by.A.gross, (12500 - 10000) * 10) && near(by.A.net, by.A.gross - by.A.cost),
+    `cost=${by.A.cost} gross=${by.A.gross} net=${by.A.net}`);
+  ok('손절은 손익이 음수', by.B.gross === (8800 - 10000) * 20 && by.B.net < by.B.gross,
+    `gross=${by.B.gross} net=${by.B.net}`);
+  ok('팔지 않는 종목은 비용도 손익도 0',
+    by.C.cost === 0 && by.C.gross === 0 && by.C.net === 0 && by.F.cost === 0 && by.F.gross === 0);
+  ok('행의 비용 합 = estCost', near(res.rows.reduce((a, r) => a + r.cost, 0), res.estCost, 1e-9));
+
   // 선을 0 으로 두면 그 규칙은 꺼진다
   const off = computeShortOrders({ holdings, prices, takePct: 0, stopPct: 10 });
   ok('익절선 0 이면 오른 종목을 팔지 않는다',

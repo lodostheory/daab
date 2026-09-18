@@ -182,6 +182,12 @@ const state = {
    * 현재가는 state.live.prices 를 같이 쓴다(같은 종목이면 같은 값이어야 한다).
    */
   short: { holdings: [], rule: { ...DEFAULT_SHORT_RULE } },   // holdings: [{code, shares, base}]
+  /*
+   * 초단기 매매 원장. '반영' 을 누른 순간의 값을 그대로 적어 둔다 — 나중에
+   * 종목을 지우거나 기준을 다시 잡아도 지난 기록이 따라 움직이면 안 된다.
+   * [{at, code, name, signal, qty, base, price, ret, gross, cost, net}]
+   */
+  shortLog: [],
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
@@ -306,6 +312,7 @@ function syncPayload() {
     cashInterestDate: state.cashInterestDate,
     kelly: state.kelly,
     short: state.short,
+    shortLog: state.shortLog,
   };
 }
 
@@ -341,6 +348,7 @@ function replaceState(incoming = {}) {
       holdings: Array.isArray(incoming.short && incoming.short.holdings) ? incoming.short.holdings : [],
       rule: { ...d.short.rule, ...((incoming.short && incoming.short.rule) || {}) },
     },
+    shortLog: Array.isArray(incoming.shortLog) ? incoming.shortLog : [],
   });
   /*
    * cashTouched 가 생기기 전에 저장된 설정에는 이 값이 없다. 그런 설정의
@@ -355,6 +363,7 @@ function replaceState(incoming = {}) {
   renderPort();
   renderSignal();
   renderShort();
+  renderShortLog();
   updatePeriodBounds();
 
   signalRowsKey = '';        // 계정이 바뀌면 표를 새로 만든다
@@ -587,7 +596,7 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'kelly', 'about', 'short'].forEach((t) => {
+      ['port', 'back', 'signal', 'kelly', 'about', 'short', 'shortlog'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
@@ -598,6 +607,7 @@ function setupTabs() {
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
       if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); }
+      if (b.dataset.tab === 'shortlog') renderShortLog();
     });
   });
 }
@@ -1976,7 +1986,15 @@ async function renderShort() {
   const codes = shortCodes();
   $('shortEmpty').classList.toggle('hide', codes.length > 0);
   $('shortBody').classList.toggle('hide', codes.length === 0);
-  if (!codes.length) { shortRowsKey = ''; return; }
+  if (!codes.length) {
+    // 숨기기만 하면 방금 판 종목의 줄이 DOM 에 남는다. 보이지는 않지만 남겨 둘
+    // 이유가 없고, 남아 있으면 '아직 들고 있는 것처럼' 읽히는 자리가 생긴다.
+    shortRowsKey = '';
+    $('shortTable').querySelector('tbody').innerHTML = '';
+    $('shortOrderTable').querySelector('tbody').innerHTML = '';
+    $('shortSummary').innerHTML = '';
+    return;
+  }
 
   collectShortRule();
 
@@ -2108,6 +2126,132 @@ function shortOrderText() {
   return lines.join('\n');
 }
 
+/* ─────────────────────── 초단기 결과 (매매 원장) ─────────────────────── */
+/*
+ * '반영' 을 누른 지시서가 한 줄씩 쌓인다. 적어 두는 값은 누른 순간의 것이다 —
+ * 기준단가·매도단가·수량을 그대로 박아 두므로, 나중에 종목을 지우거나 기준을
+ * 다시 잡아도 지난 기록은 움직이지 않는다. 손익 계산은 엔진이 한 번만 낸다
+ * (computeShortOrders 의 gross/cost/net).
+ */
+
+/** 지시서를 원장에 옮겨 적고, 전량 판 종목은 목록에서 뺀다. */
+function applyShortOrders() {
+  const res = currentShortOrders();
+  const acts = res.rows.filter((r) => r.qty > 0);
+  if (!acts.length) {
+    $('shortNote').textContent = '반영할 주문이 없습니다.';
+    setTimeout(() => { $('shortNote').textContent = ''; }, 2500);
+    return;
+  }
+  const at = new Date().toISOString();
+  for (const r of acts) {
+    state.shortLog.push({
+      at, code: r.code, name: store.meta(r.code).name,
+      signal: r.signal, qty: r.qty, base: r.base, price: r.price,
+      ret: r.ret, gross: r.gross, cost: r.cost, net: r.net,
+    });
+  }
+  // 전량 매도했으므로 그 종목은 더 이상 들고 있지 않다. 남겨 두면 다음 갱신에
+  // 같은 신호가 또 난다 — 판 것을 판 것으로 처리한다.
+  const sold = new Set(acts.map((r) => r.code));
+  state.short.holdings = state.short.holdings.filter((h) => !sold.has(h.code));
+  saveState();
+  renderShort();
+  renderShortLog();
+
+  const net = acts.reduce((a, r) => a + r.net, 0);
+  $('shortNote').textContent =
+    `${acts.length}건을 원장에 기록했습니다 (순손익 ${net >= 0 ? '+' : ''}${won(net)}원). `
+    + '전량 매도라 목록에서 뺐습니다 — 🧾 초단기 결과 탭에서 볼 수 있습니다.';
+  setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
+}
+
+function renderShortLog() {
+  const log = state.shortLog;
+  const card = $('shortLogCard');
+  if (!card) return;
+  card.classList.toggle('hide', log.length === 0);
+  $('shortLogEmpty').classList.toggle('hide', log.length > 0);
+
+  const net = log.reduce((a, r) => a + (r.net || 0), 0);
+  const gross = log.reduce((a, r) => a + (r.gross || 0), 0);
+  const cost = log.reduce((a, r) => a + (r.cost || 0), 0);
+  const wins = log.filter((r) => (r.net || 0) > 0).length;
+  const takes = log.filter((r) => r.signal === 'take').length;
+  // 투입 원금(기준단가 × 수량)의 합 대비 순손익 — '얼마를 넣어 얼마를 벌었나'
+  const cap = log.reduce((a, r) => a + (r.base || 0) * (r.qty || 0), 0);
+
+  $('shortLogSummary').innerHTML = [
+    { k: '누적 순손익', v: (net >= 0 ? '+' : '') + wonShort(net), t: won(net) + '원',
+      d: `손익 ${(gross >= 0 ? '+' : '') + wonShort(gross)} − 비용 ${wonShort(cost)}`, hl: true },
+    { k: '기록', v: `${log.length}건`, d: `익절 ${takes} · 손절 ${log.length - takes}` },
+    { k: '이긴 건', v: log.length ? `${Math.round((wins / log.length) * 100)}%` : '-',
+      d: `${wins} / ${log.length}건 · 비용까지 뺀 기준` },
+    { k: '투입 대비', v: cap > 0 ? `${net >= 0 ? '+' : ''}${((net / cap) * 100).toFixed(2)}%` : '-',
+      d: `기준단가 기준 ${wonShort(cap)}` },
+  ].map((c) => `<div class="metric${c.hl ? ' hl' : ''}"><div class="k">${c.k}</div>`
+    + `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+
+  const tb = $('shortLogTable').querySelector('tbody');
+  // 최근 것이 위로. 원장 자체는 시간 순서로 쌓고, 보여 줄 때만 뒤집는다.
+  tb.innerHTML = log.map((r, i) => ({ r, i })).reverse().map(({ r, i }) => {
+    const d = new Date(r.at);
+    const when = Number.isNaN(d.getTime()) ? '-'
+      : `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} `
+        + `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
+    return `<tr data-i="${i}">
+      <td class="l dim num" style="font-size:12px">${when}</td>
+      <td class="l"><b>${r.name || r.code}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
+      <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절' : '손절'}</span></td>
+      <td class="num">${(r.qty || 0).toLocaleString()}주</td>
+      <td class="num">${won(r.base || 0)}</td>
+      <td class="num">${won(r.price || 0)}</td>
+      <td class="num ${cls(r.ret)}">${r.ret >= 0 ? '+' : ''}${((r.ret || 0) * 100).toFixed(2)}%</td>
+      <td class="num ${cls(r.gross)}">${r.gross >= 0 ? '+' : ''}${won(r.gross || 0)}</td>
+      <td class="num dim">${won(r.cost || 0)}</td>
+      <td class="num ${cls(r.net)}"><b>${r.net >= 0 ? '+' : ''}${won(r.net || 0)}</b></td>
+      <td><button class="btn sm danger del" data-i="${i}" title="이 한 줄만 지웁니다">삭제</button></td>
+    </tr>`;
+  }).join('');
+
+  tb.querySelectorAll('.del').forEach((b) => b.addEventListener('click', () => {
+    state.shortLog.splice(Number(b.dataset.i), 1);
+    saveState();
+    renderShortLog();
+  }));
+}
+
+function shortLogText() {
+  const lines = [`[도깨비 초단기 원장] ${new Date().toLocaleString('ko-KR')}`, ''];
+  for (const r of state.shortLog) {
+    lines.push(`${String(r.at).slice(0, 16).replace('T', ' ')}  ${r.name || r.code}(${r.code})  `
+      + `${r.signal === 'take' ? '익절' : '손절'} ${r.qty.toLocaleString()}주  `
+      + `${won(r.base)} → ${won(r.price)} (${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)  `
+      + `순손익 ${r.net >= 0 ? '+' : ''}${won(r.net)}원`);
+  }
+  const net = state.shortLog.reduce((a, r) => a + (r.net || 0), 0);
+  lines.push('', `${state.shortLog.length}건 · 누적 순손익 ${net >= 0 ? '+' : ''}${won(net)}원`);
+  return lines.join('\n');
+}
+
+function setupShortLog() {
+  $('shortLogClear').addEventListener('click', () => {
+    if (!state.shortLog.length) return;
+    // 되돌릴 수 없는 일이라 반드시 묻는다.
+    if (!confirm(`초단기 원장 ${state.shortLog.length}건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
+    state.shortLog = [];
+    saveState();
+    renderShortLog();
+  });
+  $('shortLogCopy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(shortLogText());
+      $('shortNote').textContent = '';
+    } catch { console.log(shortLogText()); }
+  });
+}
+
 /** 초단기 탭의 입력·버튼을 잇는다. init 에서 한 번 부른다. */
 function setupShort() {
   $('shortAdd').addEventListener('click', () => {
@@ -2124,6 +2268,8 @@ function setupShort() {
     $(id).addEventListener('input', apply);
     $(id).addEventListener('change', apply);
   }
+
+  $('shortApply').addEventListener('click', applyShortOrders);
 
   $('shortCopy').addEventListener('click', async () => {
     try {
@@ -2482,7 +2628,9 @@ async function init() {
   renderDataBadge();
   renderTrendCard();      // ① 이 기본 탭이라 처음부터 보인다
   setupShort();
+  setupShortLog();
   renderShort();
+  renderShortLog();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) autoTick();
