@@ -7,6 +7,7 @@
 
 import {
   runBacktest, runComparison, computeOrders, alignSeries, driftSeverity, driftLabel,
+  computeShortOrders, DEFAULT_SHORT_RULE,
   normalizeWeights, checkBands, DEFAULT_COSTS,
   estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
   accrueCashInterest,
@@ -534,6 +535,53 @@ console.log('\n[현금 이자] 하루 한 번, 백테스트와 같은 식으로'
   const ours = accrueCashInterest({ cash: 10000000, annualPct: YR, from: '2026-09-05', to: '2026-09-12' });
   ok('백테스트의 복리식과 같은 값', Math.abs(ours.cash - engineWay) < 1,
     `${ours.cash} vs ${engineWay.toFixed(2)}`);
+}
+
+/* ───────────────── 초단기: 익절·손절 전량 매도 ───────────────── */
+console.log('\n[초단기] 기준단가 대비 +20% 익절 · −10% 손절, 둘 다 전량 매도');
+{
+  const holdings = [
+    { code: 'A', shares: 10, base: 10000 },   // +25% → 익절
+    { code: 'B', shares: 20, base: 10000 },   // −12% → 손절
+    { code: 'C', shares: 30, base: 10000 },   // +5%  → 그대로
+    { code: 'D', shares: 40, base: 10000 },   // 정확히 +20% → 익절 (경계 포함)
+    { code: 'E', shares: 50, base: 10000 },   // 정확히 −10% → 손절 (경계 포함)
+    { code: 'F', shares: 0,  base: 10000 },   // +30% 인데 주수 0 → 판정만, 주문 없음
+    { code: 'G', shares: 10, base: 0 },       // 기준단가 없음 → 판정 안 함
+  ];
+  const prices = { A: 12500, B: 8800, C: 10500, D: 12000, E: 9000, F: 13000, G: 12000 };
+  const res = computeShortOrders({ holdings, prices });
+  const by = Object.fromEntries(res.rows.map((r) => [r.code, r]));
+
+  ok('기본 규칙은 +20 / −10', DEFAULT_SHORT_RULE.takePct === 20 && DEFAULT_SHORT_RULE.stopPct === 10);
+  ok('+25% 는 익절 매도 전량', by.A.signal === 'take' && by.A.side === 'sell' && by.A.qty === 10,
+    JSON.stringify(by.A));
+  ok('−12% 는 손절 매도 전량', by.B.signal === 'stop' && by.B.side === 'sell' && by.B.qty === 20,
+    JSON.stringify(by.B));
+  ok('+5% 는 신호 없음', by.C.signal === null && by.C.side === 'hold' && by.C.qty === 0);
+  ok('정확히 +20% 도 익절이다(경계 포함)', by.D.signal === 'take' && by.D.qty === 40, `ret=${by.D.ret}`);
+  ok('정확히 −10% 도 손절이다(경계 포함)', by.E.signal === 'stop' && by.E.qty === 50, `ret=${by.E.ret}`);
+  ok('주수 0 이면 신호는 남되 주문은 비어 있다', by.F.signal === 'take' && by.F.qty === 0 && by.F.side === 'hold');
+  ok('기준단가가 없으면 수익률을 지어내지 않는다', by.G.ret === null && by.G.signal === null);
+  ok('수익률은 현재가÷기준단가−1', near(by.A.ret, 0.25) && near(by.B.ret, -0.12));
+  ok('신호가 하나라도 있으면 breached', res.breached === true);
+  ok('총 평가금액 = Σ 주수×현재가',
+    near(res.total, 10 * 12500 + 20 * 8800 + 30 * 10500 + 40 * 12000 + 50 * 9000 + 0 + 10 * 12000));
+  // 매도 비용: 수수료 1.2bp + 세금 20bp + 슬리피지 5bp = 26.2bp, 팔 것만 센다
+  const sellAmt = by.A.amount + by.B.amount + by.D.amount + by.E.amount;
+  ok('비용은 실제로 파는 금액에만 붙는다', near(res.estCost, sellAmt * 26.2 / 1e4, 1e-6),
+    `${res.estCost} vs ${sellAmt * 26.2 / 1e4}`);
+
+  // 선을 0 으로 두면 그 규칙은 꺼진다
+  const off = computeShortOrders({ holdings, prices, takePct: 0, stopPct: 10 });
+  ok('익절선 0 이면 오른 종목을 팔지 않는다',
+    off.rows.filter((r) => r.signal === 'take').length === 0 && off.rows.find((r) => r.code === 'B').signal === 'stop');
+  const quiet = computeShortOrders({ holdings, prices, takePct: 50, stopPct: 50 });
+  ok('선을 넓히면 아무 신호도 없다', quiet.breached === false && quiet.rows.every((r) => r.qty === 0));
+
+  // 음수·문자열 같은 이상한 입력은 0 으로 본다 — 던지지 않는다
+  const weird = computeShortOrders({ holdings: [{ code: 'A', shares: '3', base: '10000' }], prices: { A: 13000 }, takePct: '20', stopPct: -5 });
+  ok('문자열 숫자도 받는다 · 음수 손절선은 꺼진 것으로', weird.rows[0].qty === 3 && weird.rows[0].signal === 'take');
 }
 
 /* ───────────────── 결과 ───────────────── */

@@ -5,8 +5,8 @@
  * 이 코드는 사람이 보지 않는 동안 자동으로 돌면서 돈에 관한 신호를 보낸다.
  * 잘못된 알림은 잘못된 매매로 이어지므로, 특히 '보내면 안 되는 경우'를 확인한다.
  */
-import { parseConfig, signalKey, buildMessage, sendTelegram } from './notify-rebalance.mjs';
-import { computeOrders, normalizeWeights } from '../dokkaebi/engine.js';
+import { parseConfig, signalKey, buildMessage, sendTelegram, parseShortConfig, buildShortMessage } from './notify-rebalance.mjs';
+import { computeOrders, normalizeWeights, computeShortOrders } from '../dokkaebi/engine.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ✅ ' + n); } else { fail++; console.log('  ❌ ' + n + ' ' + d); } };
@@ -239,6 +239,51 @@ console.log('\n[5] 화면과 같은 계산인가 — 앱의 currentOrders 와 �
   const row = res.rows.find((r) => r.code === '005930');
   ok('현재비중이 손계산과 일치', near(row.weightNow, (50 * 400000) / total, 1e-12));
   ok('이탈 종목만 주문이 난다', res.rows.every((r) => r.breached || (r.side === 'hold' && r.qty === 0)));
+}
+
+console.log('\n[6] 초단기 설정 — DOKKAEBI_SHORT');
+{
+  const SHORT = {
+    v: 1, kind: 'short', exportedAt: '2026-09-18T00:00:00.000Z',
+    holdings: [{ code: '005930', shares: 10, base: 100000 }, { code: '000660', shares: 5, base: 200000 }],
+    rule: { takePct: 20, stopPct: 10 },
+  };
+  const c = parseShortConfig(JSON.stringify(SHORT));
+  ok('정상 설정', c.holdings.length === 2 && c.rule.takePct === 20 && c.rule.stopPct === 10);
+  ok('기준단가·주수가 숫자로 들어온다', c.holdings[0].base === 100000 && c.holdings[0].shares === 10);
+  ok('거래비용 기본값이 채워진다', c.costs.taxBps === 20);
+  const bad = (raw) => { try { parseShortConfig(raw); return false; } catch { return true; } };
+  ok('빈 값은 거부', bad(''));
+  ok('종목 없으면 거부', bad(JSON.stringify({ ...SHORT, holdings: [] })));
+  /*
+   * ③ 의 JSON 을 초단기 시크릿에 잘못 넣는 실수. 기준단가가 없어 모든 종목이
+   * '판정 불가'가 되어 영영 조용해진다 — 조용히 넘어가지 않고 거부해야 한다.
+   */
+  ok("③ 의 설정(kind 없음)을 넣으면 거부한다", bad(JSON.stringify(CFG)));
+  ok('규칙이 빠지면 기본 +20/−10', (() => { const x = parseShortConfig(JSON.stringify({ ...SHORT, rule: undefined })); return x.rule.takePct === 20 && x.rule.stopPct === 10; })());
+
+  const nameOf = (x) => ({ '005930': '삼성전자', '000660': 'SK하이닉스' }[x] || x);
+  // +25% 익절, −12% 손절
+  const res = computeShortOrders({ holdings: c.holdings, prices: { '005930': 125000, '000660': 176000 }, ...c.rule, costs: c.costs });
+  const msg = buildShortMessage(res, c.rule, nameOf, { at: '테스트 시각', source: '네이버 실시간', configAt: c.exportedAt, configDays: 0 });
+  console.log('   ' + msg.split('\n').join('\n   '));
+  ok('제목이 도깨비 알림과 다르다', /초단기/.test(msg.split('\n')[0]) && !/리밸런싱 신호/.test(msg));
+  ok('익절 매도 줄 — 전량 10주 @125,000', /매도\(익절\)\s+삼성전자\(005930\)\s+10주\s+@125,000원 = 1,250,000원/.test(msg));
+  ok('손절 매도 줄 — 전량 5주 @176,000', /매도\(손절\)\s+SK하이닉스\(000660\)\s+5주\s+@176,000원 = 880,000원/.test(msg));
+  ok('기준단가와 수익률을 같이 적는다', /기준 100,000원 → \+25\.0%/.test(msg) && /기준 200,000원 → -12\.0%/.test(msg));
+  ok('매도 금액 합 2,130,000', /매도 금액 2,130,000원/.test(msg));
+  ok('기준단가 대비 손익 +250,000 −120,000 = +130,000', /대비 \+130,000원/.test(msg));
+  ok('판 뒤 설정을 갱신하라고 말한다', /다시 내보내세요/.test(msg));
+  ok('설정 기준일이 찍힌다', /설정 기준: 2026-09-18/.test(msg));
+
+  // 신호는 났는데 주수가 0 — 팔 것이 없다고 분명히 말한다
+  const zero = computeShortOrders({ holdings: [{ code: '005930', shares: 0, base: 100000 }], prices: { '005930': 125000 } });
+  const zmsg = buildShortMessage(zero, c.rule, nameOf);
+  ok('주수 0 이면 주수를 넣으라고 말한다', /보유 주수가 적혀 있지 않습니다/.test(zmsg) && /삼성전자\(005930\) \+25\.0%/.test(zmsg), zmsg);
+
+  // 선 안이면 breached 가 아니다 — 보내면 안 되는 경우
+  const calm = computeShortOrders({ holdings: c.holdings, prices: { '005930': 110000, '000660': 190000 }, ...c.rule });
+  ok('+10% / −5% 는 신호가 아니다', calm.breached === false && calm.rows.every((r) => !r.signal));
 }
 
 console.log(`\n${'─'.repeat(52)}`);

@@ -10,7 +10,9 @@
  * computeOrders(주문). 화면에서 보는 것과 다른 결과가 나오면 안 되기 때문이다.
  *
  * 환경변수
- *   DOKKAEBI_PORTFOLIO   앱의 '알림 설정 내보내기' 가 만든 JSON (GitHub Secret)
+ *   DOKKAEBI_PORTFOLIO   앱 ③ 의 '알림 설정 내보내기' 가 만든 JSON (GitHub Secret)
+ *   DOKKAEBI_SHORT       앱 ⚡ 초단기 의 '알림 설정 내보내기' 가 만든 JSON (선택)
+ *                        — 둘은 따로 검사하고 따로 보낸다. 하나만 있어도 된다.
  *   TELEGRAM_TOKEN       @BotFather 가 준 봇 토큰
  *   TELEGRAM_CHAT_ID     받을 대화방 id
  *   NOTIFY_STATE         직전 신호를 적어 두는 파일 경로 (선택)
@@ -27,7 +29,10 @@
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeOrders, normalizeWeights, DEFAULT_COSTS, driftSeverity, driftLabel } from '../dokkaebi/engine.js';
+import {
+  computeOrders, normalizeWeights, DEFAULT_COSTS, driftSeverity, driftLabel,
+  computeShortOrders, DEFAULT_SHORT_RULE,
+} from '../dokkaebi/engine.js';
 import { collectPrices } from '../worker.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -67,6 +72,79 @@ export function parseConfig(raw) {
     // 예전에 내보낸 시크릿에 false 가 들어 있어도 화면과 다른 지시가 나오면 안 된다.
     integerShares: true,
   };
+}
+
+/* ─────────────────────── 초단기 설정 (DOKKAEBI_SHORT) ─────────────────────── */
+
+/**
+ * 초단기 탭이 내보낸 JSON. 도깨비 설정과 모양이 다르다 — 목표비중·현금이 없고
+ * 종목마다 기준단가(base)가 있다. 앱과 같은 computeShortOrders 로 판정한다.
+ */
+export function parseShortConfig(raw) {
+  if (!raw || !String(raw).trim()) {
+    throw new Error('DOKKAEBI_SHORT 가 비어 있습니다. 앱 ⚡ 초단기 탭의 "알림 설정 내보내기"로 만든 JSON을 넣으세요.');
+  }
+  let c;
+  try { c = JSON.parse(raw); } catch (e) {
+    throw new Error('DOKKAEBI_SHORT 가 올바른 JSON 이 아닙니다: ' + e.message);
+  }
+  // ③ 의 JSON 을 여기에 잘못 넣으면 기준단가가 없어 아무 판정도 못 한다. 조용히 넘기지 않는다.
+  if (c.kind !== 'short') {
+    throw new Error('DOKKAEBI_SHORT 에 든 JSON 이 초단기 설정이 아닙니다 (kind 가 "short" 가 아님). ③ 의 설정과 바뀌어 들어간 것은 아닌지 확인하세요.');
+  }
+  const holdings = (c.holdings || [])
+    .filter((h) => /^\d{6}$/.test(String(h.code)))
+    .map((h) => ({ code: String(h.code), shares: Number(h.shares) || 0, base: Number(h.base) || 0 }));
+  if (!holdings.length) throw new Error('초단기 설정에 종목이 없습니다.');
+  return {
+    holdings,
+    exportedAt: typeof c.exportedAt === 'string' ? c.exportedAt : '',
+    rule: {
+      takePct: Number.isFinite(Number(c.rule?.takePct)) ? Number(c.rule.takePct) : DEFAULT_SHORT_RULE.takePct,
+      stopPct: Number.isFinite(Number(c.rule?.stopPct)) ? Number(c.rule.stopPct) : DEFAULT_SHORT_RULE.stopPct,
+    },
+    costs: { ...DEFAULT_COSTS, ...(c.costs || {}) },
+  };
+}
+
+/** 초단기 메시지 — 익절선·손절선에 닿은 종목의 전량 매도 지시 */
+export function buildShortMessage(res, rule, nameOf, meta = {}) {
+  const acts = res.rows.filter((r) => r.qty > 0);
+  const flagged = res.rows.filter((r) => r.signal);
+  const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
+
+  const L = [];
+  L.push('⚡ 도깨비 초단기 — 매도 신호');
+  L.push(meta.at || kst());
+  L.push('');
+  L.push(`기준 +${rule.takePct}% 익절 / −${rule.stopPct}% 손절 · 전량 매도`);
+  L.push('');
+  if (!acts.length) {
+    // 신호는 났는데 주수가 0 인 경우. 앱에 주수를 안 적은 것이니 그 말을 한다.
+    L.push('(신호가 난 종목에 보유 주수가 적혀 있지 않습니다 — 앱에서 주수를 넣고 다시 내보내세요)');
+    for (const r of flagged) L.push(`  ${nameOf(r.code)}(${r.code}) ${pct(r.ret)} — ${r.signal === 'take' ? '익절선' : '손절선'}`);
+  } else {
+    for (const r of acts) {
+      L.push(`매도(${r.signal === 'take' ? '익절' : '손절'})  ${nameOf(r.code)}(${r.code})  `
+        + `${r.qty.toLocaleString()}주  @${won(r.price)}원 = ${won(r.amount)}원`);
+      L.push(`         기준 ${won(r.base)}원 → ${pct(r.ret)}`);
+    }
+    const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
+    const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+    L.push('');
+    L.push(`매도 금액 ${won(sellAmt)}원 · 기준단가 대비 ${gain >= 0 ? '+' : ''}${won(gain)}원 · 예상 거래비용 ${won(res.estCost)}원`);
+  }
+  L.push('');
+  L.push('판 뒤에는 앱에서 삭제하거나 기준을 재설정하고 설정을 다시 내보내세요. 그대로 두면 다음 검사에도 같은 신호가 옵니다.');
+
+  if (meta.source || meta.configAt) L.push('');
+  if (meta.source) L.push(`시세: ${meta.source}`);
+  if (meta.configAt) {
+    const days = meta.configDays;
+    L.push(`설정 기준: ${String(meta.configAt).slice(0, 10)}`
+      + (Number.isFinite(days) ? ` (${days}일 전)` : ''));
+  }
+  return L.join('\n');
 }
 
 /* ─────────────────────────── 메시지 만들기 ─────────────────────────── */
@@ -170,8 +248,73 @@ async function writeState(s) {
   await writeFile(STATE, JSON.stringify(s, null, 1) + '\n', 'utf8');
 }
 
-async function main() {
-  const cfg = parseConfig(process.env.DOKKAEBI_PORTFOLIO);
+/** 종목명 — universe.json 이 없으면 코드로 표시 */
+async function loadNames() {
+  try {
+    const uni = JSON.parse(await readFile(path.join(ROOT, 'dokkaebi', 'data', 'universe.json'), 'utf8'));
+    const names = {};
+    for (const s of uni.stocks) names[s.code] = s.name;
+    return (c) => names[c] || c;
+  } catch { return (c) => c; }
+}
+
+const srcLabelOf = (source) => (source === 'naver-realtime' ? '네이버 실시간'
+  : source === 'naver-daily' ? '네이버 당일 종가' : '네이버 실시간+종가');
+
+const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / 86400000) : undefined);
+
+async function send(text) {
+  console.log('\n' + text + '\n');
+  if (DRY) { console.log('dry-run — 보내지 않았습니다.'); return false; }
+  const token = process.env.TELEGRAM_TOKEN;
+  const chat = process.env.TELEGRAM_CHAT_ID;
+  if (!token || !chat) throw new Error('TELEGRAM_TOKEN / TELEGRAM_CHAT_ID 가 설정되지 않았습니다.');
+  await sendTelegram(token, chat, text);
+  console.log('✅ 텔레그램 전송 완료');
+  return true;
+}
+
+/**
+ * ⚡ 초단기 — 기준단가 대비 익절·손절. ③ 과 따로 검사하고 따로 보낸다.
+ * 중복 억제는 여기도 없다: 선에 닿아 있으면 돌 때마다 보낸다(팔고 나서
+ * 설정을 갱신하라는 뜻이다).
+ */
+async function runShort(raw) {
+  const cfg = parseShortConfig(raw);
+  const codes = cfg.holdings.map((h) => h.code);
+  console.log(`\n[초단기] 서울 ${kst()} · ${codes.length}종목 검사`);
+
+  const { prices, source, errors } = await collectPrices(codes);
+  const missing = codes.filter((c) => !(prices[c] && prices[c].price > 0));
+  if (missing.length) {
+    // 시세가 없는 종목은 수익률을 못 재므로 그 종목만 빼고 본다 — 나머지 신호까지 묻히면 안 된다.
+    console.log(`[초단기] 시세를 받지 못한 종목은 이번에 건너뜁니다: ${missing.join(', ')}`);
+    if (errors && Object.keys(errors).length) console.log('오류:', JSON.stringify(errors));
+  }
+  const px = {};
+  for (const c of codes) if (prices[c] && prices[c].price > 0) px[c] = prices[c].price;
+
+  const res = computeShortOrders({
+    holdings: cfg.holdings.filter((h) => px[h.code] > 0),
+    prices: px, takePct: cfg.rule.takePct, stopPct: cfg.rule.stopPct, costs: cfg.costs,
+  });
+  const flagged = res.rows.filter((r) => r.signal);
+  if (!flagged.length) {
+    const rets = res.rows.filter((r) => r.ret !== null).map((r) => (r.ret * 100).toFixed(1) + '%');
+    console.log(`[초단기] 선 안 — 보낼 것 없음 (수익률 ${rets.join(', ') || '-'})`);
+    return;
+  }
+  const nameOf = await loadNames();
+  const text = buildShortMessage(res, cfg.rule, nameOf, {
+    at: kst(), source: srcLabelOf(source),
+    configAt: cfg.exportedAt, configDays: daysSince(cfg.exportedAt),
+  });
+  await send(text);
+}
+
+/** ③ 리밸런싱 — 예전부터 있던 본체 */
+async function runRebalance(raw) {
+  const cfg = parseConfig(raw);
   const codes = cfg.holdings.map((h) => h.code);
   console.log(`서울 ${kst()} · ${codes.length}종목 검사`);
 
@@ -217,33 +360,34 @@ async function main() {
     ? '직전과 같은 신호입니다 — 억제 없이 그대로 보냅니다.'
     : '새 신호입니다.');
 
-  let names = {};
-  try {
-    const uni = JSON.parse(await readFile(path.join(ROOT, 'dokkaebi', 'data', 'universe.json'), 'utf8'));
-    for (const s of uni.stocks) names[s.code] = s.name;
-  } catch { /* 이름이 없으면 코드로 표시 */ }
-  const nameOf = (c) => names[c] || c;
-
-  const srcLabel = source === 'naver-realtime' ? '네이버 실시간'
-    : source === 'naver-daily' ? '네이버 당일 종가' : '네이버 실시간+종가';
-  const configDays = cfg.exportedAt
-    ? Math.floor((Date.now() - new Date(cfg.exportedAt).getTime()) / 86400000)
-    : undefined;
+  const nameOf = await loadNames();
+  const configDays = daysSince(cfg.exportedAt);
   const text = buildMessage(res, nameOf, {
-    at: kst(), source: srcLabel,
+    at: kst(), source: srcLabelOf(source),
     configAt: cfg.exportedAt, configDays: Number.isFinite(configDays) ? configDays : undefined,
   });
+  const sent = await send(text);
+  if (sent) await writeState({ key, at: new Date().toISOString() });
+}
 
-  console.log('\n' + text + '\n');
-  if (DRY) { console.log('dry-run — 보내지 않았습니다.'); return; }
-
-  const token = process.env.TELEGRAM_TOKEN;
-  const chat = process.env.TELEGRAM_CHAT_ID;
-  if (!token || !chat) throw new Error('TELEGRAM_TOKEN / TELEGRAM_CHAT_ID 가 설정되지 않았습니다.');
-
-  await sendTelegram(token, chat, text);
-  await writeState({ key, at: new Date().toISOString() });
-  console.log('✅ 텔레그램 전송 완료');
+/**
+ * 두 시크릿을 각각 돈다. 하나가 비어 있으면 그쪽은 건너뛰고, 하나가 실패해도
+ * 다른 쪽은 끝까지 간다 — 초단기 설정이 잘못됐다고 도깨비 알림까지 멈추면 안 된다.
+ */
+async function main() {
+  const jobs = [
+    ['DOKKAEBI_PORTFOLIO', process.env.DOKKAEBI_PORTFOLIO, runRebalance],
+    ['DOKKAEBI_SHORT', process.env.DOKKAEBI_SHORT, runShort],
+  ];
+  const failures = [];
+  let ran = 0;
+  for (const [name, raw, fn] of jobs) {
+    if (!raw || !String(raw).trim()) { console.log(`${name} 시크릿이 없습니다 — 건너뜁니다.`); continue; }
+    ran++;
+    try { await fn(raw); } catch (e) { failures.push(`${name}: ${e.message}`); console.error(`실패(${name}):`, e.message); }
+  }
+  if (!ran) console.log('검사할 설정이 하나도 없습니다. DOKKAEBI_PORTFOLIO 나 DOKKAEBI_SHORT 를 넣으세요.');
+  if (failures.length) throw new Error(failures.join(' | '));
 }
 
 // 다른 곳에서 import 할 때는 실행하지 않는다 (테스트용)

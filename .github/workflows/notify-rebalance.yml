@@ -4,7 +4,9 @@ name: 리밸런싱 알림 (텔레그램)
 # 이 워크플로가 장중에 대신 검사해 밴드를 벗어나면 텔레그램으로 주문 지시서를 보낸다.
 #
 # 필요한 시크릿 (Settings → Secrets and variables → Actions)
-#   DOKKAEBI_PORTFOLIO  앱 ④ 탭의 '알림 설정 내보내기' 로 만든 JSON
+#   DOKKAEBI_PORTFOLIO  앱 ③ 리밸런싱 탭의 '알림 설정 내보내기' 로 만든 JSON
+#   DOKKAEBI_SHORT      앱 ⚡ 초단기 탭의 '알림 설정 내보내기' 로 만든 JSON (선택)
+#                       — 둘은 따로 검사하고 따로 보낸다. 하나만 있어도 된다.
 #   TELEGRAM_TOKEN      @BotFather 가 준 봇 토큰
 #   TELEGRAM_CHAT_ID    받을 대화방 id
 #
@@ -55,11 +57,12 @@ jobs:
       - name: 검사 및 전송
         env:
           DOKKAEBI_PORTFOLIO: ${{ secrets.DOKKAEBI_PORTFOLIO }}
+          DOKKAEBI_SHORT: ${{ secrets.DOKKAEBI_SHORT }}
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
-          if [ -z "$DOKKAEBI_PORTFOLIO" ]; then
-            echo "DOKKAEBI_PORTFOLIO 시크릿이 없습니다. 설정 전까지는 아무것도 하지 않습니다."
+          if [ -z "$DOKKAEBI_PORTFOLIO" ] && [ -z "$DOKKAEBI_SHORT" ]; then
+            echo "DOKKAEBI_PORTFOLIO / DOKKAEBI_SHORT 시크릿이 둘 다 없습니다. 설정 전까지는 아무것도 하지 않습니다."
             exit 0
           fi
           node scripts/notify-rebalance.mjs \
