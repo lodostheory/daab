@@ -292,6 +292,7 @@
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
     <button data-tab="short" class="alt"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
+    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>초단기 결과</button>
   </nav>
 
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
@@ -1111,8 +1112,12 @@
             단가는 지금 현재가입니다. 실제 체결가는 다를 수 있습니다.</p>
             <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
             따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
-            <p>판 뒤에는 표에서 <b>삭제</b>하거나, 같은 종목을 다시 들어갔다면 <b>기준 재설정</b>으로
-            새 기준단가를 잡으세요. 그대로 두면 다음 갱신 때 같은 신호가 또 나옵니다.</p>
+            <p><b>✅ 반영</b>은 '이대로 실제로 팔았다'는 뜻입니다. 누르면 각 줄이
+            <b>🧾 초단기 결과</b> 탭에 손익까지 계산되어 기록되고, 전량 매도했으므로 그 종목은
+            <b>초단기 목록에서 빠집니다</b>. 같은 종목에 다시 들어가면 새로 담으면 됩니다.</p>
+            <p>실제로 팔지 않았다면 누르지 마세요. 그냥 두고 싶으면 표에서 <b>삭제</b>하거나,
+            같은 종목을 계속 들고 갈 거면 <b>기준 재설정</b>으로 새 기준단가를 잡으면 됩니다 —
+            그대로 두면 다음 갱신 때 같은 신호가 또 나옵니다.</p>
           </div>
         </details>
         <div class="tbl-wrap">
@@ -1123,6 +1128,7 @@
         </div>
         <div class="metrics" id="shortSummary" style="margin-top:14px"></div>
         <div class="row" style="margin-top:12px">
+          <button class="btn primary sm" id="shortApply">✅ 반영</button>
           <button class="btn sm" id="shortCopy">📋 주문 내역 복사</button>
           <button class="btn sm" id="shortExport">🔔 알림 설정 내보내기</button>
           <span class="dim" id="shortNote"></span>
@@ -1147,6 +1153,50 @@
       </div>
     </div>
   </section>
+
+  <!-- ═══════════ 초단기 결과 ═══════════ -->
+  <section id="tab-shortlog" class="hide">
+    <div class="card">
+      <h2>초단기 매매 원장</h2>
+      <details class="help">
+        <summary>이 표는 무엇인가</summary>
+        <div class="body">
+          <p>⚡ 초단기 탭의 주문 지시서에서 <b>✅ 반영</b>을 누른 것들이 한 줄씩 쌓입니다.
+          누른 시점의 <b>기준단가·매도단가·수량</b>을 그대로 적어 두므로, 나중에 종목을 지우거나
+          기준을 다시 잡아도 이 기록은 바뀌지 않습니다.</p>
+          <p><b>손익</b>은 <code>(매도단가 − 기준단가) × 수량</code> 이고, <b>비용</b>은 그 매도에 드는
+          증권거래세·농어촌특별세·수수료·슬리피지입니다. <b>순손익</b>은 비용까지 뺀 값으로,
+          위의 누적 숫자는 모두 순손익 기준입니다.</p>
+          <p class="pos">실제 체결가·수수료는 증권사마다 다릅니다. 여기 적히는 것은 <b>지시서의
+          값으로 계산한 추정치</b>이지 계좌의 실현손익이 아닙니다.</p>
+          <p><b>초기화</b>를 누르면 기록이 전부 지워집니다 — 되돌릴 수 없습니다.</p>
+        </div>
+      </details>
+      <div class="metrics" id="shortLogSummary"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn sm" id="shortLogCopy">📋 원장 복사</button>
+        <div class="spacer"></div>
+        <button class="btn sm danger" id="shortLogClear">초기화</button>
+      </div>
+    </div>
+
+    <div id="shortLogEmpty" class="empty">
+      아직 기록이 없습니다. ⚡ 초단기 탭에서 매도 신호가 나면 주문 지시서의 <b>✅ 반영</b>을 누르세요.
+    </div>
+
+    <div class="card hide" id="shortLogCard">
+      <h2>기록</h2>
+      <div class="tbl-wrap">
+        <table id="shortLogTable">
+          <thead>
+            <tr><th class="l">일시</th><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>기준단가</th><th>매도단가</th><th>수익률</th><th>손익</th><th>비용</th><th>순손익</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
 
 
   <div class="foot">
