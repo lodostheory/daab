@@ -654,6 +654,8 @@ function addStock(code) {
   renderPort();
   saveState();
   updatePeriodBounds();
+  // 담자마자 현재가가 '-' 로 비어 있지 않도록 한 번 받아온다(초단기 탭과 같다).
+  fillLivePrices().catch(() => { /* 실패하면 renderTrendCard 가 저장된 종가로 채운다 */ });
 }
 
 /** 주식 몫을 종목 수로 균등 분배한다. '동일비중' 단추가 부른다. */
@@ -677,10 +679,13 @@ function renderPort() {
     const m = store.meta(h.code);
     const isDemo = store.isDemo(h.code);
     const tr = document.createElement('tr');
+    tr.dataset.c = h.code;
     tr.innerHTML = `
       <td class="l"><b>${m.name}</b>${m.sector ? ` <span class="dim" style="font-size:11.5px">${m.sector}</span>` : ''}</td>
       <td class="l num">${h.code}</td>
       <td class="l dim">${m.market || '-'}</td>
+      <td class="num v-px">-</td>
+      <td class="num dim v-day">-</td>
       <td><input type="number" class="w-in" data-i="${i}" value="${h.weight}" min="0" max="100" step="0.5" style="width:88px"></td>
       <td>${isDemo ? '<span class="pill demo">데모</span>' : '<span class="pill hold">실데이터</span>'}</td>
       <td><button class="btn sm danger del" data-i="${i}">삭제</button></td>`;
@@ -712,8 +717,27 @@ function renderPort() {
   });
 
   updateSum();
+  refreshPortPrices();
   // 종목이 바뀌면 차트의 종목 목록도 따라가야 한다 (받아 둔 시세를 다시 쓴다)
   renderTrendCard();
+}
+
+/**
+ * ① 표의 현재가·전일 대비만 제자리에서 갱신한다.
+ *
+ * 표를 통째로 다시 그리면 목표비중 칸의 포커스가 날아가므로, 시세가 들어올
+ * 때마다 부르는 경로는 이 함수로 한정한다. 값의 출처와 규칙은 ③ 과 같다
+ * (state.live.prices / prevClose · fillDayCell).
+ */
+function refreshPortPrices() {
+  const tb = $('portTable') && $('portTable').querySelector('tbody');
+  if (!tb) return;
+  for (const tr of tb.querySelectorAll('tr[data-c]')) {
+    const px = state.live.prices[tr.dataset.c] || 0;
+    const el = tr.querySelector('.v-px');
+    if (el) el.textContent = px > 0 ? groupNum(px) : '-';
+    fillDayCell(tr.querySelector('.v-day'), tr.dataset.c);
+  }
 }
 
 /*
@@ -1271,6 +1295,7 @@ async function renderTrendCard() {
       }
     }
     refreshTrends(map);
+    refreshPortPrices();     // 저장된 종가로 채운 값도 ① 표에 보여 준다
     syncTrendPick();
     drawTrendChart();
   } catch (e) {
@@ -1835,6 +1860,7 @@ async function fillLivePrices() {
 
     saveState();
     renderSignal();
+    refreshPortPrices();
     refreshShortView();
 
     const t = new Date(data.asOf).toLocaleTimeString('ko-KR');
