@@ -34,7 +34,9 @@ jobs:
           node-version: '20'
 
       - name: 엔진 검증
-        run: node scripts/test-engine.mjs
+        run: |
+          node scripts/test-engine.mjs
+          node scripts/test-volume.mjs
 
       - name: 시세 수집
         run: |
