@@ -372,6 +372,26 @@ node scripts/fetch-prices.mjs --start 20150101       # 시작일 지정
 Node 18+ 만 있으면 되고 별도 패키지 설치는 필요 없습니다.
 결과는 `dokkaebi/data/prices/<코드>.json` 과 `dokkaebi/data/index.json` 으로 저장됩니다.
 
+### 거래량 순위 (volume.json)
+
+📊 **거래량 정보** 탭이 읽는 파일입니다. `fetch-prices.mjs` 가 시세를 갱신할 때
+같이 만들지만, 따로 다시 만들 수도 있습니다.
+
+```bash
+node scripts/build-volume.mjs
+```
+
+KRX 정보데이터시스템을 부르지 않고, **이미 받아 둔 일별 시세의 거래량으로** 순위를
+냅니다. 새 바깥 의존이 없고 화면이 파일 하나만 받으면 된다는 점이 큽니다 — 300개
+파일을 브라우저가 따로 받게 하면 탭을 열 때마다 300번을 부릅니다.
+
+기준일은 **가장 많은 종목이 가지고 있는 마지막 날짜**입니다. 종목마다 마지막 날짜가
+다를 수 있는데(상장폐지·거래정지·수집 실패), 그런 종목의 옛 거래량을 오늘 것인 양
+같은 표에 세우면 순위가 통째로 거짓이 됩니다. 기준일에 값이 없거나 거래량이 0인
+종목은 아예 뺍니다. 그래서 이 표는 **전체 상장사가 아니라 universe.json 안의
+종목들** 이고, **장중이 아니라 기준일 종가** 기준입니다 — 화면도 그 세 가지를
+접어 둔 도움말에 적어 둡니다.
+
 ### 고를 수 있는 종목 목록 (universe.json)
 
 목록은 **네이버 시가총액 순**에서 받아옵니다. 손으로 적지 않는 이유가 있습니다 —
@@ -682,7 +702,7 @@ dokkaebi/
   app.js       화면 로직
   auth.js      구글 로그인 · Firestore 개인 설정 동기화
   firebase-config.js  Firebase 프로젝트 설정 (루트 파일과 같은 프로젝트)
-  data/        universe.json, index.json, prices/*.json
+  data/        universe.json, index.json, volume.json, prices/*.json
   standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
   _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
   .assetsignore    배포 제외 목록
@@ -690,6 +710,7 @@ scripts/
   fetch-universe.mjs    종목 목록 수집기 (네이버 시가총액 순)
   fetch-sectors.mjs     업종 수집기 (네이버 업종 분류)
   fetch-prices.mjs      시세 수집기 (일별 종가 배치)
+  build-volume.mjs      거래량 순위 파일 생성 (📊 탭이 읽는 volume.json)
   build-standalone.mjs  단일 HTML 파일 빌드
   test-engine.mjs       엔진 검증 테스트
   test-worker.mjs       워커(시세 프록시) 검증 테스트

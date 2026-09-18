@@ -585,6 +585,30 @@ console.log('\n[초단기] 기준단가 대비 +20% 익절 · −10% 손절, 둘
     by.C.cost === 0 && by.C.gross === 0 && by.C.net === 0 && by.F.cost === 0 && by.F.gross === 0);
   ok('행의 비용 합 = estCost', near(res.rows.reduce((a, r) => a + r.cost, 0), res.estCost, 1e-9));
 
+  /*
+   * 매입금액과 전체 수익률 — 화면이 평가금액 밑에 적는 값이다. 두 금액은 '기준단가와
+   * 현재가가 둘 다 있고 주수가 0 이 아닌 줄' 로만 맞춘다. F(주수 0)와 G(기준단가 없음)를
+   * 한쪽에만 넣으면 수익률이 그 종목 크기만큼 통째로 틀어진다.
+   */
+  const paired = ['A', 'B', 'C', 'D', 'E'];
+  const wantBought = paired.reduce((a, c) => a + by[c].shares * by[c].base, 0);
+  const wantValued = paired.reduce((a, c) => a + by[c].shares * by[c].price, 0);
+  ok('매입금액 = Σ 주수×기준단가 (셀 수 있는 줄만)', near(res.bought, wantBought),
+    `${res.bought} vs ${wantBought}`);
+  ok('그 줄들의 평가금액도 따로 센다', near(res.valued, wantValued), `${res.valued} vs ${wantValued}`);
+  ok('기준단가 없는 종목은 양쪽 모두에서 뺀다', res.pairs === 5 && res.total > res.valued,
+    `pairs=${res.pairs} total=${res.total} valued=${res.valued}`);
+  ok('전체 수익률 = 평가÷매입−1', near(res.totalRet, wantValued / wantBought - 1),
+    `${res.totalRet} vs ${wantValued / wantBought - 1}`);
+  // 0 으로 나눈 값(NaN·Infinity)이나 '0%' 를 돌려주면 화면이 '본전' 으로 읽는다
+  const noBase = computeShortOrders({ holdings: [{ code: 'A', shares: 10, base: 0 }], prices: { A: 12000 } });
+  ok('셀 수 있는 줄이 없으면 수익률은 null', noBase.totalRet === null && noBase.bought === 0 && noBase.pairs === 0,
+    JSON.stringify({ r: noBase.totalRet, b: noBase.bought }));
+  // 시세를 못 받은 종목도 마찬가지다 — 평가금액이 0 이라 '-100%' 가 되어 버린다
+  const noPx = computeShortOrders({ holdings: [{ code: 'A', shares: 10, base: 10000 }], prices: {} });
+  ok('시세가 없는 종목도 수익률 셈에서 뺀다', noPx.totalRet === null && noPx.pairs === 0,
+    JSON.stringify({ r: noPx.totalRet, p: noPx.pairs }));
+
   // 선을 0 으로 두면 그 규칙은 꺼진다
   const off = computeShortOrders({ holdings, prices, takePct: 0, stopPct: 10 });
   ok('익절선 0 이면 오른 종목을 팔지 않는다',

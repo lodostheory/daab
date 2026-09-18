@@ -545,6 +545,13 @@ export function computeShortOrders(o) {
 
   const rows = [];
   let total = 0, estCost = 0, breached = false;
+  /*
+   * 매입금액과 평가금액은 '둘 다 셀 수 있는 줄' 만 더한다. 기준단가나 현재가가
+   * 빠진 종목을 한쪽에만 넣으면 수익률이 그 종목 크기만큼 통째로 틀어진다
+   * (기준단가를 아직 안 적은 종목 하나가 전체 수익률을 +30% 로 만드는 식).
+   * 몇 줄을 셌는지(pairs)도 함께 돌려주어 화면이 그 사실을 말할 수 있게 한다.
+   */
+  let bought = 0, valued = 0, pairs = 0;
   for (const h of holdings) {
     const code = String(h.code);
     const shares = Math.max(0, Math.floor(Number(h.shares) || 0));
@@ -552,6 +559,7 @@ export function computeShortOrders(o) {
     const price = Number(prices[code]) || 0;
     const value = shares * price;
     total += value;
+    if (shares > 0 && base > 0 && price > 0) { bought += shares * base; valued += value; pairs++; }
 
     // 기준단가나 현재가가 없으면 수익률을 지어내지 않는다. '-' 로 둔다.
     const ret = base > 0 && price > 0 ? price / base - 1 : null;
@@ -580,7 +588,12 @@ export function computeShortOrders(o) {
       cost, gross, net: gross - cost,
     });
   }
-  return { rows, total, estCost, breached };
+  return {
+    rows, total, estCost, breached,
+    bought, valued, pairs,
+    // 기준단가 대비 전체 수익률. 셀 수 있는 줄이 없으면 0 이 아니라 null 이다.
+    totalRet: bought > 0 ? valued / bought - 1 : null,
+  };
 }
 
 /* ────────────────────────────── 비중 헬퍼 ────────────────────────────── */

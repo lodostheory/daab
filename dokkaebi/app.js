@@ -119,6 +119,17 @@ function rangeFor(period, lastDate, customStart = '', customEnd = '') {
 /** 지표 카드처럼 폭이 좁은 곳에서 쓰는 축약 금액 표기 (1,299만원 / 1.25억원) */
 function wonShort(v) {
   const a = Math.abs(v);
+  /*
+   * 조 단위까지 센다. 거래대금은 대형주 하루치가 조를 넘는데(삼성전자 3.6조),
+   * 억으로만 적으면 '36170.86억원' 이 되어 자릿수를 눈으로 셀 수 없다.
+   */
+  if (a >= 1e12) return (v / 1e12).toFixed(2).replace(/\.?0+$/, '') + '조원';
+  /*
+   * 100억을 넘으면 소수점을 버린다. '1215.12억원' 은 소수점이 자릿수를 세는 눈을
+   * 가로막아 1215억인지 121억인지가 한눈에 들어오지 않는다. 그 아래에서만
+   * 소수 둘째 자리가 뜻을 가진다(3.62억 ↔ 3.6억).
+   */
+  if (a >= 1e10) return Math.round(v / 1e8).toLocaleString('ko-KR') + '억원';
   if (a >= 1e8) return (v / 1e8).toFixed(2).replace(/\.?0+$/, '') + '억원';
   if (a >= 1e6) return Math.round(v / 1e4).toLocaleString('ko-KR') + '만원';
   return Math.round(v).toLocaleString('ko-KR') + '원';
@@ -596,7 +607,7 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'kelly', 'about', 'short', 'shortlog'].forEach((t) => {
+      ['port', 'back', 'signal', 'kelly', 'about', 'vol', 'short', 'shortlog'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
@@ -608,6 +619,7 @@ function setupTabs() {
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
       if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
       if (b.dataset.tab === 'shortlog') renderShortLog();
+      if (b.dataset.tab === 'vol') renderVolume();
     });
   });
 }
@@ -2209,13 +2221,36 @@ function renderShortOrders(res) {
 
   const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
   const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+  /*
+   * 평가금액 밑에 매입금액과 수익률을 붙인다. 평가금액만 있으면 '지금 얼마어치를
+   * 들고 있다' 는 것만 알 뿐, 그게 딴 것인지 잃은 것인지가 안 보인다.
+   *
+   * 다만 두 금액은 엔진이 '둘 다 셀 수 있는 줄' 로만 맞춰 낸 값(bought/valued)이다.
+   * 기준단가를 아직 안 적은 종목이 있으면 평가금액 합계(total)와 셈의 범위가
+   * 달라지므로, 그럴 때는 몇 종목으로 낸 수익률인지 밝힌다.
+   */
+  const plAmt = res.valued - res.bought;
+  const plCls = plAmt > 0 ? 'pos' : plAmt < 0 ? 'neg' : 'dim';
+  const some = res.pairs > 0 && res.pairs < res.rows.length ? ` <span class="dim">(${res.pairs}종목 기준)</span>` : '';
+  /*
+   * 두 줄로 나눈다. 폰에서 이 칸은 150px 남짓이라 한 줄에 몰면 '원)' 한 글자만
+   * 다음 줄로 떨어져 금액이 두 동강 난 것처럼 보인다. 같은 이유로 평가손익
+   * 금액은 줄에 적지 않고 짚었을 때 뜨게 둔다 — 수익률이 이미 그 말을 한다.
+   */
+  const buyLine = res.bought > 0
+    ? `<div class="d" title="매입금액 ${won(res.bought)}원">매입 ${wonShort(res.bought)}${some}</div>`
+      + `<div class="d"><span class="${plCls}"`
+      + ` title="평가손익 ${plAmt >= 0 ? '+' : ''}${won(plAmt)}원 (평가 ${won(res.valued)}원 − 매입 ${won(res.bought)}원)">`
+      + `${signPct(res.totalRet)}</span></div>`
+    : '<div class="d">기준단가를 적으면 매입금액·수익률이 나옵니다</div>';
+
   $('shortSummary').innerHTML = [
-    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목` },
+    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목`, x: buyLine },
     { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: `${acts.length}종목 전량` },
     { k: '기준단가 대비 손익', v: (gain >= 0 ? '+' : '') + wonShort(gain), t: won(gain) + '원', d: '매도 대상만 · 비용 제외' },
     { k: '예상 거래비용', v: wonShort(res.estCost), t: won(res.estCost) + '원', d: '세금·수수료·슬리피지 포함' },
   ].map((c) => `<div class="metric"><div class="k">${c.k}</div>` +
-    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div>${c.x || ''}</div>`).join('');
 }
 
 function shortOrderText() {
@@ -2231,6 +2266,98 @@ function shortOrderText() {
   }
   lines.push('', `예상 거래비용 ${won(res.estCost)}원`);
   return lines.join('\n');
+}
+
+/* ────────────────────────────── 거래량 정보 ────────────────────────────── */
+/*
+ * 저장소에 받아 둔 일별 시세에서 뽑아 둔 순위 파일(data/volume.json)을 그대로
+ * 보여 준다. 300개 시세 파일을 브라우저에서 따로 받게 하면 탭을 열 때마다
+ * 300번을 부르므로, 갱신 때 한 번 만들어 둔 파일 하나만 받는다.
+ *
+ * KRX 정보데이터시스템을 직접 부르지는 않는다 — 그래서 '유니버스 종목만',
+ * '기준일의 그날 최종 거래량' 이라는 두 한계가 있고, 화면이 그 사실을 밝힌다.
+ */
+let volumeData = null;
+let volumeFailed = false;
+
+async function renderVolume() {
+  const tb = $('volTable') && $('volTable').querySelector('tbody');
+  if (!tb) return;
+
+  if (!volumeData && !volumeFailed) {
+    $('volNote').textContent = '불러오는 중…';
+    try {
+      const res = await fetch('./data/volume.json', { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+      volumeData = await res.json();
+    } catch (e) {
+      // 단일 파일(standalone)로 열면 ./data 를 못 받는다. 빌드가 심어 둔 것을 쓴다.
+      volumeData = globalThis.__DOKKAEBI_VOLUME__ || null;
+      volumeFailed = !volumeData;
+      if (!volumeData) console.warn('[거래량] 순위 파일을 읽지 못했습니다', e);
+    }
+  }
+  if (!volumeData) {
+    $('volAsOf').textContent = '';
+    $('volNote').textContent = '';
+    tb.innerHTML = '<tr><td colspan="8" class="dim l">거래량 자료를 불러오지 못했습니다 — 배포된 주소가 아니면 이 파일이 없습니다.</td></tr>';
+    return;
+  }
+
+  const { date, stocks, basePeriod } = volumeData;
+  $('volAsOf').textContent = `기준일 ${date} 종가 · ${stocks.length}종목`;
+
+  const sortBy = $('volSort').value;
+  const n = Number($('volCount').value) || 0;
+  /*
+   * 값이 없는 종목(평소 대비를 낼 수 없거나 등락률을 모르는 경우)은 그 기준으로
+   * 줄을 세울 때 맨 뒤로 보낸다. 0 으로 치면 '가장 적게 오른 종목' 인 양 끼어든다.
+   */
+  const key = {
+    volume: (r) => r.volume,
+    value: (r) => r.value,
+    ratio: (r) => (r.volRatio === null ? -Infinity : r.volRatio),
+    gain: (r) => (r.ratio === null ? -Infinity : r.ratio),
+    loss: (r) => (r.ratio === null ? -Infinity : -r.ratio),
+  }[sortBy] || ((r) => r.volume);
+  const rows = stocks.slice().sort((a, b) => key(b) - key(a));
+  const shown = n > 0 ? rows.slice(0, n) : rows;
+
+  const label = {
+    volume: '거래량', value: '거래대금', ratio: '평소 대비 배수',
+    gain: '상승률', loss: '하락률',
+  }[sortBy];
+  $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시 · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준`;
+
+  tb.innerHTML = shown.map((r, i) => {
+    const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
+    const day = r.ratio === null
+      ? '<span class="dim">-</span>'
+      : `<span class="${cls(r.ratio)}">${r.ratio >= 0 ? '+' : ''}${(r.ratio * 100).toFixed(2)}%</span>`;
+    // 평소의 두 배가 넘으면 눈에 띄게 — 이 표를 보는 이유가 대개 그것이다
+    const vr = r.volRatio === null
+      ? '<span class="dim" title="거래정지가 잦아 기준을 낼 수 없습니다">-</span>'
+      : `<span class="${r.volRatio >= 2 ? 'pos' : r.volRatio <= 0.5 ? 'dim' : ''}"`
+        + ` title="평소(중앙값) ${won(r.volBase)}주">${r.volRatio.toFixed(1)}배</span>`;
+    return `<tr>
+      <td class="num dim">${i + 1}</td>
+      <td class="l"><b>${r.name}</b> <span class="dim num vcode" style="font-size:11.5px">${r.code}</span>${
+        r.sector ? ` <span class="dim vsec" style="font-size:11.5px">${r.sector}</span>` : ''}</td>
+      <td class="l dim vmkt">${r.market}</td>
+      <td class="num vpx">${won(r.close)}</td>
+      <td class="num">${day}</td>
+      <td class="num">${won(r.volume)}</td>
+      <td class="num">${vr}</td>
+      <td class="num dim">${wonShort(r.value)}</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="8" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
+}
+
+function setupVolume() {
+  for (const id of ['volSort', 'volCount']) {
+    const el = $(id);
+    if (el) el.addEventListener('change', renderVolume);
+  }
 }
 
 /* ─────────────────────── 초단기 결과 (매매 원장) ─────────────────────── */
@@ -2739,6 +2866,7 @@ async function init() {
   renderTrendCard();      // ① 이 기본 탭이라 처음부터 보인다
   setupShort();
   setupShortLog();
+  setupVolume();
   renderShort();
   renderShortLog();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
