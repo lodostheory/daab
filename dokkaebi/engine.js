@@ -512,6 +512,66 @@ export function computeOrders(o) {
   };
 }
 
+/* ─────────────────────── 초단기: 익절·손절 전량 매도 ─────────────────────── */
+
+/** 초단기 규칙 기본값 — 기준단가에서 +20% 오르면 익절, −10% 내리면 손절. 둘 다 전량 매도. */
+export const DEFAULT_SHORT_RULE = { takePct: 20, stopPct: 10 };
+
+/**
+ * 초단기 탭의 판정. 도깨비(리밸런싱)와는 갈래가 다르다 — 목표비중이 없고,
+ * 종목마다 적어 둔 **기준단가** 에서 얼마나 움직였는가만 본다.
+ *
+ * 오르면 판다(익절), 내리면 판다(손절). 사는 신호는 없다 — 사는 것은 사람이
+ * 정하고, 산 값을 기준단가로 적어 두면 이 함수가 팔 때를 알려 준다.
+ * 신호가 나면 **전량** 매도다. 부분 매도는 두지 않는다.
+ *
+ * @param {Object} o
+ * @param {Array<{code:string, shares:number, base:number}>} o.holdings
+ *   base = 기준단가(원). 0 이하면 판정하지 않는다.
+ * @param {Object<string,number>} o.prices  현재가 { code: price }
+ * @param {number} [o.takePct=20]  익절선. 기준단가 대비 +takePct% 이상이면 매도
+ * @param {number} [o.stopPct=10]  손절선. 기준단가 대비 −stopPct% 이하이면 매도
+ * @param {Object} [o.costs]       매도 비용(수수료·세금·슬리피지)
+ */
+export function computeShortOrders(o) {
+  const {
+    holdings = [], prices = {},
+    takePct = DEFAULT_SHORT_RULE.takePct, stopPct = DEFAULT_SHORT_RULE.stopPct,
+    costs = DEFAULT_COSTS,
+  } = o;
+  const take = Math.max(0, Number(takePct) || 0) / 100;
+  const stop = Math.max(0, Number(stopPct) || 0) / 100;
+  const sellF = (costs.sellBps + costs.taxBps) / 1e4 + costs.slippageBps / 1e4;
+
+  const rows = [];
+  let total = 0, estCost = 0, breached = false;
+  for (const h of holdings) {
+    const code = String(h.code);
+    const shares = Math.max(0, Math.floor(Number(h.shares) || 0));
+    const base = Number(h.base) || 0;
+    const price = Number(prices[code]) || 0;
+    const value = shares * price;
+    total += value;
+
+    // 기준단가나 현재가가 없으면 수익률을 지어내지 않는다. '-' 로 둔다.
+    const ret = base > 0 && price > 0 ? price / base - 1 : null;
+    let signal = null;
+    if (ret !== null) {
+      // 익절선이 0 이면 그 규칙은 꺼진 것으로 본다(손절도 같다).
+      if (take > 0 && ret >= take - 1e-12) signal = 'take';
+      else if (stop > 0 && ret <= -stop + 1e-12) signal = 'stop';
+    }
+    // 신호가 나도 주수가 0 이면 팔 것이 없다 — 판정은 남기고 주문만 비운다.
+    const qty = signal && shares > 0 ? shares : 0;
+    const side = qty > 0 ? 'sell' : 'hold';
+    const amount = qty * price;
+    if (qty > 0) { estCost += amount * sellF; breached = true; }
+
+    rows.push({ code, shares, base, price, value, ret, signal, side, qty, amount });
+  }
+  return { rows, total, estCost, breached };
+}
+
 /* ────────────────────────────── 비중 헬퍼 ────────────────────────────── */
 
 /** 입력된 비중(%)들을 합 100%가 되도록 정규화해 소수 비중 맵으로 변환 */

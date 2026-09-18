@@ -94,11 +94,18 @@
   /* 그림문자는 글자색이 먹지 않아 제 색으로 튄다. 투명도로 눌러야 흐려진다. */
   nav.tabs button.ref .bk{opacity:.55;margin-right:5px;font-size:13px}
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
-  /* 폰 폭에서는 탭 다섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가므로
+  /*
+   * '초단기'는 ①~④ 의 도깨비 흐름과 별개인 세 번째 갈래다 — 목표비중 없이
+   * 종목마다 기준단가를 적고 오르면·내리면 판다. 읽을거리(이론 설명)도 아니므로
+   * 흐리게 두지는 않되, 선으로 한 번 더 갈라 ①~④ 의 순서에 끼지 않음을 보인다.
+   */
+  nav.tabs button.alt{margin-left:6px;padding-left:15px;border-left:1px solid var(--line)}
+  nav.tabs button.alt .bk{margin-right:4px;font-size:13px}
+  /* 폰 폭에서는 탭 여섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가므로
      좁을 때는 여백을 조여 되도록 다 들어가게 한다. */
   @media (max-width:520px){
     nav.tabs button{padding:10px 8px;font-size:13px}
-    nav.tabs button.ref{margin-left:3px;padding-left:9px}
+    nav.tabs button.ref,nav.tabs button.alt{margin-left:3px;padding-left:9px}
   }
 
   /* ── 패널 ── */
@@ -284,6 +291,7 @@
     <button data-tab="signal">③ 리밸런싱</button>
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
+    <button data-tab="short" class="alt"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
   </nav>
 
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
@@ -1025,6 +1033,121 @@
       </div>
     </div>
   </section>
+
+  <!-- ═══════════ 초단기 ═══════════ -->
+  <section id="tab-short" class="hide">
+    <div class="card">
+      <h2>초단기 종목과 매도 규칙</h2>
+      <details class="help">
+        <summary>이 탭은 무엇이 다른가</summary>
+        <div class="body">
+          <p><b>①~④ 의 도깨비(리밸런싱)와는 별개의 갈래입니다.</b> 목표비중이 없고, 종목마다
+          적어 둔 <b>기준단가</b>에서 현재가가 얼마나 움직였는지만 봅니다. 여기 담은 종목은
+          ① 포트폴리오와 섞이지 않습니다.</p>
+          <p><b>매도 신호만 냅니다.</b> 기준단가보다 <b>오르면 매도(익절)</b>, <b>내리면
+          매도(손절)</b> — 둘 다 <b>전량</b>입니다. 사는 것은 사람이 정하고, 산 값을 기준단가로
+          적어 두면 이 탭이 팔 때를 알려 줍니다.</p>
+          <p><b>기준단가는 종목을 추가하는 순간의 현재가로 채워집니다.</b> 실제 매입단가가
+          다르면 칸을 직접 고치세요. <b>기준 재설정</b>을 누르면 지금 현재가로 다시
+          맞춥니다 — 익절한 뒤 같은 종목을 다시 들어갈 때 쓰라고 둔 것입니다.</p>
+          <p>수익률은 <code>현재가 ÷ 기준단가 − 1</code> 입니다. 주수는 상수라 평가금액
+          기준으로 재도 같은 값입니다. 현재가는 ③ 과 같은 방식으로 장중 1분마다
+          네이버에서 받아옵니다.</p>
+          <p class="pos">이 탭의 신호는 <b>주문을 대신 내지 않습니다.</b> 지시서를 보고 증권사
+          앱에서 직접 주문하세요. 매도에는 <b>증권거래세·농어촌특별세 0.20%</b> 가 붙습니다.</p>
+        </div>
+      </details>
+      <div class="row" style="margin-bottom:12px">
+        <div style="flex:2;min-width:220px">
+          <label class="f" for="shortPick">종목 추가</label>
+          <input type="text" id="shortPick" list="stockList" placeholder="종목명 또는 6자리 코드 (예: 삼성전자 / 005930)" autocomplete="off">
+        </div>
+        <button class="btn primary" id="shortAdd" style="margin-top:18px">추가</button>
+      </div>
+      <div class="row">
+        <div style="width:170px">
+          <label class="f strong" for="shortTake">오르면 매도 (+%)</label>
+          <input type="number" id="shortTake" value="20" min="0" max="500" step="1">
+        </div>
+        <div style="width:170px">
+          <label class="f strong" for="shortStop">내리면 매도 (−%)</label>
+          <input type="number" id="shortStop" value="10" min="0" max="100" step="1">
+        </div>
+        <span class="dim" style="font-size:12.5px;align-self:flex-end;padding-bottom:9px">
+          기준단가 대비. 0 으로 두면 그 규칙은 꺼집니다.
+        </span>
+      </div>
+    </div>
+
+    <div id="shortEmpty" class="empty">위에서 종목을 추가하세요. 추가하는 순간의 현재가가 기준단가가 됩니다.</div>
+
+    <div id="shortBody" class="hide">
+      <div id="shortStatus" class="status-big ok">
+        <span class="ico">✅</span>
+        <div><div class="t">계산 대기</div><div class="s">아래에 보유 주수와 기준단가를 확인하세요.</div></div>
+      </div>
+
+      <div class="card">
+        <h2>현재 보유 현황</h2>
+        <div class="tbl-wrap">
+          <table id="shortTable">
+            <thead>
+              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>전일 대비</th><th>평가금액</th><th>수익률</th><th class="l">판정</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="shortLiveNote" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
+      <div class="card" id="shortOrderCard">
+        <h2>주문 지시서</h2>
+        <details class="help">
+          <summary>이 표를 읽는 법</summary>
+          <div class="body">
+            <p><b>익절선이나 손절선에 닿은 종목만</b> 나옵니다. 수량은 언제나 <b>보유 전량</b>이고,
+            단가는 지금 현재가입니다. 실제 체결가는 다를 수 있습니다.</p>
+            <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
+            따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
+            <p>판 뒤에는 표에서 <b>삭제</b>하거나, 같은 종목을 다시 들어갔다면 <b>기준 재설정</b>으로
+            새 기준단가를 잡으세요. 그대로 두면 다음 갱신 때 같은 신호가 또 나옵니다.</p>
+          </div>
+        </details>
+        <div class="tbl-wrap">
+          <table id="shortOrderTable">
+            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>수익률</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="metrics" id="shortSummary" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sm" id="shortCopy">📋 주문 내역 복사</button>
+          <button class="btn sm" id="shortExport">🔔 알림 설정 내보내기</button>
+          <span class="dim" id="shortNote"></span>
+        </div>
+        <details class="help" style="margin-top:12px">
+          <summary>탭을 닫아 놓고도 텔레그램으로 알림 받기</summary>
+          <div class="body">
+            <p>③ 리밸런싱과 <b>같은 봇, 같은 워크플로</b>를 씁니다. 다만 설정은 <b>따로</b> 내보내고
+            <b>따로</b> 넣습니다 — 초단기 종목과 도깨비 포트폴리오는 섞이지 않기 때문입니다.</p>
+            <p><b>1)</b> 위 <b>🔔 알림 설정 내보내기</b> 를 누르면 지금의 종목·보유 주수·기준단가·매도
+            규칙이 JSON 으로 복사됩니다.</p>
+            <p><b>2)</b> GitHub 저장소 → <b>Settings → Secrets and variables → Actions</b> 에서
+            <b>New repository secret</b> → Name 에 <code>DOKKAEBI_SHORT</code>, Secret 에 복사한 JSON.
+            (<code>TELEGRAM_TOKEN</code> · <code>TELEGRAM_CHAT_ID</code> 는 ③ 에서 넣은 것을 같이 씁니다.)</p>
+            <p>장중 30분마다 검사해, 익절선·손절선에 닿은 종목이 있으면 <b>도깨비 알림과는 별도의
+            메시지</b>로 보냅니다. 닿아 있는 동안은 돌 때마다 옵니다 — 판 뒤에는 삭제하거나 기준을
+            재설정하고 <b>JSON 을 다시 내보내 시크릿을 갱신</b>하세요.</p>
+            <p class="pos"><b>⚠️ 보유 수량과 기준단가는 개인 재무정보입니다.</b> 저장소가 공개이므로
+            파일로 커밋하지 말고 반드시 시크릿으로만 넣으세요.</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
 
   <div class="foot">
     이 도구는 <b>전략 학습·시뮬레이션용</b>이며 투자 자문이나 매매 권유가 아닙니다.

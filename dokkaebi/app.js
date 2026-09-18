@@ -8,6 +8,7 @@ import {
   accrueCashInterest,
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
+  computeShortOrders, DEFAULT_SHORT_RULE,
 } from './engine.js';
 import { lineChart, stackedArea, barChart } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
@@ -175,6 +176,12 @@ const state = {
   cashInterestDate: '',
   kelly: { fraction: 0.5, rfPct: 3.0, shrink: 0.2, maxPct: 50,
            period: '1y', startDate: '', endDate: '' },
+  /*
+   * 초단기 탭. 도깨비와 갈래가 다르다 — 목표비중 없이 종목마다 기준단가(base)를
+   * 적고, 거기서 오르면·내리면 전량 판다. ① 의 holdings 와 섞이지 않는다.
+   * 현재가는 state.live.prices 를 같이 쓴다(같은 종목이면 같은 값이어야 한다).
+   */
+  short: { holdings: [], rule: { ...DEFAULT_SHORT_RULE } },   // holdings: [{code, shares, base}]
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
@@ -298,6 +305,7 @@ function syncPayload() {
     cashTouched: state.cashTouched,
     cashInterestDate: state.cashInterestDate,
     kelly: state.kelly,
+    short: state.short,
   };
 }
 
@@ -329,6 +337,10 @@ function replaceState(incoming = {}) {
     costs: { ...d.costs, ...(incoming.costs || {}) },
     live: { ...d.live, ...(incoming.live || {}) },
     kelly: { ...d.kelly, ...(incoming.kelly || {}) },
+    short: {
+      holdings: Array.isArray(incoming.short && incoming.short.holdings) ? incoming.short.holdings : [],
+      rule: { ...d.short.rule, ...((incoming.short && incoming.short.rule) || {}) },
+    },
   });
   /*
    * cashTouched 가 생기기 전에 저장된 설정에는 이 값이 없다. 그런 설정의
@@ -342,9 +354,11 @@ function replaceState(incoming = {}) {
   applyCashInterest();        // 불러온 설정 기준으로 그동안의 이자를 얹는다
   renderPort();
   renderSignal();
+  renderShort();
   updatePeriodBounds();
 
   signalRowsKey = '';        // 계정이 바뀌면 표를 새로 만든다
+  shortRowsKey = '';
   cloudLoading = false;
   stateDirty = false;
 
@@ -573,7 +587,7 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'kelly', 'about'].forEach((t) => {
+      ['port', 'back', 'signal', 'kelly', 'about', 'short'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
@@ -583,6 +597,7 @@ function setupTabs() {
       if (b.dataset.tab === 'back' && lastResult) drawCharts();
       if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
         state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
+      if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); }
     });
   });
 }
@@ -1069,7 +1084,28 @@ function syncSignalInputs(tb) {
   });
 }
 
-/** 계산 결과 칸만 갱신한다. 입력칸은 손대지 않는다 */
+/**
+ * '전일 대비' 칸. ③ 과 초단기 표가 같은 규칙으로 쓴다 — 기준가(전일종가)에서
+ * 매번 다시 계산하므로 현재가가 바뀌면 곧바로 따라 움직인다. 색은 한국 관행대로
+ * 상승 빨강·하락 파랑(.pos / .neg)이고, 기준가가 없으면 숫자를 지어내지 않고
+ * '-' 로 둔다.
+ */
+function fillDayCell(day, code) {
+  if (!day) return;
+  const basePx = state.live.prevClose[code] || 0;
+  const nowPx = state.live.prices[code] || 0;
+  if (basePx > 0 && nowPx > 0) {
+    const r = nowPx / basePx - 1;
+    day.textContent = `${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%`;
+    day.className = 'num v-day ' + (r > 0 ? 'pos' : r < 0 ? 'neg' : 'dim');
+    day.title = `전일종가 ${won(basePx)}원 대비 ${r >= 0 ? '+' : ''}${won(nowPx - basePx)}원`;
+  } else {
+    day.textContent = '-';
+    day.className = 'num dim v-day';
+    day.title = '전일종가를 받아 두지 못해 계산할 수 없습니다';
+  }
+}
+
 /**
  * 보유 표의 값들과 주문 지시서를 제자리에서 다시 그린다. 행 구조는 건드리지
  * 않으므로 입력칸의 포커스가 살아 있다.
@@ -1086,24 +1122,7 @@ function refreshSignalCells(o = {}) {
     const row = res.rows.find((r) => r.code === tr.dataset.c);
     const drift = row ? row.driftRel : 0;
 
-    /*
-     * 전일 대비. 기준가(전일종가)에서 매번 다시 계산하므로 현재가를 직접
-     * 고치면 곧바로 따라 움직인다. 색은 한국 관행대로 상승 빨강·하락 파랑
-     * (.pos / .neg) 이고, 기준가가 없으면 숫자를 지어내지 않고 '-' 로 둔다.
-     */
-    const day = tr.querySelector('.v-day');
-    const basePx = state.live.prevClose[tr.dataset.c] || 0;
-    const nowPx = state.live.prices[tr.dataset.c] || 0;
-    if (basePx > 0 && nowPx > 0) {
-      const r = nowPx / basePx - 1;
-      day.textContent = `${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%`;
-      day.className = 'num v-day ' + (r > 0 ? 'pos' : r < 0 ? 'neg' : 'dim');
-      day.title = `전일종가 ${won(basePx)}원 대비 ${r >= 0 ? '+' : ''}${won(nowPx - basePx)}원`;
-    } else {
-      day.textContent = '-';
-      day.className = 'num dim v-day';
-      day.title = '전일종가를 받아 두지 못해 계산할 수 없습니다';
-    }
+    fillDayCell(tr.querySelector('.v-day'), tr.dataset.c);
 
     /*
      * 목표 주수 — 목표비중을 그대로 주수로 옮기면 몇 주인가(밴드와 무관).
@@ -1667,7 +1686,7 @@ async function autoTick(force = false) {
   // 탭을 열어 둔 채 날이 바뀌는 경우를 여기서 잡는다.
   applyCashInterest();
   if (!force && typeof document !== 'undefined' && document.hidden) return;
-  if (!state.holdings.length) {
+  if (!state.holdings.length && !shortCodes().length) {
     setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
     return;
   }
@@ -1732,7 +1751,8 @@ function setLiveNote(text, kind = '') {
 }
 
 async function fillLivePrices() {
-  const codes = state.holdings.map((h) => h.code);
+  // ③ 의 종목과 초단기 종목을 한 번에 받는다. 같은 종목이면 값도 하나다.
+  const codes = [...new Set([...state.holdings.map((h) => h.code), ...shortCodes()])];
   if (!codes.length) return false;
 
   try {
@@ -1765,6 +1785,7 @@ async function fillLivePrices() {
 
     saveState();
     renderSignal();
+    refreshShortView();
 
     const t = new Date(data.asOf).toLocaleTimeString('ko-KR');
     const src = data.source === 'naver-realtime' ? '실시간'
@@ -1776,6 +1797,9 @@ async function fillLivePrices() {
       (missed ? ` (${missed}종목은 받지 못해 기존 값 유지)` : ''),
       'ok'
     );
+    // 초단기 탭에도 같은 줄을 띄운다 — 어느 시각 시세인지 거기서도 보여야 한다
+    const sn = $('shortLiveNote');
+    if (sn) sn.textContent = $('liveNote').textContent;
     return true;
   } catch (e) {
     setLiveNote(
@@ -1785,6 +1809,316 @@ async function fillLivePrices() {
     );
     return false;
   }
+}
+
+/* ────────────────────────────── 초단기 탭 ────────────────────────────── */
+/*
+ * 도깨비(①~④)와 별개의 갈래다. 목표비중이 없고, 종목마다 적어 둔 기준단가에서
+ * 현재가가 얼마나 움직였는지만 본다 — 오르면 판다(익절), 내리면 판다(손절),
+ * 둘 다 전량. 사는 신호는 없다. 계산은 엔진의 computeShortOrders 가 하고,
+ * 텔레그램 스크립트도 같은 함수를 쓴다.
+ */
+let shortRowsKey = '';
+
+const shortCodes = () => state.short.holdings.map((h) => h.code);
+
+function currentShortOrders() {
+  return computeShortOrders({
+    holdings: state.short.holdings,
+    prices: state.live.prices,
+    takePct: state.short.rule.takePct,
+    stopPct: state.short.rule.stopPct,
+    costs: state.costs,
+  });
+}
+
+function collectShortRule() {
+  state.short.rule = {
+    takePct: Math.max(0, Number($('shortTake').value) || 0),
+    stopPct: Math.max(0, Number($('shortStop').value) || 0),
+  };
+}
+
+/**
+ * 종목을 담는다. 기준단가는 '담는 순간의 현재가'다 — 실시간이 닿으면 그 값,
+ * 못 받으면(장 밖·오프라인) 저장된 최신 종가. 실제 매입단가가 다르면 칸에서
+ * 직접 고치면 된다.
+ */
+async function addShortStock(code) {
+  if (!code || !/^\d{6}$/.test(code)) {
+    alert('종목명을 목록에서 고르거나 6자리 종목코드를 입력하세요.');
+    return;
+  }
+  if (state.short.holdings.find((h) => h.code === code)) return;
+  state.short.holdings.push({ code, shares: 0, base: 0 });
+  saveState();
+  // 먼저 실시간을 시도한다. 실패해도 renderShort 가 저장된 종가로 채운다.
+  try { await fillLivePrices(); } catch { /* renderShort 가 대신 채운다 */ }
+  await renderShort();
+}
+
+function removeShortStock(code) {
+  state.short.holdings = state.short.holdings.filter((h) => h.code !== code);
+  saveState();
+  renderShort();
+}
+
+function shortRowHtml(h) {
+  const m = store.meta(h.code);
+  return `<tr data-c="${h.code}">
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${h.code}</span></td>
+      <td><input type="text" class="ss-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:88px"></td>
+      <td><input type="text" class="sb-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:108px"></td>
+      <td class="num v-px">-</td>
+      <td class="num dim v-day">-</td>
+      <td class="num v-val">-</td>
+      <td class="num dim v-ret">-</td>
+      <td class="l v-sig"><span class="dim">-</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn sm reset" data-c="${h.code}" title="기준단가를 지금 현재가로 다시 맞춥니다">기준 재설정</button>
+        <button class="btn sm danger del" data-c="${h.code}">삭제</button>
+      </td>
+    </tr>`;
+}
+
+function bindShortInputs(tb) {
+  const find = (code) => state.short.holdings.find((h) => h.code === code);
+  tb.querySelectorAll('.ss-in').forEach((i) => attachMoneyInput(i, (v) => {
+    const h = find(i.dataset.c);
+    if (!h) return;
+    h.shares = v;
+    saveState();
+    refreshShortCells();
+  }));
+  tb.querySelectorAll('.sb-in').forEach((i) => attachMoneyInput(i, (v) => {
+    const h = find(i.dataset.c);
+    if (!h) return;
+    h.base = v;
+    saveState();
+    refreshShortCells();
+  }));
+  tb.querySelectorAll('.reset').forEach((b) => b.addEventListener('click', () => {
+    const h = find(b.dataset.c);
+    const px = state.live.prices[b.dataset.c] || 0;
+    if (!h || !(px > 0)) return;
+    h.base = px;
+    saveState();
+    syncShortInputs(tb);
+    refreshShortCells();
+  }));
+  tb.querySelectorAll('.del').forEach((b) => b.addEventListener('click', () => removeShortStock(b.dataset.c)));
+}
+
+/** 상태 → 입력칸. 지금 타이핑 중인 칸은 건드리지 않는다 (③ 과 같은 규칙) */
+function syncShortInputs(tb) {
+  const focused = document.activeElement;
+  for (const h of state.short.holdings) {
+    const tr = tb.querySelector(`tr[data-c="${h.code}"]`);
+    if (!tr) continue;
+    const sh = tr.querySelector('.ss-in');
+    const sb = tr.querySelector('.sb-in');
+    if (sh !== focused) sh.value = groupNum(h.shares || 0);
+    if (sb !== focused) sb.value = groupNum(h.base || 0);
+    const px = state.live.prices[h.code] || 0;
+    tr.querySelector('.v-px').textContent = px > 0 ? groupNum(px) : '-';
+  }
+}
+
+/** 시세가 새로 들어왔을 때 — 표가 아직 없으면 조용히 지나간다 */
+function refreshShortView() {
+  const tb = $('shortTable') && $('shortTable').querySelector('tbody');
+  if (!tb || !tb.children.length) return;
+  syncShortInputs(tb);
+  refreshShortCells();
+}
+
+async function renderShort() {
+  const codes = shortCodes();
+  $('shortEmpty').classList.toggle('hide', codes.length > 0);
+  $('shortBody').classList.toggle('hide', codes.length === 0);
+  if (!codes.length) { shortRowsKey = ''; return; }
+
+  collectShortRule();
+
+  // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (③ 과 같은 규칙)
+  try {
+    const map = await store.seriesMap(codes);
+    for (const c of codes) {
+      if (!state.live.prices[c] && map[c] && Array.isArray(map[c].close)) {
+        state.live.prices[c] = map[c].close[map[c].close.length - 1];
+      }
+    }
+  } catch (e) { console.warn('[초단기] 저장된 시세를 읽지 못했습니다', e); }
+
+  // 기준단가가 비어 있으면 지금 아는 현재가가 기준이다 — '담은 값에서 얼마나 움직였나'
+  let filled = false;
+  for (const h of state.short.holdings) {
+    if (!(h.base > 0) && state.live.prices[h.code] > 0) { h.base = state.live.prices[h.code]; filled = true; }
+  }
+  if (filled) saveState();
+
+  const tb = $('shortTable').querySelector('tbody');
+  const key = codes.join(',');
+  if (key !== shortRowsKey) {
+    shortRowsKey = key;
+    tb.innerHTML = state.short.holdings.map(shortRowHtml).join('');
+    bindShortInputs(tb);
+  }
+  syncShortInputs(tb);
+  refreshShortCells();
+}
+
+/** 계산 칸과 지시서를 제자리에서 다시 그린다. 입력칸은 손대지 않는다. */
+function refreshShortCells() {
+  const tb = $('shortTable').querySelector('tbody');
+  const res = currentShortOrders();
+  for (const tr of tb.querySelectorAll('tr[data-c]')) {
+    const row = res.rows.find((r) => r.code === tr.dataset.c);
+    if (!row) continue;
+    fillDayCell(tr.querySelector('.v-day'), tr.dataset.c);
+    tr.querySelector('.v-val').textContent = won(row.value);
+
+    const ret = tr.querySelector('.v-ret');
+    if (row.ret === null) {
+      ret.textContent = '-';
+      ret.className = 'num dim v-ret';
+      ret.title = '기준단가나 현재가가 없어 계산할 수 없습니다';
+    } else {
+      ret.textContent = `${row.ret >= 0 ? '+' : ''}${(row.ret * 100).toFixed(2)}%`;
+      ret.className = 'num v-ret ' + (row.ret > 0 ? 'pos' : row.ret < 0 ? 'neg' : 'dim');
+      ret.title = `기준단가 ${won(row.base)}원 → 현재가 ${won(row.price)}원`;
+    }
+
+    const sig = tr.querySelector('.v-sig');
+    sig.innerHTML = row.signal === 'take'
+      ? `<span class="pill up" title="기준단가 대비 +${state.short.rule.takePct}% 이상">익절 매도</span>`
+      : row.signal === 'stop'
+        ? `<span class="pill down" title="기준단가 대비 −${state.short.rule.stopPct}% 이하">손절 매도</span>`
+        : '<span class="dim">보유</span>';
+  }
+  renderShortOrders(res);
+}
+
+function renderShortOrders(res) {
+  const st = $('shortStatus');
+  const acts = res.rows.filter((r) => r.qty > 0);
+  const flagged = res.rows.filter((r) => r.signal);
+  const label = (r) => `${store.meta(r.code).name} ${r.signal === 'take' ? '익절' : '손절'} `
+    + `${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(1)}%`;
+
+  if (flagged.length) {
+    st.className = 'status-big alert';
+    st.innerHTML = `<span class="ico">🔔</span><div>
+      <div class="t">매도 신호 ${flagged.length}종목</div>
+      <div class="s">${flagged.map(label).join(' · ')}
+      · 기준 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}%</div></div>`;
+  } else {
+    // 가장 가까운 종목이 어느 선까지 얼마나 남았는지 — 조용할 때도 손 놓고 있지 않다는 표시
+    const known = res.rows.filter((r) => r.ret !== null);
+    const near = known.reduce((a, r) => {
+      const up = state.short.rule.takePct / 100 - r.ret;     // 익절선까지
+      const dn = r.ret + state.short.rule.stopPct / 100;     // 손절선까지
+      const d = Math.min(state.short.rule.takePct > 0 ? up : Infinity, state.short.rule.stopPct > 0 ? dn : Infinity);
+      return !a || d < a.d ? { r, d, side: d === up ? '익절선' : '손절선' } : a;
+    }, null);
+    st.className = 'status-big ok';
+    st.innerHTML = `<span class="ico">✅</span><div>
+      <div class="t">매도 신호 없음</div>
+      <div class="s">모든 종목이 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}% 안에 있습니다${
+        near && Number.isFinite(near.d)
+          ? ` · ${store.meta(near.r.code).name} 이 ${near.side}까지 ${(near.d * 100).toFixed(1)}%p 남음` : ''}</div></div>`;
+  }
+
+  const tb = $('shortOrderTable').querySelector('tbody');
+  tb.innerHTML = acts.map((r) => {
+    const m = store.meta(r.code);
+    return `<tr>
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
+      <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절 매도' : '손절 매도'}</span></td>
+      <td class="num">${r.qty.toLocaleString()}주 <span class="dim" style="font-size:11px">(전량)</span></td>
+      <td class="num">${won(r.price)}</td>
+      <td class="num">${won(r.amount)}</td>
+      <td class="num ${r.ret > 0 ? 'pos' : r.ret < 0 ? 'neg' : 'dim'}">${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%</td>
+    </tr>`;
+  }).join('') || '<tr><td colspan="6" class="dim l">익절선·손절선에 닿은 종목이 없습니다.</td></tr>';
+
+  const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
+  const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+  $('shortSummary').innerHTML = [
+    { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목` },
+    { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: `${acts.length}종목 전량` },
+    { k: '기준단가 대비 손익', v: (gain >= 0 ? '+' : '') + wonShort(gain), t: won(gain) + '원', d: '매도 대상만 · 비용 제외' },
+    { k: '예상 거래비용', v: wonShort(res.estCost), t: won(res.estCost) + '원', d: '세금·수수료·슬리피지 포함' },
+  ].map((c) => `<div class="metric"><div class="k">${c.k}</div>` +
+    `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+}
+
+function shortOrderText() {
+  const res = currentShortOrders();
+  const lines = [`[도깨비 초단기] ${new Date().toLocaleString('ko-KR')}`,
+    `기준 +${state.short.rule.takePct}% 익절 / −${state.short.rule.stopPct}% 손절 · 전량 매도`, ''];
+  const acts = res.rows.filter((r) => r.qty > 0);
+  if (!acts.length) lines.push('매도 신호 없음');
+  for (const r of acts) {
+    lines.push(`매도(${r.signal === 'take' ? '익절' : '손절'})  ${store.meta(r.code).name}(${r.code})  `
+      + `${r.qty.toLocaleString()}주  @${won(r.price)}원  = ${won(r.amount)}원  `
+      + `(기준 ${won(r.base)}원, ${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)`);
+  }
+  lines.push('', `예상 거래비용 ${won(res.estCost)}원`);
+  return lines.join('\n');
+}
+
+/** 초단기 탭의 입력·버튼을 잇는다. init 에서 한 번 부른다. */
+function setupShort() {
+  $('shortAdd').addEventListener('click', () => {
+    const code = resolveInput($('shortPick').value);
+    if (!code) { alert('종목을 찾을 수 없습니다. 목록에서 고르거나 6자리 코드를 입력하세요.'); return; }
+    addShortStock(code);
+    $('shortPick').value = '';
+  });
+  $('shortPick').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('shortAdd').click(); });
+
+  // 규칙은 치는 즉시 따라간다 (밴드 입력칸과 같은 이유 — change 는 포커스가 빠져야 뜬다)
+  for (const id of ['shortTake', 'shortStop']) {
+    const apply = () => { collectShortRule(); saveState(); refreshShortView(); };
+    $(id).addEventListener('input', apply);
+    $(id).addEventListener('change', apply);
+  }
+
+  $('shortCopy').addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(shortOrderText());
+      $('shortNote').textContent = '복사되었습니다.';
+    } catch {
+      $('shortNote').textContent = '복사 실패 — 표를 직접 선택해 복사하세요.';
+    }
+    setTimeout(() => { $('shortNote').textContent = ''; }, 2500);
+  });
+
+  $('shortExport').addEventListener('click', async () => {
+    /*
+     * 텔레그램 스크립트가 이 화면과 똑같이 계산하는 데 필요한 값만 담는다.
+     * ③ 의 DOKKAEBI_PORTFOLIO 와는 다른 시크릿(DOKKAEBI_SHORT)에 들어간다.
+     */
+    collectShortRule();
+    const cfg = {
+      v: 1,
+      kind: 'short',
+      exportedAt: new Date().toISOString(),
+      holdings: state.short.holdings.map((h) => ({ code: h.code, shares: h.shares || 0, base: h.base || 0 })),
+      rule: { ...state.short.rule },
+      costs: state.costs,
+    };
+    const json = JSON.stringify(cfg);
+    try {
+      await navigator.clipboard.writeText(json);
+      $('shortNote').textContent = `복사되었습니다 (${cfg.holdings.length}종목). GitHub Secret DOKKAEBI_SHORT 에 붙여넣으세요.`;
+    } catch {
+      $('shortNote').textContent = '복사 실패 — 콘솔에 출력했습니다.';
+      console.log(json);
+    }
+    setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
+  });
 }
 
 /* ────────────────────────── 켈리 비중 탭 ────────────────────────── */
@@ -2060,6 +2394,8 @@ function bindConfigInputs() {
 }
 
 function applyStateToInputs() {
+  $('shortTake').value = state.short.rule.takePct;
+  $('shortStop').value = state.short.rule.stopPct;
   $('cashWeight').value = state.cashWeight;
   $('capital').value = groupNum(state.capital);
   $('ruleMode').value = state.rule.mode;
@@ -2105,6 +2441,8 @@ async function init() {
   renderPort();
   renderDataBadge();
   renderTrendCard();      // ① 이 기본 탭이라 처음부터 보인다
+  setupShort();
+  renderShort();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) autoTick();
