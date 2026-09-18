@@ -2305,7 +2305,15 @@ async function renderVolume() {
   }
 
   const { date, stocks, basePeriod } = volumeData;
-  $('volAsOf').textContent = `기준일 ${date} 종가 · ${stocks.length}종목`;
+  /*
+   * 기준일이 오래되었으면 그렇다고 말한다. 이 순위는 시세를 받을 때 같이 만드는
+   * 파일이라, 수집이 멈추면 화면은 아무 일 없다는 얼굴로 며칠 전 순위를 보여 준다
+   * (실제로 그렇게 일주일 묵은 순위를 띄운 적이 있다). 주말·연휴로 사흘쯤 비는 것은
+   * 정상이므로 이레가 넘을 때만 알린다.
+   */
+  const days = Math.floor((Date.now() - new Date(date + 'T00:00:00+09:00').getTime()) / 864e5);
+  $('volAsOf').innerHTML = `기준일 ${date} 종가 · ${stocks.length}종목`
+    + (days >= 7 ? ` <span class="neg">· ${days}일 지난 자료입니다 (시세 갱신 확인)</span>` : '');
 
   const sortBy = $('volSort').value;
   const n = Number($('volCount').value) || 0;
