@@ -202,6 +202,32 @@ async function main() {
   } catch { /* 유니버스가 없으면 넘어간다 */ }
 
   console.log(`\n${'─'.repeat(50)}`);
+  /*
+   * 같은 자료로 거래량 순위 파일도 만들어 둔다. 화면이 300개 파일을 따로 받지
+   * 않고 이 하나만 받게 하려는 것이라, 시세를 갱신할 때 같이 갱신해야 한다.
+   */
+  try {
+    const { buildVolume } = await import('./build-volume.mjs');
+    const series = [];
+    for (const f of files) {
+      try { series.push(JSON.parse(await readFile(path.join(PRICES, f), 'utf8'))); }
+      catch { /* 손상 파일 무시 */ }
+    }
+    const v = buildVolume(series);
+    await writeFile(path.join(DATA, 'volume.json'), JSON.stringify({
+      date: v.date,
+      generatedAt: new Date().toISOString(),
+      source: '네이버 일별 시세(siseJson) — 저장소에 받아 둔 자료',
+      count: v.stocks.length,
+      basePeriod: 20,
+      stocks: v.stocks,
+    }), 'utf8');
+    console.log(`volume.json — 기준일 ${v.date} · ${v.stocks.length}종목`);
+  } catch (e) {
+    // 순위 파일이 없다고 시세 갱신까지 실패로 만들지는 않는다. 화면은 그 사실을 말한다.
+    console.warn('volume.json 생성 실패:', e.message);
+  }
+
   console.log(`성공 ${ok.length} / 실패 ${failed.length} · index.json 총 ${stocks.length}종목`);
   if (failed.length) {
     console.log('\n실패 목록:');

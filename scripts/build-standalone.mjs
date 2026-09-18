@@ -32,6 +32,14 @@ function stripModuleSyntax(src, name) {
 async function main() {
   const html = await readFile(path.join(APP, 'index.html'), 'utf8');
   const universe = JSON.parse(await readFile(path.join(APP, 'data', 'universe.json'), 'utf8'));
+  /*
+   * 거래량 순위는 파일 하나뿐이라 심어 넣는다. file:// 로 열면 ./data 를 못 받아
+   * 📊 탭이 통째로 빈 채로 열리는데, 기준일이 박제된 표라도 보여 주는 편이 낫다
+   * (화면이 기준일을 적어 두므로 오래된 자료를 오늘 것으로 오해할 일은 없다).
+   */
+  let volume = null;
+  try { volume = JSON.parse(await readFile(path.join(APP, 'data', 'volume.json'), 'utf8')); }
+  catch { /* 아직 만들지 않았으면 그냥 뺀다 */ }
 
   // 의존성 순서대로 이어붙인다. app.js 가 나머지를 모두 참조하므로 마지막.
   const order = ['chart.js', 'engine.js', 'indicators.js', 'data.js', 'market.js',
@@ -76,6 +84,7 @@ async function main() {
 
   const bundle =
     `globalThis.__DOKKAEBI_UNIVERSE__ = ${JSON.stringify(universe.stocks)};\n\n` +
+    (volume ? `globalThis.__DOKKAEBI_VOLUME__ = ${JSON.stringify(volume)};\n\n` : '') +
     parts.join('\n\n');
 
   /*
@@ -117,7 +126,8 @@ async function main() {
   await writeFile(dest, out, 'utf8');
 
   const kb = (Buffer.byteLength(out, 'utf8') / 1024).toFixed(0);
-  console.log(`✅ ${path.relative(ROOT, dest)} 생성 (${kb} KB, 종목 ${universe.stocks.length}개 내장)`);
+  console.log(`✅ ${path.relative(ROOT, dest)} 생성 (${kb} KB, 종목 ${universe.stocks.length}개 내장`
+    + (volume ? `, 거래량 순위 ${volume.date} 기준 ${volume.stocks.length}종목` : ', 거래량 순위 없음') + ')');
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });
