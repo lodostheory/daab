@@ -7,15 +7,22 @@ name: 시세 데이터 갱신
 # 12:17~14:17 UTC 에야 떴고(5~7시간 늦음), 어느 월요일에는 23:10 KST 까지도
 # 뜨지 않았다. 같은 저장소의 알림 워크플로는 하루 14번 걸어 둔 것이 2번만 떴다.
 # 그래서 창을 넓게 잡고 여러 번 건다. 그날 자료가 이미 들어와 있으면 곧바로
-# 빠져나오므로(아래 '오늘 자료가 이미 있는가') 더 걸어도 드는 것이 없다.
+# 빠져나오므로(아래 '수집할 때인가') 더 걸어도 드는 것이 없다.
 #
 # 07:30 UTC = 16:30 KST · 09:30 = 18:30 · 11:30 = 20:30 · 13:30 = 22:30
+#
+# 예약에만 기대지 않으려고 길을 하나 더 둔다. 알림 워크플로는 (솎이긴 해도) 평일마다
+# 실제로 뜨므로, 그것이 끝날 때 이 워크플로도 깨운다. workflow_run 은 예약이 아니라
+# 이벤트라 솎이지 않는다. 장중에 뜬 알림이 깨우면 아래 '수집할 때인가' 가 돌려보낸다.
 on:
   schedule:
     - cron: '30 7 * * 1-5'
     - cron: '30 9 * * 1-5'
     - cron: '30 11 * * 1-5'
     - cron: '30 13 * * 1-5'
+  workflow_run:
+    workflows: ['리밸런싱 알림 (텔레그램)']
+    types: [completed]
   workflow_dispatch:
     inputs:
       start:
@@ -44,29 +51,21 @@ jobs:
         with:
           node-version: '20'
 
-      # 늦게 뜬 예약이 여러 번 겹쳐도 같은 일을 되풀이하지 않는다. 손으로 돌릴
-      # 때(workflow_dispatch)는 일부러 돌리는 것이므로 건너뛰지 않는다.
-      - name: 오늘 자료가 이미 있는가
+      # 여러 길로 깨워 두었으므로(예약 넷 + 알림 워크플로) 겹쳐 떠도 같은 일을
+      # 되풀이하지 않게 여기서 한 번 거른다. 무엇을 받고 무엇을 그냥 보낼지는
+      # 스크립트가 정한다 — 셸에 흩어 두면 고칠 때마다 손으로 확인해야 하고,
+      # 그러다 '개장 전에 한 번 돌아 그날 종가를 통째로 놓치는' 일이 지나간다.
+      # 그 판정을 scripts/test-collect.mjs 가 25가지 경우로 잰다.
+      - name: 수집할 때인가
         id: fresh
-        run: |
-          # index.json 의 updated 는 UTC 날짜로 적힌다. 같은 시계로 견준다 —
-          # 예약 창(16:30~22:30 KST = 07:30~13:30 UTC)은 UTC 날짜가 바뀌는
-          # 자정을 건너지 않으므로 'KST 로 오늘' 과 뜻이 같다.
-          TODAY=$(date -u +%F)
-          UPDATED=$(node -e "try{process.stdout.write(require('./dokkaebi/data/index.json').updated||'')}catch(e){}")
-          echo "오늘(UTC) $TODAY · 자료에 적힌 갱신일 ${UPDATED:-(없음)} · KST $(TZ=Asia/Seoul date '+%F %H:%M')"
-          if [ "${{ github.event_name }}" != "workflow_dispatch" ] && [ "$UPDATED" = "$TODAY" ]; then
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            echo "오늘 자료가 이미 들어와 있습니다 — 건너뜁니다"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/should-collect.mjs --event "${{ github.event_name }}"
 
       - name: 엔진 검증
         if: steps.fresh.outputs.skip != 'true'
         run: |
           node scripts/test-engine.mjs
           node scripts/test-volume.mjs
+          node scripts/test-collect.mjs
 
       - name: 시세 수집
         if: steps.fresh.outputs.skip != 'true'

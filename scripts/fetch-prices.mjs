@@ -27,6 +27,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'dokkaebi', 'data');
 const PRICES = path.join(DATA, 'prices');
 
+/*
+ * '언제 받았나' 는 한국 날짜로 적는다. 한국 종목의 한국 장 마감분을 받는 것이라
+ * UTC 로 적으면 16:30 KST 수집이 전날로 기록되는 때가 생기고(UTC 로는 07:30 이지만
+ * 늦게 떠서 자정을 넘기면 하루가 어긋난다), 화면의 '실데이터 (날짜)' 배지도
+ * 하루 뒤처져 보인다. 워크플로가 '오늘 것을 이미 받았는가' 를 견주는 값도 이것이다.
+ */
+const todayKST = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
 /* ────────────────────────── 인자 파싱 ────────────────────────── */
 
 function arg(name, fallback = null) {
@@ -35,7 +43,8 @@ function arg(name, fallback = null) {
 }
 
 const START = arg('start', '20180101');
-const END = arg('end', new Date().toISOString().slice(0, 10).replace(/-/g, ''));
+// 끝 날짜도 한국 날짜다. UTC 로 잡으면 00:30 KST 에 돌 때 그날이 빠진다.
+const END = arg('end', todayKST().replace(/-/g, ''));
 const ONLY = arg('codes', null);
 const DELAY_MS = Number(arg('delay', '350'));
 
@@ -43,6 +52,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** 외국인소진율을 남겨 둘 거래일 수. 순위(1일·5일·20일 변화)에 필요한 만큼만. */
 const FOREIGN_DAYS = 60;
+
 
 /* ────────────────────────── 시세 조회 ────────────────────────── */
 
@@ -150,7 +160,7 @@ async function main() {
         sector: s.sector || '',
         source: 'naver',
         note: '일별 종가(수정주가)와 거래량(주). 배당 미반영.',
-        updated: new Date().toISOString().slice(0, 10),
+        updated: todayKST(),
         dates,
         close,
         volume,
@@ -195,7 +205,14 @@ async function main() {
   await writeFile(
     path.join(DATA, 'index.json'),
     JSON.stringify({
-      updated: new Date().toISOString().slice(0, 10),
+      updated: todayKST(),
+      /*
+       * 날짜만으로는 '오늘 장 마감 뒤에 받았는가' 를 알 수 없다. 개장 전에 한 번
+       * 돌면 updated 는 오늘이 되지만 손에 든 것은 어제 종가다. 그 상태로 오후
+       * 수집을 건너뛰면 그날 종가가 통째로 빠진다. 시각까지 적어 둔다
+       * (scripts/should-collect.mjs 가 이 값을 본다).
+       */
+      updatedAt: new Date().toISOString(),
       source: 'naver finance (siseJson)',
       count: stocks.length,
       stocks,

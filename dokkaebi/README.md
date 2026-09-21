@@ -357,9 +357,27 @@ SDK 를 아예 불러오지 못하면 로그인 버튼이 비활성화되고, �
 
 ### 1. GitHub Actions 자동 갱신 (권장)
 
-`.github/workflows/update-prices.yml`이 매 거래일 16:30 KST에 시세를 받아
+`.github/workflows/update-prices.yml`이 매 거래일 장 마감 뒤에 시세를 받아
 `dokkaebi/data/`에 커밋합니다. 저장소 **Actions** 탭에서 `시세 데이터 갱신`을
 **Run workflow**로 한 번 실행하면 바로 채워집니다.
+
+**깨우는 길을 여럿 둔 이유.** GitHub의 예약 실행은 '되도록 그 무렵'이지 약속이
+아닙니다. 이 저장소에서 잰 것이 그렇습니다.
+
+| | 걸어 둔 것 | 실제 |
+| --- | --- | --- |
+| 시세 갱신 | 평일 16:30 KST 한 번 | 21:17~23:17 KST에 뜸 (5~7시간 늦음), 어느 월요일은 통째로 빠짐 |
+| 텔레그램 알림 | 평일 14번 | 하루 2번 |
+
+그래서 예약을 넷으로 늘리고(16:30·18:30·20:30·22:30 KST), 알림 워크플로가 끝날
+때도 깨어나게 했습니다(`workflow_run`은 예약이 아니라 이벤트라 솎이지 않습니다).
+넷 중 하나만 떠도 그날 자료가 들어옵니다.
+
+겹쳐 떠도 헛돌지 않도록 `scripts/should-collect.mjs`가 받을 때인지 한 번에
+정합니다. 오늘 종가가 이미 있으면, 아직 장중이면, 오늘 마감 뒤에 이미 받아
+봤으면(휴장일) 건너뜁니다. 그 판정은 `scripts/test-collect.mjs`가 25가지 경우로
+잽니다 — 그중 하나가 **개장 전에 한 번 돈 날 그날 종가를 놓치지 않는가**입니다.
+날짜만 적어 두면 실제로 놓치므로 `index.json`에 시각(`updatedAt`)까지 적습니다.
 
 ### 2. 로컬에서 직접 수집
 
@@ -728,6 +746,8 @@ scripts/
   fetch-prices.mjs      시세 수집기 (일별 종가 배치)
   build-volume.mjs      거래량·외국인 순위 파일 생성 (📊 탭이 읽는 volume.json)
   test-volume.mjs       순위 셈 검증 테스트
+  should-collect.mjs    지금 시세를 받을 때인가 (수집 워크플로가 부른다)
+  test-collect.mjs      그 판정 검증 테스트
   build-standalone.mjs  단일 HTML 파일 빌드
   test-engine.mjs       엔진 검증 테스트
   test-worker.mjs       워커(시세 프록시) 검증 테스트
@@ -748,6 +768,7 @@ worker.js               정적 자산 + /api/price 네이버 시세 프록시
 ```bash
 node scripts/test-engine.mjs   # 백테스트·켈리 엔진
 node scripts/test-volume.mjs   # 거래량·외국인 순위 (없는 값을 0 으로 치지 않는가)
+node scripts/test-collect.mjs  # 수집할 때인가 (겹쳐 떠도 헛돌지 않는가·그날 종가를 놓치지 않는가)
 node scripts/test-worker.mjs   # 시세 프록시 (네이버 응답을 흉내낸 fetch 주입)
 node scripts/test-market.mjs   # 장 시간 판정 (UTC→KST 변환, 개장/마감 경계, 주말)
 node scripts/test-notify.mjs   # 텔레그램 알림 (설정 파싱·중복 억제·메시지·전송 실패)
