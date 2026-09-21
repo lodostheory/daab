@@ -56,13 +56,9 @@ jobs:
       # 스크립트가 정한다 — 셸에 흩어 두면 고칠 때마다 손으로 확인해야 하고,
       # 그러다 '개장 전에 한 번 돌아 그날 종가를 통째로 놓치는' 일이 지나간다.
       # 그 판정을 scripts/test-collect.mjs 가 25가지 경우로 잰다.
-      # [임시] 외국인 순매매 출처 진단 — 확인한 뒤 되돌린다
-      - name: 진단 (임시)
-        run: node scripts/probe-foreign.mjs --code 010170
-
       - name: 수집할 때인가
         id: fresh
-        run: node scripts/should-collect.mjs --event schedule
+        run: node scripts/should-collect.mjs --event "${{ github.event_name }}"
 
       - name: 엔진 검증
         if: steps.fresh.outputs.skip != 'true'
