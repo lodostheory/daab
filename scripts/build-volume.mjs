@@ -44,7 +44,7 @@ const BASE_PERIOD = 20;
  * 없는 날은 0 이 아니라 null 이다. 0 은 '사지도 팔지도 않았다' 는 뜻이라 그 종목을
  * 순위 한복판에 세우게 된다.
  */
-export function investorAt(inv, date, spans = [5, 20]) {
+export function investorAt(inv, date, spans = [5, 10]) {
   const out = { fnb: null, forgn: null, organ: null, indiv: null };
   for (const n of spans) out['fnb' + n] = null;
   if (!inv || !Array.isArray(inv.dates)) return out;
@@ -159,7 +159,7 @@ export function buildVolume(series) {
          * 환산한 어림이다(그동안 값이 움직였다). 화면이 그렇다고 밝힌다.
          */
         const amt = (v) => (v === null ? null : Math.round(v * close));
-        return { ...iv, fnbValue: amt(iv.fnb), fnbValue5: amt(iv.fnb5), fnbValue20: amt(iv.fnb20) };
+        return { ...iv, fnbValue: amt(iv.fnb), fnbValue5: amt(iv.fnb5), fnbValue10: amt(iv.fnb10) };
       })(),
     });
   }
@@ -229,7 +229,7 @@ async function main() {
   console.log(`외국인 순매수: ${withForeign}/${stocks.length}종목`
     + (foreignDate ? ` · 기준 ${foreignDate}${foreignDate === date ? '' : ' (시세 기준일보다 앞섭니다)'}`
       : ' — 아직 없습니다 (시세를 다시 받으면 채워집니다)')
-    + ` · 5일 누적 ${span('fnb5')}종목 · 20일 누적 ${span('fnb20')}종목`);
+    + ` · 5일 누적 ${span('fnb5')}종목 · 10일 누적 ${span('fnb10')}종목`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -104,11 +104,11 @@ console.log('\n[4] 외국인 순매수');
   ok('기관·개인도 함께', s0.organ === 100 && s0.indiv === -50, JSON.stringify([s0.organ, s0.indiv]));
   // 5일 누적 = 26000+27000+28000+29000+30000
   ok('5일 누적', s0.fnb5 === 140000, String(s0.fnb5));
-  ok('20일 누적', s0.fnb20 === buys.slice(-20).reduce((a, b) => a + b, 0), String(s0.fnb20));
+  ok('10일 누적', s0.fnb10 === buys.slice(-10).reduce((a, b) => a + b, 0), String(s0.fnb10));
   ok('순매수가 붙은 종목 수를 센다', r.withForeign === 1, String(r.withForeign));
   // 금액도 함께 낸다 — 주수만으로는 1,000원짜리와 30만원짜리를 견줄 수 없다
   ok('당일 금액 = 주수 × 그날 종가', s0.fnbValue === 30000 * s0.close, `${s0.fnbValue} vs ${30000 * s0.close}`);
-  ok('20일 누적도 금액으로', s0.fnbValue20 === s0.fnb20 * s0.close, String(s0.fnbValue20));
+  ok('10일 누적도 금액으로', s0.fnbValue10 === s0.fnb10 * s0.close, String(s0.fnbValue10));
 
   // 파는 쪽은 음수 그대로다 — 절댓값으로 바꾸면 매도 1위가 매수 1위가 된다
   const sell = buildVolume([series('A', { investor: inv(dates.map(() => -5000), dates.map(() => 3)) })]);
@@ -117,22 +117,22 @@ console.log('\n[4] 외국인 순매수');
 
   // 자료가 없는 종목 — 0 으로 채우면 '사지도 팔지도 않은 종목' 으로 순위 한복판에 선다
   const none = buildVolume([series('A')]);
-  ok('투자자별이 없으면 null', none.stocks[0].fnb === null && none.stocks[0].fnb20 === null,
+  ok('투자자별이 없으면 null', none.stocks[0].fnb === null && none.stocks[0].fnb10 === null,
     JSON.stringify(none.stocks[0]));
-  ok('금액도 null 이다 (0 원이 아니다)', none.stocks[0].fnbValue === null && none.stocks[0].fnbValue20 === null);
+  ok('금액도 null 이다 (0 원이 아니다)', none.stocks[0].fnbValue === null && none.stocks[0].fnbValue10 === null);
   ok('없으면 센 수도 0', none.withForeign === 0);
 
   // 기간이 모자라면 그 칸만 null (사흘치로 20일 누적을 내지 않는다)
   const short = { dates: dates.slice(-3), foreign: [1, 2, 3], organ: [0, 0, 0], individual: [0, 0, 0], ratio: [1, 1, 1] };
   const sh = buildVolume([series('A', { investor: short })]);
-  ok('자료가 짧으면 누적은 null', sh.stocks[0].fnb === 3 && sh.stocks[0].fnb5 === null && sh.stocks[0].fnb20 === null,
+  ok('자료가 짧으면 누적은 null', sh.stocks[0].fnb === 3 && sh.stocks[0].fnb5 === null && sh.stocks[0].fnb10 === null,
     JSON.stringify(sh.stocks[0]));
 
   // 가운데가 비어 있으면 그 누적도 내지 않는다 — 빠진 날을 0 으로 메우면 없는 매매를 지어낸다
   const holed = buys.slice(); holed[26] = null;
   const hl = buildVolume([series('A', { investor: inv(holed, dates.map(() => 5)) })]);
   ok('가운데가 비면 그 누적만 null', hl.stocks[0].fnb === 30000 && hl.stocks[0].fnb5 === null,
-    JSON.stringify([hl.stocks[0].fnb, hl.stocks[0].fnb5, hl.stocks[0].fnb20]));
+    JSON.stringify([hl.stocks[0].fnb, hl.stocks[0].fnb5, hl.stocks[0].fnb10]));
 }
 
 console.log('\n[5] 순매수를 견줄 날 고르기');
