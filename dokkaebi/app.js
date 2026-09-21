@@ -2289,17 +2289,24 @@ let volumeFailed = false;
  *
  * 값이 없으면 0 원이 아니라 '-' 다. 0 은 '사지도 팔지도 않았다' 는 뜻이다.
  */
-function frCell(r) {
-  const v = r.fnbValue;
+function frCell(r, sortBy) {
+  /*
+   * 줄을 세운 기준이 되는 값을 보여 준다. 5일·20일 누적으로 세워 놓고 당일치를
+   * 적으면, 왜 이 차례인지 알 수 없는 표가 된다.
+   */
+  const key = { frd5: 'fnbValue5', frd20: 'fnbValue20' }[sortBy] || 'fnbValue';
+  const v = r[key];
   if (v === undefined || v === null) {
-    return '<span class="dim" title="이 종목은 투자자별 자료가 오지 않았습니다">-</span>';
+    return `<span class="dim" title="${key === 'fnbValue' ? '이 종목은 투자자별 자료가 오지 않았습니다'
+      : '아직 그 기간만큼 쌓이지 않았습니다'}">-</span>`;
   }
   const cls = v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim';
   const sign = (x) => (x >= 0 ? '+' : '');
   const tip = [
-    `순매수 ${sign(r.fnb)}${won(r.fnb)}주 · ${sign(v)}${won(v)}원`,
-    r.fnb20 === null || r.fnb20 === undefined
-      ? null : `20일 누적 ${sign(r.fnb20)}${won(r.fnb20)}주`,
+    key === 'fnbValue' ? null : `${key === 'fnbValue5' ? '5일' : '20일'} 누적 ${sign(v)}${won(v)}원 (어림)`,
+    `당일 순매수 ${sign(r.fnb)}${won(r.fnb)}주 · ${sign(r.fnbValue)}${won(r.fnbValue)}원`,
+    r.fnb5 === null || r.fnb5 === undefined ? null : `5일 누적 ${sign(r.fnb5)}${won(r.fnb5)}주`,
+    r.fnb20 === null || r.fnb20 === undefined ? null : `20일 누적 ${sign(r.fnb20)}${won(r.fnb20)}주`,
     r.organ === null || r.organ === undefined ? null : `기관 ${sign(r.organ)}${won(r.organ)}주`,
     r.indiv === null || r.indiv === undefined ? null : `개인 ${sign(r.indiv)}${won(r.indiv)}주`,
     r.forgn === null || r.forgn === undefined ? null : `외국인 보유율 ${r.forgn}%`,
@@ -2361,6 +2368,7 @@ async function renderVolume() {
      * 뒤다. 0 으로 치면 '사지도 팔지도 않았다' 는 종목들 사이에 끼어든다.
      */
     frd1: (r) => (r.fnbValue === undefined || r.fnbValue === null ? -Infinity : r.fnbValue),
+    frd5: (r) => (r.fnbValue5 === undefined || r.fnbValue5 === null ? -Infinity : r.fnbValue5),
     frd20: (r) => (r.fnbValue20 === undefined || r.fnbValue20 === null ? -Infinity : r.fnbValue20),
     frs1: (r) => (r.fnbValue === undefined || r.fnbValue === null ? -Infinity : -r.fnbValue),
   }[sortBy] || ((r) => r.volume);
@@ -2370,8 +2378,8 @@ async function renderVolume() {
   const label = {
     volume: '거래량', value: '거래대금', ratio: '평소 대비 배수',
     gain: '상승률', loss: '하락률',
-    frd1: '외국인 순매수(당일)', frd20: '외국인 순매수(20일 누적)',
-    frs1: '외국인 순매도(당일)',
+    frd1: '외국인 순매수(당일)', frd5: '외국인 순매수(5일 누적)',
+    frd20: '외국인 순매수(20일 누적)', frs1: '외국인 순매도(당일)',
   }[sortBy];
   /*
    * 투자자별 자료는 시세를 새로 받은 뒤에야 붙는다. 아직 없는 것을 '0원' 으로
@@ -2384,10 +2392,18 @@ async function renderVolume() {
    * 보여 주면 오늘 무슨 일이 있었는지 알아보러 온 사람을 속이는 셈이다.
    */
   const fd = volumeData.foreignDate;
+  /*
+   * 누적으로 줄을 세웠는데 그만큼 쌓이지 않았으면 빈 표를 내놓는 대신 말해 준다.
+   * 네이버가 한 번에 주는 것은 열흘치뿐이라 20일 누적은 열흘쯤 지나야 찬다.
+   */
+  const spanKey = { frd5: 'fnb5', frd20: 'fnb20' }[sortBy];
+  const spanHave = spanKey ? stocks.filter((r) => r[spanKey] !== null && r[spanKey] !== undefined).length : null;
   const frNote = fr === 0
     ? ' · 외국인 순매수는 아직 없습니다 (다음 시세 갱신부터)'
     : (fd && fd !== date ? ` · 외국인 순매수는 ${fd} 기준입니다` : '')
-      + (fr < stocks.length ? ` · 외국인 순매수는 ${fr}종목만 있습니다` : '');
+      + (fr < stocks.length ? ` · 외국인 순매수는 ${fr}종목만 있습니다` : '')
+      + (spanHave === 0 ? ' · 누적이 아직 그만큼 쌓이지 않았습니다 (날마다 이어 붙입니다)'
+        : spanHave !== null && spanHave < fr ? ` · 누적은 ${spanHave}종목만 있습니다` : '');
   $('volTable').dataset.sort = sortBy;
   $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시`
     + ` · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준${frNote}`;
@@ -2412,7 +2428,7 @@ async function renderVolume() {
       <td class="num">${won(r.volume)}</td>
       <td class="num">${vr}</td>
       <td class="num dim vval">${wonShort(r.value)}</td>
-      <td class="num vfr">${frCell(r)}</td>
+      <td class="num vfr">${frCell(r, sortBy)}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="9" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
 }

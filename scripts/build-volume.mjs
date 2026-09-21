@@ -159,12 +159,12 @@ export function buildVolume(series) {
          * 환산한 어림이다(그동안 값이 움직였다). 화면이 그렇다고 밝힌다.
          */
         const amt = (v) => (v === null ? null : Math.round(v * close));
-        return { ...iv, fnbValue: amt(iv.fnb), fnbValue20: amt(iv.fnb20) };
+        return { ...iv, fnbValue: amt(iv.fnb), fnbValue5: amt(iv.fnb5), fnbValue20: amt(iv.fnb20) };
       })(),
     });
   }
   stocks.sort((a, b) => b.volume - a.volume);
-  // 소진율이 몇 종목이나 붙었는지 — 화면이 '아직 자료가 없다' 를 말할 근거가 된다
+  // 순매수가 몇 종목이나 붙었는지 — 화면이 '아직 자료가 없다' 를 말할 근거가 된다
   const withForeign = stocks.filter((s) => s.fnb !== null).length;
   return { date, foreignDate, stocks, skipped, withForeign };
 }
@@ -225,9 +225,11 @@ async function main() {
   console.log(`volume.json — ${wrote ? '새로 씀' : '내용이 같아 그대로'} · 기준일 ${date} · ${stocks.length}종목`
     + (skipped ? ` (기준일 자료가 없어 뺀 종목 ${skipped})` : ''));
   console.log('상위 5:', stocks.slice(0, 5).map((s) => `${s.name} ${s.volume.toLocaleString()}주`).join(' · '));
-  console.log(`외국인소진율: ${withForeign}/${stocks.length}종목`
-    + (foreignDate ? ` · 기준 ${foreignDate}${foreignDate === date ? '' : ' (시세보다 하루 늦게 채워집니다)'}`
-      : ' — 아직 없습니다 (시세를 다시 받으면 채워집니다)'));
+  const span = (k) => stocks.filter((s2) => s2[k] !== null && s2[k] !== undefined).length;
+  console.log(`외국인 순매수: ${withForeign}/${stocks.length}종목`
+    + (foreignDate ? ` · 기준 ${foreignDate}${foreignDate === date ? '' : ' (시세 기준일보다 앞섭니다)'}`
+      : ' — 아직 없습니다 (시세를 다시 받으면 채워집니다)')
+    + ` · 5일 누적 ${span('fnb5')}종목 · 20일 누적 ${span('fnb20')}종목`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
