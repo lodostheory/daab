@@ -10,7 +10,11 @@
  * 실행: node scripts/test-volume.mjs
  */
 
-import { buildVolume, buildVolumeFile, foreignChange, foreignCarryRate, pickForeignDate } from './build-volume.mjs';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { buildVolume, buildVolumeFile, foreignChange, foreignCarryRate, pickForeignDate,
+  writeVolumeFile } from './build-volume.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -173,7 +177,43 @@ console.log('\n[6] 파일 한 벌 만들기');
   ok('count 는 실제 종목 수', file.count === file.stocks.length);
 }
 
-console.log('\n[7] foreignChange 단독');
+console.log('\n[7] 같은 내용이면 파일을 건드리지 않는다');
+{
+  /*
+   * 예약이 늦거나 솎이는 것을 대비해 하루에 여러 번 돌린다. generatedAt 만
+   * 매번 달라지므로 그대로 쓰면 아무것도 안 바뀐 날에도 14MB 짜리 자료 커밋이
+   * 그 횟수만큼 쌓인다.
+   */
+  const dir = await mkdtemp(path.join(tmpdir(), 'vol-'));
+  const dest = path.join(dir, 'volume.json');
+  const dates = series('A').dates;
+  const { file } = buildVolumeFile([series('A', { foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) } })]);
+
+  ok('없으면 새로 쓴다', await writeVolumeFile(dest, file) === true);
+  const first = await readFile(dest, 'utf8');
+
+  // 같은 자료로 다시 — generatedAt 만 다른 새 파일
+  await new Promise((r) => setTimeout(r, 5));
+  const again = buildVolumeFile([series('A', { foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) } })]).file;
+  ok('generatedAt 만 다르면 그 시각이 실제로 다르다', again.generatedAt !== file.generatedAt,
+    `${file.generatedAt} vs ${again.generatedAt}`);
+  ok('그래도 파일은 건드리지 않는다', await writeVolumeFile(dest, again) === false);
+  ok('내용도 그대로다', await readFile(dest, 'utf8') === first);
+
+  // 값이 하나라도 달라지면 쓴다
+  const moved = buildVolumeFile([series('A', {
+    volume: new Array(30).fill(1000).map((v, i) => (i === 29 ? 9999 : v)),
+    foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) },
+  })]).file;
+  ok('자료가 달라지면 쓴다', await writeVolumeFile(dest, moved) === true);
+  ok('새 값이 들어갔다', JSON.parse(await readFile(dest, 'utf8')).stocks[0].volume === 9999);
+
+  // 깨진 파일이 있어도 던지지 않고 덮어쓴다
+  await writeFile(dest, '{망가진', 'utf8');
+  ok('깨진 파일은 그냥 덮어쓴다', await writeVolumeFile(dest, file) === true);
+}
+
+console.log('\n[8] foreignChange 단독');
 {
   const f = { dates: ['2026-01-01', '2026-01-02', '2026-01-03'], ratio: [50, 51, 52.5] };
   const r = foreignChange(f, '2026-01-03', [1, 2]);

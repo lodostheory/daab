@@ -230,7 +230,7 @@ async function main() {
    * 않고 이 하나만 받게 하려는 것이라, 시세를 갱신할 때 같이 갱신해야 한다.
    */
   try {
-    const { buildVolumeFile } = await import('./build-volume.mjs');
+    const { buildVolumeFile, writeVolumeFile } = await import('./build-volume.mjs');
     const series = [];
     for (const f of files) {
       try { series.push(JSON.parse(await readFile(path.join(PRICES, f), 'utf8'))); }
@@ -242,7 +242,9 @@ async function main() {
      * 일이 있었다. 한 곳에서만 만든다.
      */
     const { file } = buildVolumeFile(series);
-    await writeFile(path.join(DATA, 'volume.json'), JSON.stringify(file), 'utf8');
+    // 내용이 같으면 건드리지 않는다 (generatedAt 만 달라 커밋이 쌓이는 것을 막는다)
+    const wrote = await writeVolumeFile(path.join(DATA, 'volume.json'), file);
+    if (!wrote) console.log('volume.json — 내용이 같아 그대로 둡니다');
     console.log(`volume.json — 기준일 ${file.date} · ${file.count}종목`
       + ` · 외국인소진율 ${file.withForeign}종목${file.foreignDate ? ` (기준 ${file.foreignDate})` : ''}`);
   } catch (e) {

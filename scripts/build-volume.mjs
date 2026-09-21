@@ -184,6 +184,22 @@ export function buildVolumeFile(series) {
   };
 }
 
+/**
+ * 내용이 같으면 파일을 건드리지 않고 쓴다. generatedAt 만 매번 달라지므로 그대로
+ * 쓰면 '아무것도 안 바뀐 날' 에도 커밋이 생긴다 — 예약이 늦거나 솎일 때를 대비해
+ * 하루에 여러 번 돌리므로, 그때마다 자료 커밋이 쌓이면 저장소만 불어난다.
+ *
+ * @returns {Promise<boolean>} 실제로 썼으면 true
+ */
+export async function writeVolumeFile(dest, file) {
+  const bare = (o) => JSON.stringify({ ...o, generatedAt: '' });
+  try {
+    if (bare(JSON.parse(await readFile(dest, 'utf8'))) === bare(file)) return false;
+  } catch { /* 없거나 깨졌으면 그냥 쓴다 */ }
+  await writeFile(dest, JSON.stringify(file), 'utf8');
+  return true;
+}
+
 async function main() {
   if (!existsSync(PRICES)) {
     console.error('시세 폴더가 없습니다:', PRICES);
@@ -198,8 +214,8 @@ async function main() {
 
   const { file: out, skipped } = buildVolumeFile(series);
   const { date, stocks, withForeign, foreignDate } = out;
-  await writeFile(path.join(DATA, 'volume.json'), JSON.stringify(out), 'utf8');
-  console.log(`volume.json — 기준일 ${date} · ${stocks.length}종목`
+  const wrote = await writeVolumeFile(path.join(DATA, 'volume.json'), out);
+  console.log(`volume.json — ${wrote ? '새로 씀' : '내용이 같아 그대로'} · 기준일 ${date} · ${stocks.length}종목`
     + (skipped ? ` (기준일 자료가 없어 뺀 종목 ${skipped})` : ''));
   console.log('상위 5:', stocks.slice(0, 5).map((s) => `${s.name} ${s.volume.toLocaleString()}주`).join(' · '));
   console.log(`외국인소진율: ${withForeign}/${stocks.length}종목`
