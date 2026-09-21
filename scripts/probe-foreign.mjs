@@ -14,6 +14,32 @@
  *   .github/workflows/probe-foreign.yml → Actions 에서 Run workflow
  *
  * 사용법: node scripts/probe-foreign.mjs [--code 005930]
+ *
+ * ── 2026-09-21 23:33 KST 에 러너에서 받아 본 결과 ──────────────────────────
+ *
+ *   m.stock.naver.com/api/stock/<코드>/trend   ✅ 당일치가 있다
+ *     JSON 배열 10일치. 한 줄에 bizdate · foreignerPureBuyQuant(외국인 순매수 주수) ·
+ *     foreignerHoldRatio(그날 소진율) · organPureBuyQuant(기관) ·
+ *     individualPureBuyQuant(개인) · closePrice · accumulatedTradingVolume.
+ *     종목당 3.4KB · 1초.
+ *
+ *     삼성전자 20260921 → 외국인 +4,080,410주 · 소진율 46.53%
+ *     대한광통신 20260921 → 외국인 -2,502,204주 · 소진율 6.29%
+ *
+ *   api.finance.naver.com/siseJson.naver (지금 쓰는 것)  ❌ 소진율만 하루 늦다
+ *     같은 날 같은 종목인데 소진율이 다르다. siseJson 이 준 값은 전 거래일 것이다.
+ *       삼성전자 20260921 → 46.46  (= trend 의 20260918 값)
+ *       대한광통신 20260921 → 7.9  (= trend 의 20260918 값 7.90%)
+ *     종가·거래량은 당일치가 맞다. 소진율 칸만 하루 밀린다.
+ *
+ *   finance.naver.com/item/frgn.naver (HTML)  ❌ 표가 비어 온다
+ *     HTTP 200 에 138KB 를 주지만 일자 줄이 0개다. 화면을 뒤에 그리는 듯하다.
+ *
+ *   m.stock.naver.com/api/stock/<코드>/foreign  ❌ HTTP 404
+ *
+ * 그래서 당일 외국인 순매매를 쓰려면 trend 를 종목마다 한 번 더 부르면 된다.
+ * 300종목이면 수집에 3~5분이 더 든다. 소진율 변화(%p) 대신 순매수 주수를 바로
+ * 쓸 수 있어, 금액으로 바꿔 적어도 지어낸 값이 되지 않는다.
  */
 
 const arg = (n, d = null) => {
