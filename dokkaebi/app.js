@@ -2280,36 +2280,32 @@ function shortOrderText() {
 let volumeData = null;
 let volumeFailed = false;
 
-/** 하루 변화가 이만큼 넘으면 매매가 아닌 주식수 변동으로 보고 표시를 남긴다(%p). */
-const FR_ODD = 2;
-
 /**
- * 외국인 칸 — 전일 대비 소진율 변화(%p)를 굵게, 그날의 소진율을 흐리게.
+ * 외국인 칸 — 그날 순매수 금액을 굵게, 그날의 외국인 보유율을 흐리게.
  *
- * 변화가 순위의 기준이라 앞에 세운다. 소진율 자체(54.3%)는 '원래 외국인이 많이
- * 들고 있는 종목인가' 를 말해 주는 배경이라 아래에 흐리게 둔다. 값이 없으면
- * 0%p 가 아니라 '-' 다 — 0 은 '사지도 팔지도 않았다' 는 뜻이 되어 버린다.
+ * 금액을 앞에 세우는 것은 순위의 기준이 그것이기 때문이다(주수만으로는 종목끼리
+ * 견줄 수 없다). 주수·기관·개인·20일 누적은 짚으면 뜬다 — 칸 하나에 다 적으면
+ * 폰에서 읽을 수 없다.
+ *
+ * 값이 없으면 0 원이 아니라 '-' 다. 0 은 '사지도 팔지도 않았다' 는 뜻이다.
  */
 function frCell(r) {
-  const d = r.frD1;
-  if (d === undefined || d === null) {
-    return '<span class="dim" title="이 종목은 소진율이 오지 않았습니다">-</span>';
+  const v = r.fnbValue;
+  if (v === undefined || v === null) {
+    return '<span class="dim" title="이 종목은 투자자별 자료가 오지 않았습니다">-</span>';
   }
-  const cls = d > 0 ? 'pos' : d < 0 ? 'neg' : 'dim';
-  const d20 = r.frD20 === undefined || r.frD20 === null ? null : r.frD20;
-  /*
-   * 하루 만에 2%p 넘게 움직였으면 표시를 해 둔다. 실측한 하루 변화는 99%가
-   * 0.64%p 안쪽이고, 이만한 값은 대개 매매가 아니라 상장주식수가 바뀐 것이다
-   * (무상증자·분할·전환). 소진율은 보유 '비율' 이라 주식수가 늘면 산 사람이
-   * 없어도 뚝 떨어진다. 감추지는 않는다 — 진짜 큰 매수일 수도 있으므로
-   * 순위에는 두되, 그대로 믿지는 말라고 말해 준다.
-   */
-  const odd = Math.abs(d) >= FR_ODD;
-  const tip = `${odd ? '하루 만에 크게 변했습니다 — 증자·분할 등으로 상장주식수가 바뀌었을 수 있습니다. ' : ''}`
-    + `기준일 소진율 ${r.fr}%`
-    + (d20 === null ? '' : ` · 20거래일 전 대비 ${d20 >= 0 ? '+' : ''}${d20}%p`);
-  return `<span class="${cls}" title="${tip}">${odd ? '⚠ ' : ''}${d >= 0 ? '+' : ''}${d.toFixed(2)}%p</span>`
-    + `<div class="dim" style="font-size:11px">${r.fr === null ? '' : r.fr.toFixed(1) + '%'}</div>`;
+  const cls = v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim';
+  const sign = (x) => (x >= 0 ? '+' : '');
+  const tip = [
+    `순매수 ${sign(r.fnb)}${won(r.fnb)}주 · ${sign(v)}${won(v)}원`,
+    r.fnb20 === null || r.fnb20 === undefined
+      ? null : `20일 누적 ${sign(r.fnb20)}${won(r.fnb20)}주`,
+    r.organ === null || r.organ === undefined ? null : `기관 ${sign(r.organ)}${won(r.organ)}주`,
+    r.indiv === null || r.indiv === undefined ? null : `개인 ${sign(r.indiv)}${won(r.indiv)}주`,
+    r.forgn === null || r.forgn === undefined ? null : `외국인 보유율 ${r.forgn}%`,
+  ].filter(Boolean).join(' · ');
+  return `<span class="${cls}" title="${tip}">${sign(v)}${wonShort(v)}</span>`
+    + `<div class="dim" style="font-size:11px">${r.forgn === null || r.forgn === undefined ? '' : r.forgn.toFixed(1) + '%'}</div>`;
 }
 
 async function renderVolume() {
@@ -2359,11 +2355,14 @@ async function renderVolume() {
     ratio: (r) => (r.volRatio === null ? -Infinity : r.volRatio),
     gain: (r) => (r.ratio === null ? -Infinity : r.ratio),
     loss: (r) => (r.ratio === null ? -Infinity : -r.ratio),
-    // 외국인소진율 변화(%p). 값이 없는 종목은 0 이 아니라 맨 뒤다 — 0 으로 치면
-    // '사지도 팔지도 않았다' 는 종목들 사이에 끼어들어 순위를 흐린다.
-    frd1: (r) => (r.frD1 === undefined || r.frD1 === null ? -Infinity : r.frD1),
-    frd20: (r) => (r.frD20 === undefined || r.frD20 === null ? -Infinity : r.frD20),
-    frs1: (r) => (r.frD1 === undefined || r.frD1 === null ? -Infinity : -r.frD1),
+    /*
+     * 외국인 순매수. 금액으로 줄을 세운다 — 주수만으로는 1,000원짜리 10만 주와
+     * 30만원짜리 10만 주가 같은 자리에 선다. 값이 없는 종목은 0 이 아니라 맨
+     * 뒤다. 0 으로 치면 '사지도 팔지도 않았다' 는 종목들 사이에 끼어든다.
+     */
+    frd1: (r) => (r.fnbValue === undefined || r.fnbValue === null ? -Infinity : r.fnbValue),
+    frd20: (r) => (r.fnbValue20 === undefined || r.fnbValue20 === null ? -Infinity : r.fnbValue20),
+    frs1: (r) => (r.fnbValue === undefined || r.fnbValue === null ? -Infinity : -r.fnbValue),
   }[sortBy] || ((r) => r.volume);
   const rows = stocks.slice().sort((a, b) => key(b) - key(a));
   const shown = n > 0 ? rows.slice(0, n) : rows;
@@ -2371,23 +2370,24 @@ async function renderVolume() {
   const label = {
     volume: '거래량', value: '거래대금', ratio: '평소 대비 배수',
     gain: '상승률', loss: '하락률',
-    frd1: '외국인 소진율 증가(전일)', frd20: '외국인 소진율 증가(20일)',
-    frs1: '외국인 소진율 감소(전일)',
+    frd1: '외국인 순매수(당일)', frd20: '외국인 순매수(20일 누적)',
+    frs1: '외국인 순매도(당일)',
   }[sortBy];
   /*
-   * 소진율은 시세를 새로 받은 뒤에야 붙는다. 아직 없는 자료를 '변화 0' 으로
+   * 투자자별 자료는 시세를 새로 받은 뒤에야 붙는다. 아직 없는 것을 '0원' 으로
    * 보여 주면 외국인이 아무것도 안 한 날처럼 읽히므로, 없다고 말한다.
    */
   const fr = Number(volumeData.withForeign || 0);
   /*
-   * 소진율은 시세보다 하루 늦게 채워진다 — 장 마감 직후에 받으면 그날 칸에
-   * 전날 값이 그대로 들어 있다. 순위를 낸 날이 시세 기준일과 다르면 밝힌다.
+   * 투자자별 순매수는 보통 시세와 같은 날 것이지만, 장 마감 직후에 받으면 아직
+   * 안 올라와 하루 물러설 때가 있다. 그럴 때는 밝힌다 — 어제 것을 오늘 것인 양
+   * 보여 주면 오늘 무슨 일이 있었는지 알아보러 온 사람을 속이는 셈이다.
    */
   const fd = volumeData.foreignDate;
   const frNote = fr === 0
-    ? ' · 외국인 소진율은 아직 없습니다 (다음 시세 갱신부터)'
-    : (fd && fd !== date ? ` · 외국인 소진율은 ${fd} 기준입니다 (하루 늦게 채워집니다)` : '')
-      + (fr < stocks.length ? ` · 외국인 소진율은 ${fr}종목만 있습니다` : '');
+    ? ' · 외국인 순매수는 아직 없습니다 (다음 시세 갱신부터)'
+    : (fd && fd !== date ? ` · 외국인 순매수는 ${fd} 기준입니다` : '')
+      + (fr < stocks.length ? ` · 외국인 순매수는 ${fr}종목만 있습니다` : '');
   $('volTable').dataset.sort = sortBy;
   $('volNote').textContent = `${label} 순 · ${shown.length}종목 표시`
     + ` · 평소 대비는 직전 ${basePeriod}거래일 중앙값 기준${frNote}`;

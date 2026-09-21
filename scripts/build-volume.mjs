@@ -30,81 +30,78 @@ const PRICES = path.join(DATA, 'prices');
 const BASE_PERIOD = 20;
 
 /**
- * 외국인소진율의 기준일 값과 1·5·20거래일 전 대비 변화(%p)를 낸다.
+ * 투자자별 순매수에서 기준일 값과 5·20거래일 누적을 낸다.
  *
- * 소진율은 '외국인이 들고 있는 비율' 이지 매매 자체가 아니다. 늘었다는 것은
- * 외국인이 순매수했다는 뜻으로 읽히지만, 유상증자·자사주 소각처럼 상장주식수가
- * 바뀌어도 움직인다. 그래서 %p 로만 적고 주수·금액으로 환산하지 않는다 —
- * 소진율은 소수 둘째 자리까지라, 주식수가 60억 주인 종목은 0.01%p 가 60만 주다.
- * 그 눈금으로 금액을 만들면 수백억 원대 오차를 진짜 숫자인 양 보여 주게 된다.
+ * 예전에는 일별 시세의 '외국인소진율' 변화(%p)로 냈다. 두 가지가 나빴다. 하나는
+ * 소진율 칸이 하루 늦게 채워져 늘 전 거래일 순위였다는 것(같은 날짜인데 전날 값이
+ * 들어 있었다). 다른 하나는 소진율이 매매가 아니라 '보유 비율' 이라 무상증자·분할로
+ * 주식수가 늘면 산 사람이 없어도 뚝 떨어졌다는 것이다 — 하루 만에 27.18% → 13.76%
+ * 가 되는 종목이 순위 1위로 올라왔다.
  *
- * 견줄 자리의 값이 없으면(그날 소진율이 안 온 경우) 0 이 아니라 null 이다.
+ * 지금은 순매수 주수를 그대로 받는다. 실제로 사고판 수량이라 증자로 흔들리지 않고,
+ * 종가를 곱하면 금액이 되므로 지어낸 값 없이 '얼마어치 샀나' 를 적을 수 있다.
+ *
+ * 없는 날은 0 이 아니라 null 이다. 0 은 '사지도 팔지도 않았다' 는 뜻이라 그 종목을
+ * 순위 한복판에 세우게 된다.
  */
-export function foreignChange(f, date, spans = [1, 5, 20]) {
-  const out = { fr: null };
-  for (const n of spans) out['frD' + n] = null;
-  if (!f || !Array.isArray(f.dates) || !Array.isArray(f.ratio)) return out;
-  const i = f.dates.lastIndexOf(date);
+export function investorAt(inv, date, spans = [5, 20]) {
+  const out = { fnb: null, forgn: null, organ: null, indiv: null };
+  for (const n of spans) out['fnb' + n] = null;
+  if (!inv || !Array.isArray(inv.dates)) return out;
+  const i = inv.dates.lastIndexOf(date);
   if (i < 0) return out;
-  const now = f.ratio[i];
-  if (!Number.isFinite(now)) return out;
-  out.fr = Math.round(now * 100) / 100;
+
+  const at = (arr) => (Array.isArray(arr) && Number.isFinite(arr[i]) ? arr[i] : null);
+  out.fnb = at(inv.foreign);          // 외국인 순매수 주수
+  out.organ = at(inv.organ);          // 기관
+  out.indiv = at(inv.individual);     // 개인
+  const r = at(inv.ratio);
+  out.forgn = r === null ? null : Math.round(r * 100) / 100;   // 그날 외국인 보유율(%)
+
   for (const n of spans) {
-    const prev = i - n >= 0 ? f.ratio[i - n] : undefined;
-    if (!Number.isFinite(prev)) continue;
-    out['frD' + n] = Math.round((now - prev) * 100) / 100;
+    // 누적은 '그 기간이 통째로 있을 때만' 낸다. 사흘치로 20일 누적을 내면
+    // 자료가 짧은 종목이 늘 위쪽에 서거나 아래쪽에 깔린다.
+    if (i + 1 < n) continue;
+    let sum = 0, okAll = true;
+    for (let k = i - n + 1; k <= i; k++) {
+      const v = inv.foreign && inv.foreign[k];
+      if (!Number.isFinite(v)) { okAll = false; break; }
+      sum += v;
+    }
+    if (okAll) out['fnb' + n] = sum;
   }
   return out;
 }
 
 /**
- * 소진율을 견줄 기준일을 고른다.
+ * 순매수를 견줄 기준일을 고른다.
  *
- * 외국인소진율은 하루 늦게 채워진다. 장 마감 직후에 받으면 그날 칸에 **전날 값이
- * 그대로** 들어 있다(실측: 기준일 299/299 종목이 전일과 같은 값, 그 앞 나흘은
- * 7~10%). 그 상태로 '전일 대비' 를 내면 온 시장이 +0.00%p 가 되어, 외국인이
- * 아무것도 하지 않은 날처럼 보인다.
- *
- * 그래서 '거의 모든 종목이 전일과 같은 날' 은 아직 안 채워진 날로 보고 하루
- * 물러선다. 보통 하루면 되지만 연휴 뒤를 생각해 두 번까지만 물러선다.
+ * 그날 저녁이면 그날 것이 와 있지만(실측), 장 마감 직후에 받으면 아직 아닐 수도
+ * 있다. 그래서 '절반 넘는 종목이 가지고 있는 가장 최근 날' 을 쓰고, 그 날짜를
+ * 화면이 밝힌다. 시세 기준일과 다를 수 있다는 것을 감추지 않는다.
  */
-export function foreignCarryRate(series, date) {
-  let same = 0, total = 0;
-  for (const s of series) {
-    const f = s.foreign;
-    if (!f || !Array.isArray(f.dates) || !Array.isArray(f.ratio)) continue;
-    const i = f.dates.lastIndexOf(date);
-    if (i < 1) continue;
-    const a = f.ratio[i], b = f.ratio[i - 1];
-    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
-    total++;
-    if (a === b) same++;
-  }
-  return { rate: total ? same / total : 0, total };
-}
-
-export function pickForeignDate(series, date, maxBack = 2) {
-  // 거래일 목록은 소진율을 가장 길게 가진 종목의 것을 쓴다
+export function pickInvestorDate(series, date, maxBack = 3) {
   let days = [];
   for (const s of series) {
-    const d = s.foreign && s.foreign.dates;
+    const d = s.investor && s.investor.dates;
     if (Array.isArray(d) && d.length > days.length) days = d;
   }
   const idx = days.lastIndexOf(date);
-  if (idx < 0) return null;
+  const from = idx >= 0 ? idx : days.length - 1;
+  const total = series.filter((s) => s.investor && Array.isArray(s.investor.dates)).length;
+  if (!total) return null;
   for (let back = 0; back <= maxBack; back++) {
-    const d = days[idx - back];
+    const d = days[from - back];
     if (!d) return null;
-    const { rate, total } = foreignCarryRate(series, d);
-    /*
-     * 견줄 자료가 없어 판단이 안 서면 그 날을 그대로 쓴다. '모르겠으니 통째로
-     * 버린다' 로 두면 종목이 한둘뿐인 경우(그 하루가 비어 있기만 해도) 멀쩡한
-     * 소진율까지 화면에서 사라진다. 물러설 근거가 없으면 물러서지 않는다.
-     */
-    if (total === 0) return d;
-    if (rate < 0.5) return d;              // 이 날은 실제로 움직였다
+    const have = series.filter((s) => {
+      const inv = s.investor;
+      if (!inv || !Array.isArray(inv.dates)) return false;
+      const i = inv.dates.lastIndexOf(d);
+      return i >= 0 && Number.isFinite(inv.foreign && inv.foreign[i]);
+    }).length;
+    if (have / total >= 0.5) return d;
   }
-  return null;                              // 물러설 만큼 물러섰는데도 그대로다
+  return null;
 }
 
 export function buildVolume(series) {
@@ -117,8 +114,8 @@ export function buildVolume(series) {
   const date = Object.keys(lastDays).sort((a, b) => lastDays[b] - lastDays[a] || b.localeCompare(a))[0];
   if (!date) return { date: '', stocks: [] };
 
-  // 소진율을 견줄 날. 시세 기준일과 다를 수 있다(하루 늦게 채워진다).
-  const foreignDate = pickForeignDate(series, date);
+  // 순매수를 견줄 날. 보통 시세 기준일과 같지만, 아직 안 올라온 날이면 물러선다.
+  const foreignDate = pickInvestorDate(series, date);
 
   const stocks = [];
   let skipped = 0;
@@ -152,13 +149,23 @@ export function buildVolume(series) {
       // 평소(직전 20거래일 중앙값) 대비 몇 배인가. 자료가 모자라면 null.
       volRatio: v.ratio === null ? null : Math.round(v.ratio * 100) / 100,
       volBase: v.base === null ? null : Math.round(v.base),
-      // 외국인소진율(%)과 1·5·20거래일 전 대비 변화(%p)
-      ...foreignChange(s.foreign, foreignDate),
+      // 외국인 순매수 주수(당일·5일·20일 누적), 기관·개인, 그날 외국인 보유율
+      ...(() => {
+        const iv = investorAt(s.investor, foreignDate);
+        /*
+         * 금액도 함께 낸다. 주수만으로는 종목끼리 견줄 수 없다 — 1,000원짜리
+         * 10만 주와 30만원짜리 10만 주는 자릿수가 다른 이야기다.
+         * 당일치는 그날 종가를 곱한 정확한 값이고, 20일 누적은 기준일 종가로
+         * 환산한 어림이다(그동안 값이 움직였다). 화면이 그렇다고 밝힌다.
+         */
+        const amt = (v) => (v === null ? null : Math.round(v * close));
+        return { ...iv, fnbValue: amt(iv.fnb), fnbValue20: amt(iv.fnb20) };
+      })(),
     });
   }
   stocks.sort((a, b) => b.volume - a.volume);
   // 소진율이 몇 종목이나 붙었는지 — 화면이 '아직 자료가 없다' 를 말할 근거가 된다
-  const withForeign = stocks.filter((s) => s.fr !== null).length;
+  const withForeign = stocks.filter((s) => s.fnb !== null).length;
   return { date, foreignDate, stocks, skipped, withForeign };
 }
 
