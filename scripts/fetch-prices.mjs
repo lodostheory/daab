@@ -27,6 +27,14 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA = path.join(ROOT, 'dokkaebi', 'data');
 const PRICES = path.join(DATA, 'prices');
 
+/*
+ * '언제 받았나' 는 한국 날짜로 적는다. 한국 종목의 한국 장 마감분을 받는 것이라
+ * UTC 로 적으면 16:30 KST 수집이 전날로 기록되는 때가 생기고(UTC 로는 07:30 이지만
+ * 늦게 떠서 자정을 넘기면 하루가 어긋난다), 화면의 '실데이터 (날짜)' 배지도
+ * 하루 뒤처져 보인다. 워크플로가 '오늘 것을 이미 받았는가' 를 견주는 값도 이것이다.
+ */
+const todayKST = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+
 /* ────────────────────────── 인자 파싱 ────────────────────────── */
 
 function arg(name, fallback = null) {
@@ -35,14 +43,19 @@ function arg(name, fallback = null) {
 }
 
 const START = arg('start', '20180101');
-const END = arg('end', new Date().toISOString().slice(0, 10).replace(/-/g, ''));
+// 끝 날짜도 한국 날짜다. UTC 로 잡으면 00:30 KST 에 돌 때 그날이 빠진다.
+const END = arg('end', todayKST().replace(/-/g, ''));
 const ONLY = arg('codes', null);
 const DELAY_MS = Number(arg('delay', '350'));
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/** 외국인소진율을 남겨 둘 거래일 수. 순위(1일·5일·20일 변화)에 필요한 만큼만. */
-const FOREIGN_DAYS = 60;
+/**
+ * 투자자별 순매수를 남겨 둘 거래일 수. 네이버가 한 번에 주는 것은 10일뿐이라,
+ * 날마다 받아 이어 붙이며 이만큼까지 쌓는다(20일 누적 순위에 쓴다).
+ */
+const INVESTOR_DAYS = 60;
+
 
 /* ────────────────────────── 시세 조회 ────────────────────────── */
 
@@ -69,7 +82,6 @@ function parseSiseJson(text) {
   const dates = [];
   const close = [];
   const volume = [];
-  const foreign = [];
   for (const r of rows) {
     if (!Array.isArray(r) || r.length < 5) continue;
     const d = String(r[0]);
@@ -79,12 +91,10 @@ function parseSiseJson(text) {
     dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
     close.push(px);
     /*
-     * 일곱 번째 칸이 외국인소진율(%)이다 — 외국인 보유주식수 ÷ 상장주식수.
-     * 매매 자체가 아니라 '들고 있는 비율' 이라 없는 날도 있고(응답에 칸이 아예
-     * 없거나 빈 값), 그럴 때 0 으로 채우면 '외국인이 다 팔았다' 가 된다. null 로 둔다.
+     * 일곱 번째 칸(외국인소진율)은 쓰지 않는다. 같은 날짜인데 전 거래일 값이
+     * 들어 있는 것을 실측으로 확인했다 — 2026-09-21 삼성전자 46.46(= 09-18 값),
+     * 대한광통신 7.9(= 09-18 값). 외국인 자료는 아래 trend 에서 따로 받는다.
      */
-    const fr = r.length > 6 ? Number(r[6]) : NaN;
-    foreign.push(Number.isFinite(fr) && fr >= 0 ? fr : null);
     /*
      * 거래량은 0 이 정상값일 수 있다(거래정지·정리매매). 빠진 칸만 0 으로 채우고
      * 그 날을 버리지는 않는다 — 버리면 종가와 길이가 어긋난다.
@@ -92,7 +102,7 @@ function parseSiseJson(text) {
     const vol = Number(r[5]);
     volume.push(Number.isFinite(vol) && vol > 0 ? Math.round(vol) : 0);
   }
-  return { dates, close, volume, foreign };
+  return { dates, close, volume };
 }
 
 async function fetchOne(code, attempt = 1) {
@@ -117,6 +127,91 @@ async function fetchOne(code, attempt = 1) {
   }
 }
 
+/* ──────────────────── 투자자별 순매수 (외국인·기관·개인) ──────────────────── */
+/*
+ * 일별 시세의 소진율 칸은 하루 늦게 채워진다. 여기는 그날 저녁에 그날 것을 준다.
+ * 한 줄에 외국인·기관·개인 순매수 주수와 그날의 외국인 보유율이 함께 온다.
+ * (확인한 내용은 scripts/probe-foreign.mjs 주석에 적어 두었다.)
+ */
+
+const TREND_ENDPOINT = (code) => `https://m.stock.naver.com/api/stock/${code}/trend`;
+
+/** '+4,080,410' → 4080410 · '-2,502,204' → -2502204 · '' → null */
+function num(v) {
+  if (v === null || v === undefined) return null;
+  const n = Number(String(v).replace(/[,%\s]/g, ''));
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 응답은 최신순 배열이다. 오래된 순으로 뒤집어 돌려준다 — 저장해 둔 다른 배열
+ * (날짜·종가·거래량)이 모두 오래된 순이라 섞이면 그래프가 뒤집힌다.
+ */
+function parseTrend(json) {
+  const rows = Array.isArray(json) ? json.slice() : [];
+  const out = { dates: [], foreign: [], organ: [], individual: [], ratio: [] };
+  for (const r of rows.reverse()) {
+    const d = String(r.bizdate || '');
+    if (!/^\d{8}$/.test(d)) continue;
+    out.dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
+    out.foreign.push(num(r.foreignerPureBuyQuant));
+    out.organ.push(num(r.organPureBuyQuant));
+    out.individual.push(num(r.individualPureBuyQuant));
+    out.ratio.push(num(r.foreignerHoldRatio));
+  }
+  return out;
+}
+
+async function fetchTrend(code, attempt = 1) {
+  try {
+    const res = await fetch(TREND_ENDPOINT(code), {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+        Referer: `https://m.stock.naver.com/domestic/stock/${code}/trend`,
+      },
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return parseTrend(await res.json());
+  } catch (e) {
+    if (attempt < 3) {
+      await sleep(1000 * attempt);
+      return fetchTrend(code, attempt + 1);
+    }
+    throw e;
+  }
+}
+
+/**
+ * 받아 둔 것과 새로 받은 것을 날짜로 합친다. 한 번에 열흘치만 오므로 날마다
+ * 이어 붙여야 20일 누적을 낼 수 있다. 같은 날짜는 새 값이 이긴다 — 장 마감
+ * 직후 값이 나중에 정정되는 일이 있기 때문이다.
+ */
+export function mergeInvestor(prev, fresh, keep = INVESTOR_DAYS) {
+  const by = new Map();
+  const put = (src) => {
+    if (!src || !Array.isArray(src.dates)) return;
+    src.dates.forEach((d, i) => {
+      by.set(d, {
+        foreign: src.foreign ? src.foreign[i] ?? null : null,
+        organ: src.organ ? src.organ[i] ?? null : null,
+        individual: src.individual ? src.individual[i] ?? null : null,
+        ratio: src.ratio ? src.ratio[i] ?? null : null,
+      });
+    });
+  };
+  put(prev);
+  put(fresh);
+  const dates = [...by.keys()].sort().slice(-keep);
+  return {
+    note: '투자자별 순매수(주). 네이버 모바일 trend. ratio 는 그날의 외국인 보유율(%).',
+    dates,
+    foreign: dates.map((d) => by.get(d).foreign),
+    organ: dates.map((d) => by.get(d).organ),
+    individual: dates.map((d) => by.get(d).individual),
+    ratio: dates.map((d) => by.get(d).ratio),
+  };
+}
+
 /* ────────────────────────────── 실행 ────────────────────────────── */
 
 async function main() {
@@ -138,11 +233,31 @@ async function main() {
 
   const ok = [];
   const failed = [];
+  let trendFailed = 0;
 
   for (const s of targets) {
     process.stdout.write(`  ${s.code} ${s.name.padEnd(12, ' ')} `);
     try {
-      const { dates, close, volume, foreign } = await fetchOne(s.code);
+      const { dates, close, volume } = await fetchOne(s.code);
+
+      /*
+       * 투자자별 순매수는 받아 둔 것에 이어 붙인다. 한 번에 열흘치만 오므로
+       * 덮어쓰면 20일 누적을 영영 낼 수 없다. 이 요청이 실패해도 시세 수집까지
+       * 망치지는 않는다 — 있던 것을 그대로 두고 넘어간다.
+       */
+      const dest = path.join(PRICES, `${s.code}.json`);
+      let prevInvestor = null;
+      try { prevInvestor = (JSON.parse(await readFile(dest, 'utf8')) || {}).investor || null; }
+      catch { /* 처음 받는 종목 */ }
+      let investor = prevInvestor;
+      let trendNote = '';
+      try {
+        investor = mergeInvestor(prevInvestor, await fetchTrend(s.code));
+      } catch (e) {
+        trendNote = ` · 투자자별 실패(${e.message})`;
+        trendFailed++;
+      }
+
       const out = {
         code: s.code,
         name: s.name,
@@ -150,26 +265,16 @@ async function main() {
         sector: s.sector || '',
         source: 'naver',
         note: '일별 종가(수정주가)와 거래량(주). 배당 미반영.',
-        updated: new Date().toISOString().slice(0, 10),
+        updated: todayKST(),
         dates,
         close,
         volume,
-        /*
-         * 외국인소진율은 최근치만 남긴다. 순위는 '어제와 견주어 얼마나 늘었나' 를
-         * 보는 것이라 몇 년치가 필요 없고, 전 구간을 넣으면 종목마다 12KB 씩,
-         * 300종목이면 3.7MB 가 매일 통째로 다시 커밋된다.
-         * dates 를 같이 적어 두는 것은 종가 배열과 길이가 달라 짝이 어긋나기
-         * 쉽기 때문이다 — 스스로 말하는 편이 영리한 계산보다 안전하다.
-         */
-        foreign: {
-          note: '외국인소진율(%) = 외국인 보유주식수 ÷ 상장주식수. 매매가 아니라 보유 비율이다.',
-          dates: dates.slice(-FOREIGN_DAYS),
-          ratio: foreign.slice(-FOREIGN_DAYS),
-        },
+        ...(investor ? { investor } : {}),
       };
-      await writeFile(path.join(PRICES, `${s.code}.json`), JSON.stringify(out), 'utf8');
+      await writeFile(dest, JSON.stringify(out), 'utf8');
       ok.push({ code: s.code, name: s.name, market: s.market || '', sector: s.sector || '', days: dates.length, from: dates[0], to: dates[dates.length - 1] });
-      console.log(`✅ ${dates.length}일 (${dates[0]} ~ ${dates[dates.length - 1]})`);
+      const inv = investor && investor.dates.length ? `투자자별 ${investor.dates.length}일` : '투자자별 없음';
+      console.log(`✅ ${dates.length}일 (${dates[0]} ~ ${dates[dates.length - 1]}) · ${inv}${trendNote}`);
     } catch (e) {
       failed.push({ code: s.code, name: s.name, reason: e.message });
       console.log(`❌ ${e.message}`);
@@ -195,7 +300,14 @@ async function main() {
   await writeFile(
     path.join(DATA, 'index.json'),
     JSON.stringify({
-      updated: new Date().toISOString().slice(0, 10),
+      updated: todayKST(),
+      /*
+       * 날짜만으로는 '오늘 장 마감 뒤에 받았는가' 를 알 수 없다. 개장 전에 한 번
+       * 돌면 updated 는 오늘이 되지만 손에 든 것은 어제 종가다. 그 상태로 오후
+       * 수집을 건너뛰면 그날 종가가 통째로 빠진다. 시각까지 적어 둔다
+       * (scripts/should-collect.mjs 가 이 값을 본다).
+       */
+      updatedAt: new Date().toISOString(),
       source: 'naver finance (siseJson)',
       count: stocks.length,
       stocks,
@@ -230,7 +342,7 @@ async function main() {
    * 않고 이 하나만 받게 하려는 것이라, 시세를 갱신할 때 같이 갱신해야 한다.
    */
   try {
-    const { buildVolumeFile } = await import('./build-volume.mjs');
+    const { buildVolumeFile, writeVolumeFile } = await import('./build-volume.mjs');
     const series = [];
     for (const f of files) {
       try { series.push(JSON.parse(await readFile(path.join(PRICES, f), 'utf8'))); }
@@ -242,7 +354,9 @@ async function main() {
      * 일이 있었다. 한 곳에서만 만든다.
      */
     const { file } = buildVolumeFile(series);
-    await writeFile(path.join(DATA, 'volume.json'), JSON.stringify(file), 'utf8');
+    // 내용이 같으면 건드리지 않는다 (generatedAt 만 달라 커밋이 쌓이는 것을 막는다)
+    const wrote = await writeVolumeFile(path.join(DATA, 'volume.json'), file);
+    if (!wrote) console.log('volume.json — 내용이 같아 그대로 둡니다');
     console.log(`volume.json — 기준일 ${file.date} · ${file.count}종목`
       + ` · 외국인소진율 ${file.withForeign}종목${file.foreignDate ? ` (기준 ${file.foreignDate})` : ''}`);
   } catch (e) {
@@ -250,7 +364,8 @@ async function main() {
     console.warn('volume.json 생성 실패:', e.message);
   }
 
-  console.log(`성공 ${ok.length} / 실패 ${failed.length} · index.json 총 ${stocks.length}종목`);
+  console.log(`성공 ${ok.length} / 실패 ${failed.length} · index.json 총 ${stocks.length}종목`
+    + (trendFailed ? ` · 투자자별을 못 받은 종목 ${trendFailed}` : ''));
   if (failed.length) {
     console.log('\n실패 목록:');
     for (const f of failed) console.log(`  ${f.code} ${f.name} — ${f.reason}`);
@@ -259,4 +374,10 @@ async function main() {
   if (ok.length === 0 && targets.length > 0) process.exit(1);
 }
 
-main().catch((e) => { console.error(e); process.exit(1); });
+/*
+ * 이 파일을 import 하면(테스트가 mergeInvestor 를 쓴다) 수집이 통째로 시작되던
+ * 것을 막는다. 다른 스크립트와 같은 방식이다 — 직접 실행했을 때만 돈다.
+ */
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => { console.error(e); process.exit(1); });
+}

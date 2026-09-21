@@ -1,0 +1,29 @@
+name: 진단 — 외국인 순매매 출처
+
+# 손으로만 돌린다. 아무것도 커밋하지 않고, 네이버의 어느 주소가 '오늘치' 외국인
+# 순매매를 주는지 로그로만 보여 준다.
+#
+# 앱을 만드는 쪽(컨테이너)에서는 네이버가 막혀 있어 응답을 볼 수 없다. 그래서
+# 추측으로 붙이지 않고 러너에서 한 번 받아 보고 정한다.
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: '볼 종목코드'
+        required: false
+        default: '005930'
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 후보 주소 받아 보기
+        run: node scripts/probe-foreign.mjs --code "${{ github.event.inputs.code || '005930' }}"

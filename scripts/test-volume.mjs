@@ -10,7 +10,12 @@
  * 실행: node scripts/test-volume.mjs
  */
 
-import { buildVolume, buildVolumeFile, foreignChange, foreignCarryRate, pickForeignDate } from './build-volume.mjs';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { buildVolume, buildVolumeFile, investorAt, pickInvestorDate,
+  writeVolumeFile } from './build-volume.mjs';
+import { mergeInvestor } from './fetch-prices.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -32,7 +37,7 @@ function series(code, o = {}) {
     dates,
     close: o.close || dates.map(() => 10000),
     volume: o.volume || dates.map(() => 1000),
-    ...(o.foreign ? { foreign: o.foreign } : {}),
+    ...(o.investor ? { investor: o.investor } : {}),
   };
 }
 
@@ -85,76 +90,70 @@ console.log('\n[3] 거래대금·등락률·평소 대비');
     JSON.stringify(one.stocks[0]));
 }
 
-/* ───────────────── 외국인 소진율 ───────────────── */
-console.log('\n[4] 외국인 소진율 변화');
+/* ───────────────── 외국인 순매수 ───────────────── */
+console.log('\n[4] 외국인 순매수');
 {
   const dates = series('A').dates;
-  // 20일 전 50.00 → 어제 54.00 → 오늘 54.25
-  const ratio = dates.map((_, i) => 50 + i * 0.2);
-  const f = { dates, ratio: [...ratio.slice(0, 29), 54.25] };
-  const r = buildVolume([series('A', { foreign: f })]);
-  const s = r.stocks[0];
-  ok('기준일 소진율', s.fr === 54.25, String(s.fr));
-  ok('전일 대비 변화(%p)', near(s.frD1, 54.25 - ratio[28], 1e-9), `${s.frD1} vs ${(54.25 - ratio[28]).toFixed(2)}`);
-  ok('20거래일 전 대비도 낸다', near(s.frD20, 54.25 - ratio[9], 1e-9), String(s.frD20));
-  ok('소진율이 붙은 종목 수를 센다', r.withForeign === 1, String(r.withForeign));
+  const inv = (foreign, ratio) => ({ dates, foreign, organ: dates.map(() => 100), individual: dates.map(() => -50), ratio });
+  const buys = dates.map((_, i) => (i + 1) * 1000);          // 1000, 2000, … 30000
+  const r = buildVolume([series('A', { investor: inv(buys, dates.map(() => 46.5)) })]);
+  const s0 = r.stocks[0];
 
-  // 소진율이 아예 없는 종목 — 0 으로 채우면 '외국인이 다 팔았다' 가 된다
+  ok('기준일 순매수 주수', s0.fnb === 30000, String(s0.fnb));
+  ok('그날 외국인 보유율도 적는다', s0.forgn === 46.5, String(s0.forgn));
+  ok('기관·개인도 함께', s0.organ === 100 && s0.indiv === -50, JSON.stringify([s0.organ, s0.indiv]));
+  // 5일 누적 = 26000+27000+28000+29000+30000
+  ok('5일 누적', s0.fnb5 === 140000, String(s0.fnb5));
+  ok('20일 누적', s0.fnb20 === buys.slice(-20).reduce((a, b) => a + b, 0), String(s0.fnb20));
+  ok('순매수가 붙은 종목 수를 센다', r.withForeign === 1, String(r.withForeign));
+  // 금액도 함께 낸다 — 주수만으로는 1,000원짜리와 30만원짜리를 견줄 수 없다
+  ok('당일 금액 = 주수 × 그날 종가', s0.fnbValue === 30000 * s0.close, `${s0.fnbValue} vs ${30000 * s0.close}`);
+  ok('20일 누적도 금액으로', s0.fnbValue20 === s0.fnb20 * s0.close, String(s0.fnbValue20));
+
+  // 파는 쪽은 음수 그대로다 — 절댓값으로 바꾸면 매도 1위가 매수 1위가 된다
+  const sell = buildVolume([series('A', { investor: inv(dates.map(() => -5000), dates.map(() => 3)) })]);
+  ok('순매도는 음수로 둔다', sell.stocks[0].fnb === -5000 && sell.stocks[0].fnb5 === -25000,
+    JSON.stringify([sell.stocks[0].fnb, sell.stocks[0].fnb5]));
+
+  // 자료가 없는 종목 — 0 으로 채우면 '사지도 팔지도 않은 종목' 으로 순위 한복판에 선다
   const none = buildVolume([series('A')]);
-  ok('소진율이 없으면 null', none.stocks[0].fr === null && none.stocks[0].frD1 === null,
+  ok('투자자별이 없으면 null', none.stocks[0].fnb === null && none.stocks[0].fnb20 === null,
     JSON.stringify(none.stocks[0]));
+  ok('금액도 null 이다 (0 원이 아니다)', none.stocks[0].fnbValue === null && none.stocks[0].fnbValue20 === null);
   ok('없으면 센 수도 0', none.withForeign === 0);
 
-  // 하루만 비어 있는 경우 — 그 하루를 건너뛰고 이어 붙이면 없는 매매를 지어내는 셈이다
-  const gap = { dates, ratio: [...ratio.slice(0, 28), null, 54.25] };
-  const g = buildVolume([series('A', { foreign: gap })]);
-  ok('견줄 날이 비어 있으면 그 칸만 null', g.stocks[0].frD1 === null && g.stocks[0].frD20 !== null,
-    JSON.stringify({ d1: g.stocks[0].frD1, d20: g.stocks[0].frD20 }));
-
-  // 기준일 자체가 소진율에 없을 때(시세는 왔는데 소진율만 하루 늦는 경우)
-  const short = { dates: dates.slice(0, 29), ratio: ratio.slice(0, 29) };
-  const sh = buildVolume([series('A', { foreign: short })]);
-  ok('기준일 소진율이 없으면 통째로 null', sh.stocks[0].fr === null && sh.stocks[0].frD1 === null,
+  // 기간이 모자라면 그 칸만 null (사흘치로 20일 누적을 내지 않는다)
+  const short = { dates: dates.slice(-3), foreign: [1, 2, 3], organ: [0, 0, 0], individual: [0, 0, 0], ratio: [1, 1, 1] };
+  const sh = buildVolume([series('A', { investor: short })]);
+  ok('자료가 짧으면 누적은 null', sh.stocks[0].fnb === 3 && sh.stocks[0].fnb5 === null && sh.stocks[0].fnb20 === null,
     JSON.stringify(sh.stocks[0]));
+
+  // 가운데가 비어 있으면 그 누적도 내지 않는다 — 빠진 날을 0 으로 메우면 없는 매매를 지어낸다
+  const holed = buys.slice(); holed[26] = null;
+  const hl = buildVolume([series('A', { investor: inv(holed, dates.map(() => 5)) })]);
+  ok('가운데가 비면 그 누적만 null', hl.stocks[0].fnb === 30000 && hl.stocks[0].fnb5 === null,
+    JSON.stringify([hl.stocks[0].fnb, hl.stocks[0].fnb5, hl.stocks[0].fnb20]));
 }
 
-console.log('\n[5] 소진율은 하루 늦게 채워진다');
+console.log('\n[5] 순매수를 견줄 날 고르기');
 {
-  /*
-   * 장 마감 직후에 받으면 그날 칸에 전날 값이 그대로 들어 있다. 실측한 것이
-   * 그렇다 — 기준일은 299/299 종목이 전일과 같은 값이었고, 그 앞 나흘은 7~10%
-   * 였다. 그 상태로 '전일 대비' 를 내면 온 시장이 +0.00%p 가 되어 외국인이
-   * 아무것도 하지 않은 날처럼 보인다.
-   */
   const dates = series('A').dates;
-  const mk = (code, last) => {
-    const ratio = dates.map((_, i) => 40 + i * 0.1 + (code === 'B' ? 5 : 0));
-    ratio[29] = last === 'carry' ? ratio[28] : ratio[28] + 0.3;
-    return series(code, { foreign: { dates, ratio } });
-  };
-  const carried = [mk('A', 'carry'), mk('B', 'carry'), mk('C', 'carry')];
-  const r = buildVolume(carried);
-  ok('마지막 날이 통째로 그대로면 하루 물러선다', r.foreignDate === dates[28],
-    `${r.foreignDate} (기준일 ${r.date})`);
-  ok('물러선 날로 변화를 낸다', r.stocks.every((s) => s.frD1 !== null && s.frD1 !== 0),
-    JSON.stringify(r.stocks.map((s) => s.frD1)));
-  ok('시세 기준일은 그대로다', r.date === dates[29]);
+  const full = (last) => ({
+    dates, organ: dates.map(() => 0), individual: dates.map(() => 0), ratio: dates.map(() => 5),
+    foreign: dates.map((_, i) => (i === dates.length - 1 && last === null ? null : 1000)),
+  });
+  const all = [series('A', { investor: full(1) }), series('B', { investor: full(1) }), series('C', { investor: full(1) })];
+  ok('다들 오늘 것을 가지고 있으면 오늘', buildVolume(all).foreignDate === dates[29], buildVolume(all).foreignDate);
 
-  const moved = [mk('A', 'move'), mk('B', 'move'), mk('C', 'move')];
-  const m = buildVolume(moved);
-  ok('실제로 움직인 날은 물러서지 않는다', m.foreignDate === dates[29], m.foreignDate);
+  // 장 마감 직후라 아직 안 올라온 경우 — 하나도 없으면 하루 물러선다
+  const none = [series('A', { investor: full(null) }), series('B', { investor: full(null) }), series('C', { investor: full(null) })];
+  ok('아무도 없으면 하루 물러선다', buildVolume(none).foreignDate === dates[28], buildVolume(none).foreignDate);
 
-  // 몇 종목만 그대로인 것은 흔한 일이다 — 그걸로 물러서면 안 된다
-  const mixed = [mk('A', 'carry'), mk('B', 'move'), mk('C', 'move')];
-  ok('일부만 그대로면 그날을 그대로 쓴다', buildVolume(mixed).foreignDate === dates[29]);
+  // 절반은 있으면 그날을 쓴다 (한두 종목이 늦는 것은 흔하다)
+  const half = [series('A', { investor: full(1) }), series('B', { investor: full(1) }), series('C', { investor: full(null) })];
+  ok('절반 넘게 있으면 그날을 쓴다', buildVolume(half).foreignDate === dates[29], buildVolume(half).foreignDate);
 
-  const rate = foreignCarryRate(carried, dates[29]);
-  ok('그대로인 비율을 센다', rate.rate === 1 && rate.total === 3, JSON.stringify(rate));
-  ok('일부만 그대로면 비율도 그만큼', Math.abs(foreignCarryRate(mixed, dates[29]).rate - 1 / 3) < 1e-9);
-
-  ok('소진율이 아예 없으면 기준일도 없다', buildVolume([series('A'), series('B')]).foreignDate === null);
-  ok('물러설 만큼 물러섰는데 그대로면 포기한다',
-    pickForeignDate([series('A', { foreign: { dates, ratio: dates.map(() => 50) } })], dates[29]) === null);
+  ok('투자자별이 아예 없으면 기준일도 없다', buildVolume([series('A'), series('B')]).foreignDate === null);
 }
 
 console.log('\n[6] 파일 한 벌 만들기');
@@ -173,22 +172,81 @@ console.log('\n[6] 파일 한 벌 만들기');
   ok('count 는 실제 종목 수', file.count === file.stocks.length);
 }
 
-console.log('\n[7] foreignChange 단독');
+console.log('\n[7] 같은 내용이면 파일을 건드리지 않는다');
 {
-  const f = { dates: ['2026-01-01', '2026-01-02', '2026-01-03'], ratio: [50, 51, 52.5] };
-  const r = foreignChange(f, '2026-01-03', [1, 2]);
-  ok('1일 전 대비', near(r.frD1, 1.5), String(r.frD1));
-  ok('2일 전 대비', near(r.frD2, 2.5), String(r.frD2));
-  ok('구간이 자료보다 길면 null', foreignChange(f, '2026-01-03', [5]).frD5 === null);
-  ok('없는 날짜를 물으면 전부 null', foreignChange(f, '2026-02-01').fr === null);
-  ok('자료가 없어도 던지지 않는다', foreignChange(undefined, '2026-01-03').fr === null);
-  ok('모양이 이상해도 던지지 않는다', foreignChange({ dates: null, ratio: 3 }, '2026-01-03').fr === null);
-  // 소수 셋째 자리는 눈금에 없다 — 반올림해서 적는다
-  const round = foreignChange({ dates: ['2026-01-01', '2026-01-02'], ratio: [50, 50.129] }, '2026-01-02', [1]);
-  ok('둘째 자리로 반올림', round.fr === 50.13 && round.frD1 === 0.13, JSON.stringify(round));
+  /*
+   * 예약이 늦거나 솎이는 것을 대비해 하루에 여러 번 돌린다. generatedAt 만
+   * 매번 달라지므로 그대로 쓰면 아무것도 안 바뀐 날에도 14MB 짜리 자료 커밋이
+   * 그 횟수만큼 쌓인다.
+   */
+  const dir = await mkdtemp(path.join(tmpdir(), 'vol-'));
+  const dest = path.join(dir, 'volume.json');
+  const dates = series('A').dates;
+  const { file } = buildVolumeFile([series('A', { foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) } })]);
+
+  ok('없으면 새로 쓴다', await writeVolumeFile(dest, file) === true);
+  const first = await readFile(dest, 'utf8');
+
+  // 같은 자료로 다시 — generatedAt 만 다른 새 파일
+  await new Promise((r) => setTimeout(r, 5));
+  const again = buildVolumeFile([series('A', { foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) } })]).file;
+  ok('generatedAt 만 다르면 그 시각이 실제로 다르다', again.generatedAt !== file.generatedAt,
+    `${file.generatedAt} vs ${again.generatedAt}`);
+  ok('그래도 파일은 건드리지 않는다', await writeVolumeFile(dest, again) === false);
+  ok('내용도 그대로다', await readFile(dest, 'utf8') === first);
+
+  // 값이 하나라도 달라지면 쓴다
+  const moved = buildVolumeFile([series('A', {
+    volume: new Array(30).fill(1000).map((v, i) => (i === 29 ? 9999 : v)),
+    foreign: { dates, ratio: dates.map((_, i) => 40 + i * 0.1) },
+  })]).file;
+  ok('자료가 달라지면 쓴다', await writeVolumeFile(dest, moved) === true);
+  ok('새 값이 들어갔다', JSON.parse(await readFile(dest, 'utf8')).stocks[0].volume === 9999);
+
+  // 깨진 파일이 있어도 던지지 않고 덮어쓴다
+  await writeFile(dest, '{망가진', 'utf8');
+  ok('깨진 파일은 그냥 덮어쓴다', await writeVolumeFile(dest, file) === true);
 }
 
-/* ───────────────── 결과 ───────────────── */
+console.log('\n[8] investorAt 단독');
+{
+  const inv = {
+    dates: ['2026-01-01', '2026-01-02', '2026-01-03'],
+    foreign: [100, 200, 300], organ: [1, 2, 3], individual: [-1, -2, -3], ratio: [10, 11, 12.345],
+  };
+  const r = investorAt(inv, '2026-01-03', [2]);
+  ok('그날 순매수', r.fnb === 300, String(r.fnb));
+  ok('2일 누적', r.fnb2 === 500, String(r.fnb2));
+  ok('보유율은 둘째 자리로', r.forgn === 12.35, String(r.forgn));
+  ok('구간이 자료보다 길면 null', investorAt(inv, '2026-01-03', [5]).fnb5 === null);
+  ok('없는 날짜를 물으면 전부 null', investorAt(inv, '2026-02-01').fnb === null);
+  ok('자료가 없어도 던지지 않는다', investorAt(undefined, '2026-01-03').fnb === null);
+  ok('모양이 이상해도 던지지 않는다', investorAt({ dates: null, foreign: 3 }, '2026-01-03').fnb === null);
+}
+
+console.log('\n[9] 열흘치를 이어 붙인다');
+{
+  /*
+   * 네이버는 한 번에 열흘치만 준다. 덮어쓰면 20일 누적을 영영 낼 수 없으므로
+   * 받아 둔 것에 이어 붙인다. 같은 날짜는 새 값이 이긴다 — 장 마감 직후 값이
+   * 나중에 정정되는 일이 있다.
+   */
+  const mk = (ds, f) => ({ dates: ds, foreign: f, organ: ds.map(() => 0), individual: ds.map(() => 0), ratio: ds.map(() => 5) });
+  const prev = mk(['2026-01-01', '2026-01-02', '2026-01-03'], [1, 2, 3]);
+  const fresh = mk(['2026-01-03', '2026-01-04'], [99, 4]);
+  const m = mergeInvestor(prev, fresh);
+  ok('날짜가 이어 붙고 차례가 지켜진다', m.dates.join() === '2026-01-01,2026-01-02,2026-01-03,2026-01-04', m.dates.join());
+  ok('겹치는 날은 새 값이 이긴다', m.foreign[2] === 99, String(m.foreign[2]));
+  ok('짝이 어긋나지 않는다', m.foreign.length === m.dates.length && m.ratio.length === m.dates.length);
+
+  const long = mergeInvestor(null, mk(Array.from({ length: 80 }, (_, i) => `2026-03-${String(i + 1).padStart(2, '0')}`), Array.from({ length: 80 }, (_, i) => i)), 60);
+  ok('정해 둔 날수만 남긴다', long.dates.length === 60 && long.foreign[59] === 79,
+    `${long.dates.length}일 · 마지막 ${long.foreign[59]}`);
+
+  ok('받아 둔 것이 없어도 된다', mergeInvestor(null, fresh).dates.length === 2);
+  ok('새로 받은 것이 없으면 있던 것이 남는다', mergeInvestor(prev, null).dates.length === 3);
+}
+
 console.log(`\n${'─'.repeat(52)}`);
 console.log(`통과 ${pass} / 실패 ${fail}`);
 process.exit(fail ? 1 : 0);
