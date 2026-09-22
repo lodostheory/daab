@@ -25,8 +25,19 @@ const $ = (id) => document.getElementById(id);
  *   dokkaebi.state.v1        로그인 도입 이전의 공용 키 — 계정으로 옮기는 용도로만 읽는다
  * 로그아웃 상태에서는 어느 쪽에도 쓰지 않는다.
  */
-const LS_LEGACY = 'dokkaebi.state.v1';
-const lsKey = (uid) => `${LS_LEGACY}.${uid}`;
+/*
+ * 저장 자리는 둘이다.
+ *   dokkaebi.state.v1          로그인하지 않은 채 쓴 것 (이 기기에만 남는다)
+ *   dokkaebi.state.v1.<uid>    계정 사본 (클라우드와 맞춘다)
+ *
+ * 예전에는 로그인하지 않으면 아무것도 적지 않았다. 공용 PC 에서 앞사람 자료가
+ * 다음 사람에게 보이지 않게 하려던 것인데, 그 대가로 '초단기만 쓰던 사람이
+ * 새로고침 한 번에 통째로 잃는' 일이 실제로 벌어졌다. 잃는 쪽이 훨씬 아프다.
+ * 대신 안내 바에 '이 기기에만 저장된다' 고 적고 지우는 단추를 붙였다.
+ */
+const LS_GUEST = 'dokkaebi.state.v1';
+const LS_LEGACY = LS_GUEST;
+const lsKey = (uid) => `${LS_GUEST}.${uid}`;
 
 const PALETTE = ['#3b5bdb', '#c0392b', '#1f7a4d', '#b7791f', '#7b4fbf', '#0e8ea3', '#d1568d', '#5a6b7a', '#8a6d3b', '#2c8c5a'];
 
@@ -210,15 +221,17 @@ const DEFAULT_STATE = JSON.parse(JSON.stringify(state));
 const freshState = () => JSON.parse(JSON.stringify(DEFAULT_STATE));
 
 /**
- * 저장한다 — 단, 로그인한 경우에만.
- * 로그아웃 상태에서는 디스크에 아무것도 남기지 않는다. 공용 PC 에서 앞사람이
- * 넣은 보유 수량·현금이 다음 사람에게 그대로 보이던 문제를 막기 위해서다.
+ * 저장한다. 로그인했으면 이 기기 사본과 클라우드에, 아니면 이 기기에만.
+ *
+ * 예전에는 로그인하지 않으면 아무것도 적지 않았다. 공용 PC 에서 앞사람 자료가
+ * 다음 사람에게 보이지 않게 하려던 것인데, 그 대가로 초단기만 쓰던 사람이
+ * 새로고침 한 번에 통째로 잃었다. 지금은 이 기기에는 적고, 안내 바가 '이
+ * 기기에만 저장된다' 고 말하며 지우는 단추를 함께 둔다.
  */
 function saveState() {
   stateDirty = true;          // 로그아웃 상태의 입력도 '건드렸다'로 친다
-  if (!cloud.user) return;
   cacheLocal();
-  scheduleCloudSave();
+  scheduleCloudSave();        // 로그인하지 않았으면 이 안에서 조용히 지나간다
 }
 
 /**
@@ -262,10 +275,27 @@ function setCashInterestNote(gain, days) {
   el.hidden = false;
 }
 
-/** 지금 상태를 이 기기의 계정 사본에 적어 둔다 */
+/** 적어 둘 만한 것이 있는가. 빈 상태를 적으면 멀쩡한 사본을 지우는 셈이 된다. */
+function worthSaving(st = state) {
+  return (st.holdings || []).length > 0
+    || ((st.short || {}).holdings || []).length > 0
+    || (st.shortLog || []).length > 0;
+}
+
+/**
+ * 지금 상태를 이 기기에 적어 둔다. 로그인했으면 계정 사본에, 아니면 게스트 자리에.
+ *
+ * 로그아웃 직후에는 화면이 빈 상태로 돌아가는데, 그것을 그대로 적으면 로그인
+ * 전에 쓰던 게스트 사본이 지워진다. 그래서 빈 상태는 적지 않는다.
+ */
 function cacheLocal() {
-  if (!cloud.user) return;
-  try { localStorage.setItem(lsKey(cloud.user.uid), JSON.stringify(syncPayload())); } catch { /* noop */ }
+  try {
+    if (cloud.user) {
+      localStorage.setItem(lsKey(cloud.user.uid), JSON.stringify(syncPayload()));
+    } else if (worthSaving()) {
+      localStorage.setItem(LS_GUEST, JSON.stringify(syncPayload()));
+    }
+  } catch { /* 사생활 보호 모드처럼 저장이 막힌 브라우저 — 계산은 그대로 된다 */ }
 }
 
 /** 이 기기에 남아 있는 해당 계정의 사본 (클라우드보다 먼저 화면을 채우는 용도) */
@@ -277,12 +307,22 @@ function dropLocal(uid) {
   try { localStorage.removeItem(lsKey(uid)); } catch { /* noop */ }
 }
 
-/** 로그인 도입 이전에 이 기기에 저장돼 있던 설정 */
-function loadLegacy() {
+/**
+ * 로그인하지 않은 채 이 기기에 저장해 둔 것.
+ *
+ * 예전에는 ① 보유 종목이 있을 때만 '있다' 고 보았다. 초단기만 쓰는 사람의 자료가
+ * 그 조건에서 통째로 버려졌다 — 사라졌다는 신고의 정체가 이것이었다.
+ */
+function loadGuest() {
   try {
-    const s = JSON.parse(localStorage.getItem(LS_LEGACY) || 'null');
-    return s && (s.holdings || []).length ? s : null;
+    const s = JSON.parse(localStorage.getItem(LS_GUEST) || 'null');
+    return s && worthSaving(s) ? s : null;
   } catch { return null; }
+}
+const loadLegacy = loadGuest;
+
+function dropGuest() {
+  try { localStorage.removeItem(LS_GUEST); } catch { /* noop */ }
 }
 
 let lastResult = null; // 마지막 백테스트 결과 (리사이즈 시 재그리기)
@@ -398,13 +438,28 @@ function adoptState(incoming) {
 }
 
 function describeState(st) {
+  const parts = [];
   const n = (st.holdings || []).length;
-  if (!n) return '종목 없음';
-  const names = (st.holdings || []).slice(0, 3).map((h) => store.meta(h.code).name).join(', ');
-  return `${n}종목 (${names}${n > 3 ? ' 외' : ''})`;
+  if (n) {
+    const names = (st.holdings || []).slice(0, 3).map((h) => store.meta(h.code).name).join(', ');
+    parts.push(`보유 ${n}종목 (${names}${n > 3 ? ' 외' : ''})`);
+  }
+  // 초단기도 말해야 한다. 안 적으면 '종목 없음' 으로 보여 멀쩡한 자료를 버리게 된다.
+  const sn = ((st.short || {}).holdings || []).length;
+  if (sn) parts.push(`초단기 ${sn}종목`);
+  const ln = (st.shortLog || []).length;
+  if (ln) parts.push(`초단기 결과 ${ln}줄`);
+  return parts.join(' · ') || '내용 없음';
 }
 
 /** 로그인 직후: 클라우드와 이 기기 설정을 맞춘다 */
+/**
+ * @returns {Promise<'adopted'|'pushed'|'same'|'failed'>}
+ *   adopted — 클라우드 것으로 화면을 바꿨다 (이 기기에 있던 것은 올라가지 않았다)
+ *   pushed  — 이 기기 것을 클라우드에 올렸다
+ *   same    — 양쪽이 같다
+ *   failed  — 불러오기·저장이 실패했다
+ */
 async function reconcileOnSignIn() {
   setSync('불러오는 중…');
   let remote = null;
@@ -413,44 +468,51 @@ async function reconcileOnSignIn() {
   } catch (e) {
     setSync('불러오기 실패 — 이 기기 설정을 씁니다', true);
     console.warn('[sync] 불러오기 실패', e);
-    return;
+    return 'failed';
   }
 
   // 화면이 이 기기 사본 그대로라면(사용자가 건드리지 않았다면) 클라우드가 원본이다.
   // 같은 계정끼리 물어볼 일이 아니다.
-  if (!stateDirty && remote && remote.state) {
+  if (!stateDirty && remote && remote.state && remoteHasAny(remote)) {
     adoptState(remote.state);
     setSync('클라우드에서 불러왔습니다');
-    return;
+    return 'adopted';
   }
 
-  const localHas = state.holdings.length > 0;
-  const remoteHas = remote && remote.state && (remote.state.holdings || []).length > 0;
+  /*
+   * '내용이 있는가' 를 ① 보유 종목만으로 따지면 안 된다. 초단기만 쓰는 사람의
+   * 자료가 그 조건에서 통째로 버려졌다 — 사라졌다는 신고의 정체가 이것이었다.
+   */
+  const localHas = worthSaving(state);
+  const remoteHas = !!(remote && remote.state && worthSaving(remote.state));
 
   if (!remoteHas) {
     // 클라우드가 비어 있으면 이 기기 설정을 올린다
     try {
       await cloud.save(syncPayload());
       setSync(localHas ? '이 기기 설정을 클라우드에 올렸습니다' : '동기화 준비됨');
+      return 'pushed';
     } catch (e) {
       setSync('저장 실패', true);
+      return 'failed';
     }
-    return;
   }
 
   if (!localHas) {
     adoptState(remote.state);
     setSync('클라우드에서 불러왔습니다');
-    return;
+    return 'adopted';
   }
 
   // 양쪽 다 내용이 있으면 함부로 덮어쓰지 않고 물어본다.
   // 재무 데이터라 조용히 한쪽을 날리면 안 된다.
   const same = JSON.stringify(remote.state.holdings) === JSON.stringify(state.holdings)
+    && JSON.stringify((remote.state.short || {}).holdings || []) === JSON.stringify(state.short.holdings)
+    && JSON.stringify(remote.state.shortLog || []) === JSON.stringify(state.shortLog)
     && remote.state.cashWeight === state.cashWeight;
   if (same) {
     setSync('동기화됨');
-    return;
+    return 'same';
   }
 
   const useCloud = confirm(
@@ -463,12 +525,18 @@ async function reconcileOnSignIn() {
   if (useCloud) {
     adoptState(remote.state);
     setSync('클라우드에서 불러왔습니다');
-  } else {
-    try {
-      await cloud.save(syncPayload());
-      setSync('이 기기 설정으로 덮어썼습니다');
-    } catch { setSync('저장 실패', true); }
+    return 'adopted';
   }
+  try {
+    await cloud.save(syncPayload());
+    setSync('이 기기 설정으로 덮어썼습니다');
+    return 'pushed';
+  } catch { setSync('저장 실패', true); return 'failed'; }
+}
+
+/** 클라우드 문서에 쓸 만한 내용이 들어 있는가 */
+function remoteHasAny(remote) {
+  return !!(remote && remote.state && worthSaving(remote.state));
 }
 
 /** 로그아웃 상태에서 "저장되지 않는다"는 사실을 숨기지 않는다 */
@@ -489,8 +557,8 @@ function renderGuestBar(user) {
   if (cloud.error) {
     bar.classList.add('err');
     // 한 줄로 둔다. 원인 문자열은 길이가 제각각이라 붙이면 줄이 넘치므로 tooltip 으로.
-    msg.innerHTML = '<b>지금은 저장할 수 없습니다.</b> 로그인 기능을 불러오지 못해 '
-      + '<b>새로고침하면 사라집니다</b>.';
+    msg.innerHTML = '<b>로그인 기능을 불러오지 못했습니다.</b> 입력한 내용은 '
+      + '<b>이 기기에만</b> 저장됩니다.';
     msg.title = '원인: ' + cloud.error;
   } else {
     bar.classList.remove('err');
@@ -504,44 +572,41 @@ function renderGuestBar(user) {
  * 이어서 클라우드와 맞춘다(정확하게).
  */
 async function onSignedIn(user) {
-  // 로그인 전에 입력해 둔 내용이 있으면 캐시로 덮지 않는다 — 아래 reconcile 이 물어본다
+  /*
+   * 로그인하기 전에 이 기기에서 쓰던 것이 화면에 떠 있을 수 있다. 그것을 계정
+   * 사본으로 덮으면 방금 한 일이 사라지므로, 쓸 내용이 있으면 '건드린 상태' 로
+   * 보고 아래 reconcile 이 어느 쪽을 쓸지 정하게 한다.
+   */
+  const guest = loadGuest();
   const cached = loadLocal(user.uid);
-  if (cached && !stateDirty) replaceState(cached);
-  await reconcileOnSignIn();
-  await migrateLegacy(user);
+  if (cached && !stateDirty && !worthSaving()) replaceState(cached);
+
+  const how = await reconcileOnSignIn();
+
+  /*
+   * 게스트 사본은 계정으로 올라간 것이 확인될 때만 지운다. 클라우드 것을 쓰기로
+   * 했다면 그대로 남겨 둔다 — 지워 버리면 되돌릴 길이 없다.
+   */
+  if (guest && (how === 'pushed' || how === 'same')) dropGuest();
+  else if (guest && how === 'adopted') {
+    setSync('클라우드에서 불러왔습니다 · 로그인 전 자료는 이 기기에 그대로 있습니다');
+  }
   cacheLocal();               // 어느 경로로 정리됐든 이 기기 사본을 맞춰 둔다
 }
 
-/**
- * 로그인 이전 공용 키에 남아 있던 설정을 계정으로 옮긴다.
- * 남의 기기일 수도 있으므로 무엇을 옮기는지 보여 주고 물어본다.
- */
-async function migrateLegacy(user) {
-  const legacy = loadLegacy();
-  if (!legacy) return;
-
-  const move = confirm(
-    '이 브라우저에 로그인 이전 방식으로 저장된 설정이 남아 있습니다.\n\n' +
-    `남아 있는 설정: ${describeState(legacy)}\n` +
-    `현재 계정: ${user.displayName || user.email || user.uid}\n\n` +
-    '[확인] 이 계정으로 옮기기 (지금 화면을 덮어씁니다)\n' +
-    '[취소] 옮기지 않고 이 기기에서 지우기'
-  );
-  try { localStorage.removeItem(LS_LEGACY); } catch { /* noop */ }
-  if (!move) return;
-
-  adoptState(legacy);
-  try {
-    await cloud.save(syncPayload());
-    setSync('이전 설정을 계정으로 옮겼습니다');
-  } catch { setSync('저장 실패', true); }
-}
-
 /** 로그아웃(또는 처음부터 비로그인). 화면을 처음 상태로 되돌린다. */
+let everSignedIn = false;
+
 function onSignedOut() {
   clearTimeout(cloudTimer);
-  replaceState();
-  setSync('동기화 대기');
+  /*
+   * 처음 열었을 때(아직 아무도 로그인한 적 없을 때)는 이 기기에 저장해 둔 것을
+   * 되살린다. 반대로 직접 로그아웃한 것이라면 화면을 비운다 — 이 기기를 떠난다는
+   * 뜻으로 보기 때문이다. 이때도 게스트 사본을 지우지는 않는다.
+   */
+  const guest = everSignedIn ? null : loadGuest();
+  replaceState(guest || undefined);
+  setSync(guest ? '이 기기에 저장해 둔 것을 불러왔습니다' : '동기화 대기');
 }
 
 function renderAuth(user) {
@@ -585,6 +650,22 @@ async function setupAuth() {
   });
 
 
+  const wipe = $('guestWipe');
+  if (wipe) {
+    wipe.addEventListener('click', () => {
+      /*
+       * 공용 PC 를 위한 단추다. 로그인 없이 쓰면 이 기기에 남으므로, 자리를
+       * 뜨기 전에 한 번에 지울 길이 있어야 한다.
+       */
+      if (!confirm('이 브라우저에 저장된 내용을 지웁니다.\n\n'
+        + `지금 저장된 것: ${describeState(loadGuest() || {})}\n\n`
+        + '클라우드(로그인 계정)에 있는 것은 지워지지 않습니다.')) return;
+      dropGuest();
+      replaceState();
+      setSync('이 기기 저장분을 지웠습니다');
+    });
+  }
+
   $('signOutBtn').addEventListener('click', async () => {
     clearTimeout(cloudTimer);
     // 직접 로그아웃한다는 건 이 기기를 떠난다는 뜻으로 본다. 사본까지 지운다.
@@ -595,7 +676,7 @@ async function setupAuth() {
 
   await cloud.watch(async (user) => {
     renderAuth(user);
-    if (user) await onSignedIn(user);
+    if (user) { everSignedIn = true; await onSignedIn(user); }
     else onSignedOut();
   });
 }
