@@ -10,7 +10,7 @@
  * 실행: node scripts/test-collect.mjs
  */
 
-import { shouldCollect, kst, SETTLED_MIN } from './should-collect.mjs';
+import { shouldCollect, kst, SETTLED_MIN, INVESTOR_MIN } from './should-collect.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -34,7 +34,7 @@ console.log('\n[1] 한국 시각으로 센다');
 
 console.log('\n[2] 받을 때');
 {
-  const base = { volumeDate: '2026-09-18', updatedAt: '2026-09-18T07:40:00Z' };
+  const base = { volumeDate: '2026-09-18', foreignDate: '2026-09-18', updatedAt: '2026-09-18T07:40:00Z' };
   for (const [label, when] of [
     ['예약 16:30', '2026-09-21 16:30'],
     ['예약 18:30', '2026-09-21 18:30'],
@@ -54,9 +54,9 @@ console.log('\n[3] 그냥 보낼 때');
 {
   const done = decide({
     now: at('2026-09-21 18:30'), event: 'schedule',
-    volumeDate: '2026-09-21', updatedAt: '2026-09-21T07:40:00Z',
+    volumeDate: '2026-09-21', foreignDate: '2026-09-21', updatedAt: '2026-09-21T07:40:00Z',
   });
-  ok('오늘 종가가 이미 들어와 있으면 건너뛴다', done.skip === true, done.why);
+  ok('종가도 투자자별도 오늘 것이면 건너뛴다', done.skip === true, done.why);
 
   for (const when of ['2026-09-21 09:00', '2026-09-21 12:55', '2026-09-21 15:39']) {
     const r = decide({ now: at(when), event: 'workflow_run', volumeDate: '2026-09-18', updatedAt: null });
@@ -106,14 +106,51 @@ console.log('\n[5] 개장 전에 한 번 돈 날 — 그날 종가를 놓치지 
   ok('마감 뒤에 받아 본 것이면 건너뛴다', afterClose.skip === true, afterClose.why);
 }
 
+console.log('\n[5-2] 투자자별은 저녁에야 올라온다');
+{
+  /*
+   * 이 절이 있는 까닭. 종가·거래량은 장 마감 직후에 오지만 투자자별 순매수는
+   * 저녁에야 올라온다 — 2026-09-22 16:23 수집에서 네이버가 준 마지막 줄은
+   * 09-21 이었고 17:33 에도 그대로였다(전날 23:33 에는 있었다). 그런데 '오늘
+   * 종가가 있으면 건너뛴다' 는 규칙이 저녁 수집까지 막아, 외국인 순위가 하루
+   * 내내 전 거래일 기준으로 남았다.
+   */
+  const day = { volumeDate: '2026-09-22', foreignDate: '2026-09-21', event: 'schedule' };
+  const early = decide({ ...day, now: at('2026-09-22 16:30') });
+  ok('마감 직후에는 받아 봐야 없으므로 건너뛴다', early.skip === true, early.why);
+
+  const evening = decide({ ...day, now: at('2026-09-22 18:30') });
+  ok('저녁이면 다시 받는다', evening.skip === false, evening.why);
+  ok('그때는 투자자별만 받는다', evening.mode === 'investor', evening.mode);
+
+  const late = decide({ ...day, now: at('2026-09-22 22:30') });
+  ok('늦은 시각도 마찬가지', late.skip === false && late.mode === 'investor', late.why);
+
+  // 다 들어오면 그 뒤로는 조용하다
+  const full = decide({ volumeDate: '2026-09-22', foreignDate: '2026-09-22', event: 'schedule',
+    now: at('2026-09-22 20:30') });
+  ok('둘 다 오늘 것이면 더 받지 않는다', full.skip === true, full.why);
+
+  // 장중에는 그 무엇도 받지 않는다 — 투자자별을 메우러 가지도 않는다
+  const noon = decide({ ...day, now: at('2026-09-22 12:00') });
+  ok('장중에는 메우러도 가지 않는다', noon.skip === true && /장중/.test(noon.why), noon.why);
+
+  ok('메우러 가는 시각은 18:00', INVESTOR_MIN === 18 * 60, String(INVESTOR_MIN));
+
+  // 종가부터 없으면 투자자별만 받아서는 안 된다 — 통째로 받아야 한다
+  const nothing = decide({ volumeDate: '2026-09-18', foreignDate: '2026-09-18', event: 'schedule',
+    now: at('2026-09-22 18:30') });
+  ok('종가가 빠진 날은 통째로 받는다', nothing.skip === false && nothing.mode === 'full', nothing.mode);
+}
+
 console.log('\n[6] 손으로 돌릴 때는 무엇도 따지지 않는다');
 {
   for (const when of ['2026-09-21 11:00', '2026-09-21 18:00']) {
     const r = decide({
       now: at(when), event: 'workflow_dispatch',
-      volumeDate: '2026-09-21', updatedAt: '2026-09-21T09:00:00Z',
+      volumeDate: '2026-09-21', foreignDate: '2026-09-21', updatedAt: '2026-09-21T09:00:00Z',
     });
-    ok(`${when.slice(-5)} 에 손으로 돌리면 받는다`, r.skip === false, r.why);
+    ok(`${when.slice(-5)} 에 손으로 돌리면 받는다`, r.skip === false && r.mode === 'full', r.why);
   }
 }
 

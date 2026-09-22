@@ -48,6 +48,14 @@ const END = arg('end', todayKST().replace(/-/g, ''));
 const ONLY = arg('codes', null);
 const DELAY_MS = Number(arg('delay', '350'));
 
+/*
+ * 투자자별만 받는 모드. 종가·거래량은 장 마감 직후에 오지만 투자자별 순매수는
+ * 저녁에야 올라온다(실측: 16:23·17:33 에는 없고 23:33 에는 있었다). 그래서 저녁에
+ * 한 번 더 도는데, 그때 300종목의 일별 시세를 다시 받을 이유가 없다 — 요청이
+ * 절반으로 줄고, 이미 받아 둔 종가를 건드리지 않는다.
+ */
+const INVESTOR_ONLY = process.argv.includes('--investor-only');
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -229,7 +237,9 @@ async function main() {
     targets = universe.stocks;
   }
 
-  console.log(`시세 수집 시작 — ${targets.length}종목 · ${START} ~ ${END}\n`);
+  console.log(INVESTOR_ONLY
+    ? `투자자별만 수집 — ${targets.length}종목 (종가는 건드리지 않습니다)\n`
+    : `시세 수집 시작 — ${targets.length}종목 · ${START} ~ ${END}\n`);
 
   const ok = [];
   const failed = [];
@@ -238,6 +248,29 @@ async function main() {
   for (const s of targets) {
     process.stdout.write(`  ${s.code} ${s.name.padEnd(12, ' ')} `);
     try {
+      if (INVESTOR_ONLY) {
+        /*
+         * 이미 받아 둔 파일에 투자자별만 덧댄다. 파일이 없으면 받을 바탕이
+         * 없으므로 건너뛴다 — 여기서 새로 만들면 종가 없는 반쪽 파일이 생긴다.
+         */
+        const dest2 = path.join(PRICES, `${s.code}.json`);
+        let cur = null;
+        try { cur = JSON.parse(await readFile(dest2, 'utf8')); }
+        catch { console.log('⏭ 시세 파일이 없어 건너뜁니다'); continue; }
+        const merged = mergeInvestor(cur.investor || null, await fetchTrend(s.code));
+        const before = JSON.stringify(cur.investor || null);
+        if (JSON.stringify(merged) !== before) {
+          await writeFile(dest2, JSON.stringify({ ...cur, investor: merged }), 'utf8');
+          console.log(`✅ 투자자별 ${merged.dates.length}일 (~${merged.dates[merged.dates.length - 1]})`);
+        } else {
+          console.log('· 그대로');
+        }
+        ok.push({ code: s.code, name: s.name, market: s.market || '', sector: s.sector || '',
+          days: (cur.dates || []).length, from: (cur.dates || [])[0], to: (cur.dates || [])[(cur.dates || []).length - 1] });
+        await sleep(DELAY_MS);
+        continue;
+      }
+
       const { dates, close, volume } = await fetchOne(s.code);
 
       /*
@@ -297,7 +330,7 @@ async function main() {
   }
   stocks.sort((a, b) => a.code.localeCompare(b.code));
 
-  await writeFile(
+  if (!INVESTOR_ONLY) await writeFile(
     path.join(DATA, 'index.json'),
     JSON.stringify({
       updated: todayKST(),
