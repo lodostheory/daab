@@ -100,10 +100,10 @@
    * 흐리게 두지는 않되, 선으로 한 번 더 갈라 ①~④ 의 순서에 끼지 않음을 보인다.
    */
   nav.tabs button.alt .bk{margin-right:4px;font-size:13px}
-  nav.tabs button[data-tab="fx"] .bk{margin-right:4px;font-size:13px}
+  nav.tabs button[data-tab="fx"] .bk,nav.tabs button[data-tab="vol"] .bk{margin-right:4px;font-size:13px}
   /*
    * 갈래가 바뀌는 첫 탭만 오른쪽 끝으로 민다. 남는 자리가 그대로 경계가 된다.
-   * 지금은 📊 거래량 정보다 — 거래량 정보·초단기·초단기 결과 셋은 ①~④ 의
+   * 지금은 💱 환율·금시세다 — 환율·금시세·거래량 정보·초단기·초단기 결과는 ①~④ 의
    * 도깨비 흐름과 따로 노는 갈래라 한 덩어리로 오른쪽에 모아 둔다.
    */
   nav.tabs button.push{margin-left:auto;padding-left:15px;border-left:1px solid var(--line)}
@@ -345,8 +345,8 @@
     <button data-tab="signal">③ 리밸런싱</button>
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
-    <button data-tab="vol" class="push"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
-    <button data-tab="fx"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
+    <button data-tab="fx" class="push"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
+    <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
     <button data-tab="short" class="alt"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
     <button data-tab="shortlog" class="alt"><span class="bk" aria-hidden="true">🧾</span>초단기 결과</button>
   </nav>
@@ -1092,6 +1092,63 @@
     </div>
   </section>
 
+  <!-- ═══════════ 환율·금시세 ═══════════ -->
+  <section id="tab-fx" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">환율 정보 <span class="dim" style="font-weight:400;font-size:12px" id="fxAsOf"></span></h2>
+        <button class="btn ghost sm" id="fxRefresh" type="button">새로 받기</button>
+      </div>
+      <details class="help" style="margin-top:12px">
+        <summary>이 자료는 어디서 온 것인가</summary>
+        <div class="body">
+          <p><b>한국무역보험공사 환위험관리 지원센터의 '환율 변동 정보'</b> 표와 같은 값입니다.
+          그 화면은 연합인포맥스가 제공하는 <b>KEB하나은행 고시 환율(매매기준율)</b>을
+          띄우는데, 이 앱은 그 원천에서 직접 받아 옵니다. 하나은행이 새로 고시할 때마다
+          바뀌며(하루 수백 회), 이 탭을 열어 두면 1분마다 다시 받습니다.</p>
+          <p><b>엔화는 100엔당 원</b>입니다. <b>현찰·송금</b> 환율은 원화 환율에만 있습니다.</p>
+          <p>무역보험공사 화면에는 교차 환율(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천 자료가
+          <b>2024-03-28</b> 이후 갱신되지 않아 여기서는 뺐습니다.</p>
+        </div>
+      </details>
+      <div class="tbl-wrap">
+        <table id="fxTable">
+          <thead>
+            <tr><th class="l">통화</th><th>매매기준율</th><th>전일 대비</th><th class="fxr">등락률</th><th class="fxx">현찰 살 때</th><th class="fxx">현찰 팔 때</th><th class="fxx">송금 보낼 때</th><th class="fxx">송금 받을 때</th></tr>
+          </thead>
+          <tbody><tr><td colspan="8" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="dim" style="font-size:12px;margin-top:8px">출처: 한국무역보험공사 환위험관리 지원센터(원천 연합인포맥스 · KEB하나은행 고시)</p>
+    </div>
+
+    <div class="card">
+      <h2>국제 금 시세 <span class="dim" style="font-weight:400;font-size:12px" id="goldAsOf"></span></h2>
+      <details class="help">
+        <summary>이 자료는 어디서 온 것인가</summary>
+        <div class="body">
+          <p><b>네이버 증권의 '국제 금'</b>과 같은 값입니다 — 뉴욕상품거래소(<b>COMEX</b>)
+          금 선물 <b>최근월물</b>, <b>1트로이온스(약 31.1g)당 달러</b>, <b>10분 지연</b>.
+          전일 대비는 그 거래소의 전일 종가에 견준 값입니다.</p>
+          <p>시각은 한국 시각으로 바꿔 적었고, 최근 종가의 날짜는 거래소(미국) 날짜 그대로입니다.</p>
+          <p class="pos">처음에는 한국금거래소의 매매기준가를 받으려 했으나, 그곳이 이 앱의
+          서버(Cloudflare) 접속을 막아(HTTP 403) 네이버로 바꿨습니다.</p>
+        </div>
+      </details>
+      <div class="metrics" id="goldStd"><div class="metric"><div class="k">국제 금</div><div class="v dim">-</div></div></div>
+      <h3 style="margin:16px 0 8px;font-size:14px">최근 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
+      <div class="tbl-wrap">
+        <table id="goldDaily">
+          <thead>
+            <tr><th class="l">날짜</th><th>종가</th><th>전일 대비</th><th>등락률</th></tr>
+          </thead>
+          <tbody><tr><td colspan="4" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="dim" style="font-size:12px;margin-top:8px">출처: 네이버 증권 (COMEX 금 선물 · 10분 지연)</p>
+    </div>
+  </section>
+
   <!-- ═══════════ 거래량 정보 ═══════════ -->
   <section id="tab-vol" class="hide">
     <div class="card">
@@ -1165,64 +1222,6 @@
           <tbody></tbody>
         </table>
       </div>
-    </div>
-  </section>
-
-
-  <!-- ═══════════ 환율·금시세 ═══════════ -->
-  <section id="tab-fx" class="hide">
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">환율 정보 <span class="dim" style="font-weight:400;font-size:12px" id="fxAsOf"></span></h2>
-        <button class="btn ghost sm" id="fxRefresh" type="button">새로 받기</button>
-      </div>
-      <details class="help" style="margin-top:12px">
-        <summary>이 자료는 어디서 온 것인가</summary>
-        <div class="body">
-          <p><b>한국무역보험공사 환위험관리 지원센터의 '환율 변동 정보'</b> 표와 같은 값입니다.
-          그 화면은 연합인포맥스가 제공하는 <b>KEB하나은행 고시 환율(매매기준율)</b>을
-          띄우는데, 이 앱은 그 원천에서 직접 받아 옵니다. 하나은행이 새로 고시할 때마다
-          바뀌며(하루 수백 회), 이 탭을 열어 두면 1분마다 다시 받습니다.</p>
-          <p><b>엔화는 100엔당 원</b>입니다. <b>현찰·송금</b> 환율은 원화 환율에만 있습니다.</p>
-          <p>무역보험공사 화면에는 교차 환율(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천 자료가
-          <b>2024-03-28</b> 이후 갱신되지 않아 여기서는 뺐습니다.</p>
-        </div>
-      </details>
-      <div class="tbl-wrap">
-        <table id="fxTable">
-          <thead>
-            <tr><th class="l">통화</th><th>매매기준율</th><th>전일 대비</th><th class="fxr">등락률</th><th class="fxx">현찰 살 때</th><th class="fxx">현찰 팔 때</th><th class="fxx">송금 보낼 때</th><th class="fxx">송금 받을 때</th></tr>
-          </thead>
-          <tbody><tr><td colspan="8" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
-        </table>
-      </div>
-      <p class="dim" style="font-size:12px;margin-top:8px">출처: 한국무역보험공사 환위험관리 지원센터(원천 연합인포맥스 · KEB하나은행 고시)</p>
-    </div>
-
-    <div class="card">
-      <h2>국제 금 시세 <span class="dim" style="font-weight:400;font-size:12px" id="goldAsOf"></span></h2>
-      <details class="help">
-        <summary>이 자료는 어디서 온 것인가</summary>
-        <div class="body">
-          <p><b>네이버 증권의 '국제 금'</b>과 같은 값입니다 — 뉴욕상품거래소(<b>COMEX</b>)
-          금 선물 <b>최근월물</b>, <b>1트로이온스(약 31.1g)당 달러</b>, <b>10분 지연</b>.
-          전일 대비는 그 거래소의 전일 종가에 견준 값입니다.</p>
-          <p>시각은 한국 시각으로 바꿔 적었고, 최근 종가의 날짜는 거래소(미국) 날짜 그대로입니다.</p>
-          <p class="pos">처음에는 한국금거래소의 매매기준가를 받으려 했으나, 그곳이 이 앱의
-          서버(Cloudflare) 접속을 막아(HTTP 403) 네이버로 바꿨습니다.</p>
-        </div>
-      </details>
-      <div class="metrics" id="goldStd"><div class="metric"><div class="k">국제 금</div><div class="v dim">-</div></div></div>
-      <h3 style="margin:16px 0 8px;font-size:14px">최근 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
-      <div class="tbl-wrap">
-        <table id="goldDaily">
-          <thead>
-            <tr><th class="l">날짜</th><th>종가</th><th>전일 대비</th><th>등락률</th></tr>
-          </thead>
-          <tbody><tr><td colspan="4" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
-        </table>
-      </div>
-      <p class="dim" style="font-size:12px;margin-top:8px">출처: 네이버 증권 (COMEX 금 선물 · 10분 지연)</p>
     </div>
   </section>
 
