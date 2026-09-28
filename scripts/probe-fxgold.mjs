@@ -43,57 +43,39 @@ async function raw(url, headers = { 'User-Agent': UA }, opt = {}) {
 }
 const line = (t) => console.log('\n' + '═'.repeat(78) + '\n▶ ' + t);
 
-/* ── 환율: 어느 머리말이 있어야 값을 주는가 ── */
-line('인포맥스 /requestsubject — 머리말별');
+/* ── 금: '매매기준가' 를 채우는 코드와 국제거래기준시세 페이지 ── */
+const AR = (ts, u) => `http://web.archive.org/web/${ts}id_/${u}`;
+line('보관본 첫 화면 — todaypricetime / main_market_standard 를 채우는 코드');
 {
-  const EI = 'https://ksureapi.einfomax.co.kr';
-  const PAGE = EI + '/v2/datafeed/ksure/exchange1.html';
-  const body = ['CURR@USDKRW@KEB', 'CURR@JPYKRW@KEB'].map((p) => 'param%5B%5D=' + encodeURIComponent(p)).join('&');
-  const ct = { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'User-Agent': UA };
-  for (const [name, h] of [
-    ['Referer 만', { Referer: PAGE }],
-    ['Origin 만', { Origin: EI }],
-    ['X-Requested-With 만', { 'X-Requested-With': 'XMLHttpRequest' }],
-    ['Referer+Origin', { Referer: PAGE, Origin: EI }],
-    ['다른 사이트 Referer', { Referer: 'https://dokkaebi.lodostheory.workers.dev/', Origin: 'https://dokkaebi.lodostheory.workers.dev' }],
-  ]) {
-    const r = await raw(EI + '/requestsubject', { ...ct, ...h }, { method: 'POST', body });
-    console.log(`  ${name.padEnd(22)} → ${r.status} · ${r.text.length}자 · ${r.ms}ms`);
-  }
-  // 브라우저에서 바로 부를 수 있는가(CORS)
-  const pre = await fetch(EI + '/requestsubject', { method: 'OPTIONS', headers: { Origin: 'https://dokkaebi.lodostheory.workers.dev', 'Access-Control-Request-Method': 'POST' } }).catch((e) => ({ status: 0, headers: new Headers() }));
-  console.log(`  CORS 사전요청 → ${pre.status} · allow-origin: ${pre.headers.get('access-control-allow-origin')}`);
-}
-
-/* ── 금: 보관본에서 /api/main 을 부르는 코드와 응답 ── */
-line('금거래소 보관본 — /api/main 을 부르는 스크립트');
-{
-  const snap = 'http://web.archive.org/web/20260611124303id_/https://www.koreagoldx.co.kr/';
-  const r = await raw(snap);
-  console.log(`  ${r.status} · ${r.text.length}자`);
+  const r = await raw(AR('20260611124303', 'https://www.koreagoldx.co.kr/'));
   const scripts = [...r.text.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
-  for (const sc of scripts.filter((x) => /api\/main|매매기준|spot|global|bid/i.test(x))) console.log('── 인라인 스크립트 (' + sc.length + '자)\n' + sc.slice(0, 14000));
-  const k = r.text.indexOf('LIVE SPOT');
-  if (k >= 0) console.log('\n── LIVE SPOT 영역\n' + r.text.slice(k - 800, k + 4500));
-  const k2 = r.text.indexOf('매매기준가');
-  if (k2 >= 0) console.log('\n── 매매기준가 영역\n' + r.text.slice(k2 - 2500, k2 + 1200));
-}
-for (const q of ['koreagoldx.co.kr/api/*', 'www.koreagoldx.co.kr/api/*', 'm.koreagoldx.co.kr/*', 'koreagoldx.co.kr/price/*']) {
-  const r = await raw(`http://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(q)}&output=json&limit=60&filter=statuscode:200&collapse=urlkey`);
-  console.log(`\n  CDX ${q} → ${r.status}\n` + r.text.slice(0, 5000));
-  let rows = [];
-  try { rows = JSON.parse(r.text).slice(1); } catch {}
-  for (const row of rows.filter((x) => /api\/main|price\/global|price\/gold/.test(x[2])).slice(0, 5)) {
-    const u = `http://web.archive.org/web/${row[1]}id_/${row[2]}`;
-    const a = await raw(u);
-    console.log(`\n  보관 응답 ${u} → ${a.status} · ${a.ctype} · ${a.text.length}자\n` + a.text.slice(0, 7000));
+  for (const sc of scripts) {
+    for (const key of ['todaypricetime', 'main_market_standard', 'mainCompare', 'api/main/chart']) {
+      let k = sc.indexOf(key);
+      while (k >= 0) { console.log(`── «${key}» 주변\n` + sc.slice(Math.max(0, k - 2500), k + 2500)); k = sc.indexOf(key, k + 5000); }
+    }
   }
 }
-/* 금거래소 첫 화면이 부르는 공용 스크립트에 /api/main 처리 코드가 있을 수 있다 */
-line('금거래소 보관본 — 공용 스크립트 속 /api/main');
-for (const js of ['/assets/common/js/common.js', '/assets/front/moment/js/todayView.js', '/assets/front/moment/js/gd_common.js']) {
-  const r = await raw(`http://web.archive.org/web/2026id_/https://www.koreagoldx.co.kr${js}`);
-  const hits = [...r.text.matchAll(/[^\n]*(?:api\/main|매매기준|spot|Bid|Ask)[^\n]*/g)].map((m) => m[0].trim());
-  console.log(`  ${js} → ${r.status} ${r.text.length}자 · ${hits.length}줄`);
-  hits.slice(0, 40).forEach((h) => console.log('     ' + h.slice(0, 300)));
+line('보관본 /price/global (국제거래기준시세) — 본문과 스크립트');
+{
+  const r = await raw(AR('20251110222738', 'https://koreagoldx.co.kr/price/global'));
+  const b0 = r.text.indexOf('<body');
+  const body = r.text.slice(b0).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<svg[\s\S]*?<\/svg>/gi, '').replace(/\n\s*\n+/g, '\n');
+  // 머리·꼬리(메뉴·푸터)는 건너뛰고 본문 가운데를 보인다
+  const c = Math.max(body.indexOf('국제'), 0);
+  console.log(body.slice(Math.max(0, c - 1500), c + 9000));
+  const scripts = [...r.text.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).filter((x) => /ajax|url\s*:|fetch|api\//i.test(x));
+  for (const sc of scripts) console.log('── 인라인 스크립트 (' + sc.length + '자)\n' + sc.slice(0, 9000));
+}
+line('보관본 /api/main/chart 응답 모양');
+{
+  const r = await raw(AR('20251013085003', 'https://www.koreagoldx.co.kr/api/main/chart'));
+  let j = null; try { j = JSON.parse(r.text); } catch {}
+  const shape = (o, d = 0) => Array.isArray(o) ? `[${o.length}] ` + (o.length ? shape(o[0], d + 1) : '') : (o && typeof o === 'object') ? '{' + Object.keys(o).map((k) => k + ':' + (d < 3 ? shape(o[k], d + 1) : '…')).join(', ') + '}' : typeof o;
+  console.log(j ? shape(j) : r.text.slice(0, 1500));
+}
+line('CDX — 보관된 api 주소 전체');
+for (const q of ['koreagoldx.co.kr/*', 'www.koreagoldx.co.kr/*']) {
+  const r = await raw(`http://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(q)}&output=json&limit=400&filter=mimetype:application/json&collapse=urlkey`);
+  console.log(`  ${q} → ${r.status}\n` + r.text.slice(0, 6000));
 }
