@@ -6,7 +6,7 @@
  * 돌려주는 경로를 하나 붙인다.
  *
  *   GET /api/price?codes=005930,000660
- *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 금 국제시세(한국금거래소)
+ *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 국제 금 시세(네이버)
  *
  * 나머지 요청은 전부 기존처럼 정적 자산으로 넘어간다.
  * (assets 가 먼저 매칭되므로 이 스크립트는 /api/* 처럼 자산이 없는 경로에서만 돈다)
@@ -210,8 +210,8 @@ const withTimeout = (f, ms) => (u, o = {}) => f(u, {
 });
 
 /**
- * 환율과 금을 따로 받는다. 한쪽이 막혀도 다른 쪽은 보여 준다 — 금거래소는
- * 해외 서버의 접속을 막는 곳이라 실패할 수 있고, 그렇다고 환율까지 비울 까닭이 없다.
+ * 환율과 금을 따로 받는다. 한쪽이 막혀도 다른 쪽은 보여 준다 — 원천이 서로
+ * 다른 곳이라 한쪽이 멈췄다고 다른 쪽까지 비울 까닭이 없다.
  */
 export async function collectFxGold(f = fetch, now = Date.now()) {
   const tf = withTimeout(f, FXGOLD_TIMEOUT_MS);
@@ -223,8 +223,8 @@ export async function collectFxGold(f = fetch, now = Date.now()) {
       ? { source: 'ksure-einfomax', rows: fx.value }
       : { source: 'ksure-einfomax', error: why(fx) },
     gold: gold.status === 'fulfilled'
-      ? { source: 'koreagoldx', ...gold.value }
-      : { source: 'koreagoldx', error: why(gold) },
+      ? { source: 'naver', ...gold.value }
+      : { source: 'naver', error: why(gold) },
   };
 }
 
@@ -279,7 +279,7 @@ export default {
       const payload = await collectFxGold();
       const res = json(payload, 200, FXGOLD_CACHE_SECONDS);
       // 둘 다 실패한 응답은 두지 않는다 — 다음 사람이 곧바로 다시 받아 보게.
-      if (payload.fx.rows || payload.gold.standard) ctx.waitUntil(cache.put(key, res.clone()));
+      if (payload.fx.rows || payload.gold.price) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
 

@@ -22,9 +22,10 @@
  *    실패로 친다.
  *  - DIFF 에는 부호가 붙어 오지만, 방향의 기준은 DIFFSIGN 이다(2 상승 · 5 하락,
  *    1 상한 · 4 하한 · 3 보합 — 증권 쪽과 같은 규칙). 둘이 어긋나면 DIFFSIGN 을 믿는다.
- *  - USD/JPY·EUR/USD·USD/CNY 는 2024-03-28 11:17:52 에서 멈춰 있다. 원본 화면도 이
- *    값을 날짜 없이 그대로 보여 준다. 여기서는 고시 시각을 함께 내려 화면이 '멈춘
- *    값' 이라고 말할 수 있게 한다 — 2년 묵은 엔화 환율을 오늘 값처럼 보여 주지 않는다.
+ *  - 무역보험공사 화면에는 교차 환율 셋(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천에서
+ *    2024-03-28 11:17:52 에 멈춰 있다(원본 화면은 날짜 없이 그 값을 그대로 띄운다).
+ *    그래서 아예 청하지 않는다. 원화 환율도 고시 시각을 함께 내려, 혹시 멈추면
+ *    화면이 '오래된 값' 이라고 말할 수 있게 한다.
  *
  * JPY 는 100엔당 원이다(860.81 원/100엔).
  */
@@ -34,18 +35,18 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 export const FX_ENDPOINT = 'https://ksureapi.einfomax.co.kr/requestsubject';
 const FX_REFERER = 'https://ksureapi.einfomax.co.kr/v2/datafeed/ksure/exchange1.html';
 
-/** 무역보험공사 iframe 이 보여 주는 순서 그대로 — 원화 네 개, 그다음 교차 환율 셋 */
+/**
+ * 무역보험공사 iframe 이 보여 주는 순서 그대로 — 원화 환율 넷.
+ * (교차 환율 셋은 원천에서 2024-03-28 에 멈춰 있어 뺐다. 위 설명 참고.)
+ */
 export const FX_PAIRS = [
   { code: 'CURR@USDKRW@KEB', pair: 'USD/KRW', name: '미국 달러', unit: '1달러' },
   { code: 'CURR@JPYKRW@KEB', pair: 'JPY/KRW', name: '일본 엔', unit: '100엔' },
   { code: 'CURR@EURKRW@KEB', pair: 'EUR/KRW', name: '유로', unit: '1유로' },
   { code: 'CURR@CNYKRW@KEB', pair: 'CNY/KRW', name: '중국 위안', unit: '1위안' },
-  { code: 'CURR@USDJPY@KEB', pair: 'USD/JPY', name: '달러-엔', unit: '1달러' },
-  { code: 'CURR@EURUSD@KEB', pair: 'EUR/USD', name: '유로-달러', unit: '1유로' },
-  { code: 'CURR@USDCNY@KEB', pair: 'USD/CNY', name: '달러-위안', unit: '1달러' },
 ];
 
-/** 이만큼 지난 고시는 '멈춘 값' 으로 표시한다. 주말·연휴를 넉넉히 넘기는 길이. */
+/** 이만큼 지난 고시는 '오래된 값' 으로 표시한다. 주말·연휴를 넉넉히 넘기는 길이. */
 export const FX_STALE_DAYS = 7;
 
 const numOf = (v) => {
@@ -108,7 +109,7 @@ export function parseFx(json, now = Date.now()) {
       change,                                 // 전일 대비(부호 있음)
       ratio: prev > 0 ? (change / prev) * 100 : null,
       open: opt(b.OPEN), high: opt(b.HIGH), low: opt(b.LOW),
-      // 원화 환율에만 있다. 교차 환율에는 이 칸이 없다.
+      // 원천이 이 칸을 비워 보내면 null — 0 으로 지어내지 않는다
       cashBuy: opt(b.CASHOFFERRATE),          // 현찰 살 때
       cashSell: opt(b.CASHBIDRATE),           // 현찰 팔 때
       sendRate: opt(b.TELEOFFERRATE),         // 송금 보낼 때
@@ -143,182 +144,135 @@ export async function fetchFx(f = fetch, now = Date.now()) {
 }
 
 /*
- * ── 금 국제시세 ────────────────────────────────────────────────────────────
- * 한국금거래소 첫 화면(koreagoldx.co.kr)의 두 덩어리를 가져온다.
+ * ── 국제 금 시세 (네이버) ───────────────────────────────────────────────────
+ * 네이버 증권 '국제 금' 과 같은 값이다 — 뉴욕상품거래소(COMEX) 금 선물 최근월물,
+ * 달러/트로이온스, 10분 지연.
  *
- *  1) 매매기준가 — '국제기준시세(USD/T.oz)' 와 '기준환율(KRW/USD)', 고시시간.
- *     POST /api/main/chart 응답의 standardPrice 가 채운다(첫 화면 스크립트의
- *     standardPrice() 함수). mp_ask 가 국제기준시세, exchange_rate 가 기준환율,
- *     turm_* 가 전일 대비다.
- *  2) 실시간 국제시세(LIVE SPOT PRICES) — 금·은·백금·팔라듐의 Bid/Ask(USD/T.oz).
- *     POST /api/main 응답의 marketPriceList.
+ *   GET https://api.stock.naver.com/marketindex/metals/GCcv1          지금 값·시고저·52주
+ *   GET https://api.stock.naver.com/marketindex/metals/GCcv1/prices   최근 일별 종가
  *
- * 원문: scripts/fixtures/koreagoldx-standard-price.json · koreagoldx-api-main.json
- * (2025-10-13 보관본. 사이트가 해외 서버의 접속을 막아 러너에서 직접 받을 수 없어
- * web.archive.org 에 남은 응답으로 모양을 확인했다.)
+ * 원문: scripts/fixtures/naver-gold-GCcv1.json · naver-gold-GCcv1-prices.json
+ * (2026-09-28 14:20 KST, 러너에서 받은 응답. 쓰는 키만 남겼고 값은 그대로다.)
+ *
+ * 처음에는 한국금거래소(koreagoldx.co.kr)의 매매기준가를 받으려 했으나, 그곳은
+ * 해외 서버와 Cloudflare 워커의 접속을 모두 403 으로 막는다(배포 뒤 확인). 네이버는
+ * 워커에서 받아진다 — /api/price 가 이미 그렇게 쓰고 있다.
  *
  * 알아둘 점:
- *  - 사이트의 jQuery 는 모든 요청에 X-CSRF-Token 을 붙인다(첫 화면 <meta name=
- *    "csrf-token"> 의 값). 그래서 첫 화면을 한 번 받아 토큰과 세션 쿠키를 얻은 뒤
- *    같은 쿠키로 POST 한다.
- *  - GitHub 러너(미국 Azure)에서는 모든 주소가 403 이다(server: awselb/2.0). 머리말을
- *    브라우저처럼 갖춰도 같았다 — 요청 모양이 아니라 접속한 곳으로 거른다. 워커에서
- *    받을 수 있는지는 배포해 보아야 안다. 막히면 그 사실을 그대로 화면에 낸다.
+ *  - 값은 "4,225.20" 처럼 쉼표 섞인 문자열이다.
+ *  - 전일 대비의 방향 기준은 fluctuationsType.code 다(2 상승 · 5 하락, 1 상한 ·
+ *    4 하한 · 3 보합). 증권 쪽과 같은 규칙이라 어긋나면 그쪽을 믿는다.
+ *  - 시각(localTradedAt)은 거래소 현지 시각(-05:00 등)으로 온다. 화면에는 한국
+ *    시각으로 바꿔 적는다.
  */
 
-export const GOLD_BASE = 'https://www.koreagoldx.co.kr';
+export const NAVER_GOLD = 'https://api.stock.naver.com/marketindex/metals/GCcv1';
+const NAVER_REFERER = 'https://m.stock.naver.com/marketindex/metals/GCcv1';
 
-/** 첫 화면 LIVE SPOT 순서 그대로 */
-export const METALS = [
-  { key: 'au', name: '금', eng: 'Gold' },
-  { key: 'ag', name: '은', eng: 'Silver' },
-  { key: 'pt', name: '백금', eng: 'Platinum' },
-  { key: 'pd', name: '팔라듐', eng: 'Palladium' },
-];
-const METAL_BY_TYPE = { Au: '금', Ag: '은', Pt: '백금', Pd: '팔라듐' };
-
-/** '2025-10-13 17:49:55' → '2025-10-13T17:49:55+09:00' (사이트 시각은 한국 시각이다) */
-function goldIso(s) {
-  const m = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)/.exec(String(s || '').trim());
-  if (!m) return null;
-  return `${m[1]}T${m[2].length === 5 ? m[2] + ':00' : m[2]}+09:00`;
-}
-
-/** 이만큼 지난 고시는 멈춘 값으로 표시한다(국제 시장은 주말에 쉰다). */
+/** 이만큼 지난 시세는 오래된 값으로 표시한다(국제 시장은 주말·연휴에 쉰다). */
 export const GOLD_STALE_DAYS = 5;
 
-/**
- * 매매기준가(standardPrice) → 화면에 쓸 값.
- * @returns {object|null} 국제기준시세를 읽지 못하면 null
- */
-export function parseGoldStandard(sp, now = Date.now()) {
-  if (!sp || typeof sp !== 'object') return null;
-  const ask = numOf(sp.mp_ask);
-  if (!(ask > 0)) return null;
-  const prevAsk = numOf(sp.prev_ask);
-  const rate = numOf(sp.exchange_rate);
-  const prevRate = numOf(sp.prev_exchange_rate);
-  // 전일 대비는 turm_* 를 쓰되, 없으면 전일 값과의 차로 낸다. 둘 다 없으면 null.
-  const chg = (turm, cur, prev) => {
-    const t = numOf(turm);
-    if (Number.isFinite(t)) return t;
-    return cur > 0 && prev > 0 ? cur - prev : null;
-  };
-  const askChange = chg(sp.turm_ask, ask, prevAsk);
-  const rateChange = rate > 0 ? chg(sp.turm_exchange_rate, rate, prevRate) : null;
-  const at = goldIso(sp.date);
-  const atMs = at ? Date.parse(at) : NaN;
-  const type = String(sp.mp_type || 'Au');
+/** 등락 방향 코드 → 부호 */
+function signOfType(t, fallback) {
+  const c = String((t && t.code) || '').trim();
+  if (c === '1' || c === '2') return 1;
+  if (c === '4' || c === '5') return -1;
+  if (c === '3') return 0;
+  return Math.sign(fallback) || 0;
+}
+
+/** 어떤 시각(오프셋 포함 ISO)을 한국 시각 ISO 로. 읽을 수 없으면 null */
+export function toKstIso(iso) {
+  const ms = Date.parse(String(iso || ''));
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms + 9 * 3600e3).toISOString().slice(0, 19) + '+09:00';
+}
+
+/** 부호가 붙은 전일 대비·등락률 */
+function signedMove(o) {
+  const d = numOf(o.fluctuations), r = numOf(o.fluctuationsRatio);
+  const sign = signOfType(o.fluctuationsType, Number.isFinite(d) ? d : r);
   return {
-    type, name: METAL_BY_TYPE[type] || type,
-    ask,                                            // 국제기준시세 (USD/T.oz)
-    bid: numOf(sp.mp_bid) > 0 ? numOf(sp.mp_bid) : null,
-    prevAsk: prevAsk > 0 ? prevAsk : null,
-    askChange,
-    askRatio: askChange !== null && prevAsk > 0 ? (askChange / prevAsk) * 100 : null,
-    rate: rate > 0 ? rate : null,                   // 기준환율 (KRW/USD)
-    prevRate: prevRate > 0 ? prevRate : null,
-    rateChange,
-    at,
-    stale: Number.isFinite(atMs) ? now - atMs > GOLD_STALE_DAYS * 864e5 : true,
+    change: Number.isFinite(d) ? sign * Math.abs(d) : null,
+    ratio: Number.isFinite(r) ? sign * Math.abs(r) : null,
   };
 }
 
-/** 실시간 국제시세(marketPriceList) → 금·은·백금·팔라듐 순서의 줄들 */
-export function parseGoldSpot(list, now = Date.now()) {
-  if (!Array.isArray(list)) return [];
-  const byKey = {};
-  for (const it of list) {
-    if (it && typeof it === 'object' && it.type) byKey[String(it.type).toLowerCase()] = it;
-  }
-  const rows = [];
-  for (const m of METALS) {
-    const it = byKey[m.key];
-    if (!it) continue;
-    const bid = numOf(it.bid), ask = numOf(it.ask);
-    if (!(bid > 0) && !(ask > 0)) continue;
-    /*
-     * 사이트 화면은 변동폭을 Math.abs 로 찍고 색은 등락률(…DiffPer)의 부호로 칠한다.
-     * 폭 쪽의 부호를 믿지 않는다는 뜻이라, 여기서도 방향은 등락률에서 가져온다.
-     */
-    const signed = (diff, per) => {
-      const d = numOf(diff), p = numOf(per);
-      if (!Number.isFinite(d)) return null;
-      return Number.isFinite(p) && p !== 0 ? Math.sign(p) * Math.abs(d) : d;
-    };
-    const at = goldIso(it.date);
-    const atMs = at ? Date.parse(at) : NaN;
-    rows.push({
-      metal: m.key, name: m.name, eng: m.eng,
-      bid: bid > 0 ? bid : null,
-      ask: ask > 0 ? ask : null,
-      bidChange: signed(it.bidDiff, it.bidDiffPer),
-      bidRatio: Number.isFinite(numOf(it.bidDiffPer)) ? numOf(it.bidDiffPer) : null,
-      askChange: signed(it.askDiff, it.askDiffPer),
-      askRatio: Number.isFinite(numOf(it.askDiffPer)) ? numOf(it.askDiffPer) : null,
-      at,
-      stale: Number.isFinite(atMs) ? now - atMs > GOLD_STALE_DAYS * 864e5 : true,
-    });
-  }
-  return rows;
+/** '26.12.' → '2026년 12월물' */
+function contractMonth(m) {
+  const x = /^(\d{2})\.(\d{2})\.?$/.exec(String(m || '').trim());
+  return x ? `20${x[1]}년 ${Number(x[2])}월물` : null;
 }
-
-/** Set-Cookie 들을 다음 요청의 Cookie 한 줄로 */
-function cookieLine(res) {
-  const list = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie()
-    : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
-  return list.map((c) => String(c).split(';')[0].trim()).filter(Boolean).join('; ');
-}
-
-const GOLD_HEADERS = {
-  'User-Agent': UA,
-  'Accept-Language': 'ko-KR,ko;q=0.9',
-};
 
 /**
- * 금 국제시세를 받는다. 매매기준가가 본체이고, 실시간 국제시세는 곁들인다 —
- * 뒤의 것이 실패해도 매매기준가는 돌려준다.
+ * 네이버 국제 금 상세 응답 → 화면에 쓸 값.
+ * @returns {object|null} 가격을 읽지 못하면 null
  */
+export function parseNaverGold(d, now = Date.now()) {
+  if (!d || typeof d !== 'object') return null;
+  const price = numOf(d.closePrice);
+  if (!(price > 0)) return null;
+  const info = {};
+  for (const it of Array.isArray(d.marketIndexTotalInfos) ? d.marketIndexTotalInfos : []) {
+    if (it && it.code) info[it.code] = numOf(it.value);
+  }
+  const pos = (...vs) => { for (const v of vs) { const n = numOf(v); if (n > 0) return n; } return null; };
+  const { change, ratio } = signedMove(d);
+  const at = toKstIso(d.localTradedAt);
+  return {
+    name: d.name || '국제 금',
+    price,                                         // USD/트로이온스
+    change, ratio,
+    prevClose: pos(info.lastClosePrice, change !== null ? price - change : null),
+    open: pos(info.openPrice, d.openPrice),
+    high: pos(info.highPrice, d.highPrice),
+    low: pos(info.lowPrice, d.lowPrice),
+    high52: pos(info.highPriceOf52weeks, d.highPriceOf52Weeks),
+    low52: pos(info.lowPriceOf52weeks),
+    unit: d.unit === 'USD/OZS' ? 'USD/T.oz' : (d.unit || 'USD/T.oz'),
+    exchange: (d.stockExchangeType && (d.stockExchangeType.name || d.stockExchangeType.nameKor)) || 'COMEX',
+    contract: contractMonth(d.month),
+    delay: d.delayTimeName || null,                // '10분 지연'
+    trading: d.marketStatus === 'OPEN',            // 지금 거래 중인가
+    at,
+    stale: at ? now - Date.parse(at) > GOLD_STALE_DAYS * 864e5 : true,
+  };
+}
+
+/** 최근 일별 종가 → [{date:'2026-09-25', close, change, ratio}] (최근 것부터) */
+export function parseNaverGoldDaily(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const o of list) {
+    if (!o || typeof o !== 'object') continue;
+    const close = numOf(o.closePrice);
+    // 날짜는 거래소 현지 날짜 그대로(그날 장이 끝난 날). 한국 시각으로 바꾸면 하루 밀려 보인다.
+    const date = (/^(\d{4}-\d{2}-\d{2})/.exec(String(o.localTradedAt || '')) || [])[1];
+    if (!(close > 0) || !date) continue;
+    out.push({ date, close, ...signedMove(o) });
+  }
+  return out;
+}
+
+/** 국제 금 시세를 받는다. 일별 종가는 곁들이는 것이라 실패해도 지금 값은 돌려준다. */
 export async function fetchGold(f = fetch, now = Date.now()) {
-  const home = await f(GOLD_BASE + '/', {
-    headers: { ...GOLD_HEADERS, Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
-  });
-  if (!home.ok) {
-    throw new Error(home.status === 403
-      ? '한국금거래소가 이 서버의 접속을 막았습니다 (HTTP 403)'
-      : '한국금거래소 HTTP ' + home.status);
-  }
-  const html = await home.text();
-  const token = (/<meta[^>]+name=["']csrf-token["'][^>]*content=["']([^"']+)/i.exec(html) || [])[1] || '';
-  const cookie = cookieLine(home);
-  const post = (path, body) => f(GOLD_BASE + path, {
-    method: 'POST',
-    body,
-    headers: {
-      ...GOLD_HEADERS,
-      Accept: 'application/json, text/javascript, */*; q=0.01',
-      'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-      'X-Requested-With': 'XMLHttpRequest',
-      Referer: GOLD_BASE + '/',
-      Origin: GOLD_BASE,
-      ...(token ? { 'X-CSRF-Token': token } : {}),
-      ...(cookie ? { Cookie: cookie } : {}),
-    },
-  });
+  const headers = { 'User-Agent': UA, Referer: NAVER_REFERER, Accept: 'application/json' };
+  const [res, hist] = await Promise.allSettled([
+    f(NAVER_GOLD, { headers }),
+    f(NAVER_GOLD + '/prices?page=1&pageSize=10', { headers }),
+  ]);
+  if (res.status !== 'fulfilled') throw res.reason;
+  if (!res.value.ok) throw new Error('네이버 국제 금 HTTP ' + res.value.status);
+  const gold = parseNaverGold(await res.value.json(), now);
+  if (!gold) throw new Error('네이버 응답에서 국제 금 시세를 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)');
 
-  // 목록 기간은 가장 짧게(1개월) — 매매기준가만 쓰므로 긴 목록을 받을 까닭이 없다
-  const chart = await post('/api/main/chart', 'domesicType=Au&internationalType=Au&domesticDt=1M&internationalDt=1M');
-  if (!chart.ok) throw new Error('한국금거래소 매매기준가 HTTP ' + chart.status);
-  const standard = parseGoldStandard((await chart.json()).standardPrice, now);
-  if (!standard) throw new Error('한국금거래소 응답에서 매매기준가를 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)');
-
-  let spot = [], spotError = null;
+  let daily = [], dailyError = null;
   try {
-    const main = await post('/api/main', '');
-    if (!main.ok) throw new Error('HTTP ' + main.status);
-    spot = parseGoldSpot((await main.json()).marketPriceList, now);
+    if (hist.status !== 'fulfilled') throw hist.reason;
+    if (!hist.value.ok) throw new Error('HTTP ' + hist.value.status);
+    daily = parseNaverGoldDaily(await hist.value.json()).slice(0, 5);
   } catch (e) {
-    spotError = String(e.message || e);
+    dailyError = String(e.message || e);
   }
-  return { standard, spot, spotError };
+  return { ...gold, daily, dailyError };
 }
