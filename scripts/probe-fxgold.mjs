@@ -45,6 +45,18 @@ async function raw(url, headers = { 'User-Agent': UA }, opt = {}) {
 }
 const line = (t) => console.log('\n' + '═'.repeat(78) + '\n▶ ' + t);
 
+/* ── 배포된 워커가 실제로 무엇을 내려 주는가 ── */
+line('배포된 /api/fxgold');
+{
+  const r = await raw('https://dokkaebi.lodostheory.workers.dev/api/fxgold?t=' + Date.now());
+  console.log(`  → ${r.status} · ${r.ctype} · ${r.ms}ms`);
+  try {
+    const j = JSON.parse(r.text);
+    console.log('  환율: ' + (j.fx.rows ? `${j.fx.rows.length}줄 · USD/KRW ${j.fx.rows[0].base} (${j.fx.rows[0].at})` : '실패 — ' + j.fx.error));
+    console.log('  금:   ' + (j.gold.standard ? `매매기준가 ${j.gold.standard.ask} USD/T.oz · 기준환율 ${j.gold.standard.rate} (${j.gold.standard.at}) · 실시간 ${j.gold.spot.length}줄` : '실패 — ' + j.gold.error));
+  } catch { console.log(r.text.slice(0, 500)); }
+}
+
 /* ── 지금 앱이 쓰는 그대로 받아 본다 (fxgold.js) ── */
 line('fxgold.js 로 지금 받아 보기');
 try {
