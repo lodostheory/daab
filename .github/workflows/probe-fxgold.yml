@@ -6,14 +6,6 @@ name: 진단 — 환율·금시세 출처
 
 on:
   workflow_dispatch:
-    inputs:
-      extra:
-        description: '추가로 받아 볼 주소 (공백 구분)'
-        required: false
-        default: ''
-  push:
-    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
-    paths: ['scripts/probe-fxgold.mjs', '.github/workflows/probe-fxgold.yml']
 
 permissions:
   contents: read
@@ -27,4 +19,4 @@ jobs:
         with:
           node-version: '20'
       - name: 두 곳 받아 보기
-        run: node scripts/probe-fxgold.mjs ${{ github.event.inputs.extra }}
+        run: node scripts/probe-fxgold.mjs

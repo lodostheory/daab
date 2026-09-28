@@ -48,6 +48,8 @@ node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalo
 | ③ 리밸런싱 | 보유 주수·현금 입력(현재가는 네이버에서만) → 이탈 감지 → **밴드를 벗어난 종목만** 담은 주문 지시서(추세 지표 참고 표시), 전일 대비 등락률, 장중 1분마다 자동 갱신 + 브라우저 알림 |
 | ④ 백테스트 | **기간 설정 → 실행**, 도깨비 vs 단순 보유 비교, 자산곡선·비중변화·밴드 민감도, 리밸런싱 이력(자산·증감액·직전 대비·비용률) |
 | 이론 설명 | 도깨비 이론과 한국 개별주 적용 시 유의사항 |
+| 📊 거래량 정보 | 유니버스 종목의 거래량·거래대금·외국인 순매수 순위 (그날 종가 기준) |
+| 💱 환율·금시세 | 한국무역보험공사 '환율 변동 정보' 표(KEB하나은행 매매기준율·현찰·송금) + 한국금거래소 국제시세 매매기준가·실시간 국제시세. 탭을 열어 둔 동안 1분마다 갱신 |
 
 ## 목표비중 0% — 전량 정리
 
@@ -573,6 +575,48 @@ GET /api/price?codes=005930,000660
     "errors": {} }
 ```
 
+### 환율·금시세 — `/api/fxgold`
+
+💱 **환율·금시세** 탭이 읽습니다. 두 원천 모두 브라우저에서 바로 부르면 CORS 에
+막히므로 워커가 대신 받고, 엣지에 **1분** 둡니다(`fxgold.js`).
+
+```
+GET /api/fxgold
+→ { "asOf": "...",
+    "fx":   { "source": "ksure-einfomax", "rows": [ { "pair": "USD/KRW", "base": 1358.1, "change": -0.9, … } ] },
+    "gold": { "source": "koreagoldx", "standard": { "ask": 4078.3, "rate": 1429.6, … }, "spot": [ … ] } }
+```
+
+한쪽이 실패해도 다른 쪽은 그대로 옵니다. 실패한 쪽에는 `rows`/`standard` 대신
+`error` 에 까닭이 적힙니다.
+
+**환율 — 무역보험공사 화면의 원천을 직접 받습니다.** `ksure.or.kr/rh-fx/cntnts/i-504/web.do`
+페이지에는 표가 없고, 연합인포맥스가 만든 iframe(KEB하나은행 고시 매매기준율)을 띄울 뿐입니다.
+그 iframe 은 socket.io 로 값을 받지만, 같은 서버가 HTTP 로 한 번에 주는 길이 있어 그것을 씁니다
+(`POST ksureapi.einfomax.co.kr/requestsubject`). 러너에서 받아 보고 확인한 것:
+
+| 사실 | 이 앱이 하는 일 |
+|---|---|
+| `Referer` 없이 부르면 **200 에 빈 배열**을 준다 (오류가 아니라 빈 값) | Referer 를 보내고, 빈 배열도 실패로 친다 |
+| USD/JPY·EUR/USD·USD/CNY 는 **2024-03-28 에서 멈춰 있다** (원본 화면도 날짜 없이 같은 값) | 흐리게 두고 '2024-03-28 이후 멈춤' 을 적는다. 제목 옆 고시 시각에 섞지 않는다 |
+| 엔화는 100엔당 원 | 단위를 칸에 적는다 |
+| 전일 대비의 방향 기준은 `DIFFSIGN`(2 상승·5 하락) | DIFF 부호와 어긋나면 DIFFSIGN 을 믿는다 |
+
+**금 — 한국금거래소 첫 화면의 '매매기준가'.** 국제기준시세(`mp_ask`, USD/T.oz)와
+기준환율(`exchange_rate`, KRW/USD)은 `POST /api/main/chart` 의 `standardPrice` 가,
+실시간 국제시세(금·은·백금·팔라듐 Bid/Ask)는 `POST /api/main` 이 채웁니다. 사이트의
+jQuery 가 모든 요청에 `X-CSRF-Token`(첫 화면 `<meta name="csrf-token">`)을 붙이므로,
+워커도 첫 화면을 한 번 받아 토큰과 세션 쿠키를 얻은 뒤 POST 합니다.
+
+> ⚠ **한국금거래소는 해외 서버의 접속을 막습니다.** GitHub 러너(미국)에서는 모든 주소가
+> 403(`server: awselb/2.0`)이었고, 머리말을 브라우저처럼 갖춰도 같았습니다. 그래서 응답 모양은
+> web.archive.org 에 남은 보관본(2025-10-13)으로 확인했습니다. 배포된 워커(Cloudflare)에서
+> 받아지는지는 배포 뒤 화면에서 확인해야 합니다. 막히면 값을 지어내지 않고
+> **"한국금거래소가 이 서버의 접속을 막았습니다 (HTTP 403)"** 를 그대로 적고, 환율은 그대로 보입니다.
+
+원천의 모양이 바뀌었는지 다시 보려면 `.github/workflows/probe-fxgold.yml` 을 손으로 돌립니다(읽기만 하고
+아무것도 커밋하지 않습니다). 실제 원문은 `scripts/fixtures/` 에 있고 `scripts/test-fxgold.mjs` 가 그것으로 검증합니다.
+
 ### 전일 대비 등락률
 
 보유 현황 표의 `현재가(원)` 과 `평가금액` 사이에 있습니다. 한국 관행대로
@@ -788,8 +832,11 @@ scripts/
   test-indicators.mjs   이동평균·정배열·골든크로스·20일선 반등 검증
   test-notify.mjs       알림 스크립트 검증 테스트
   probe-realtime.mjs    네이버 응답 형태 진단 (네트워크 되는 곳에서 수동 실행)
+  probe-fxgold.mjs      환율·금시세 원천 진단 (러너에서 수동 실행)
+  test-fxgold.mjs       환율·금시세 파서와 /api/fxgold 검증
   fixtures/             실제로 받은 응답 원문 (테스트가 이 파일로 검증한다)
-worker.js               정적 자산 + /api/price 네이버 시세 프록시
+worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/fxgold
+fxgold.js               환율(무역보험공사 원천)·금 국제시세(한국금거래소) 받아 읽기
 ```
 
 배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
@@ -802,6 +849,7 @@ node scripts/test-engine.mjs   # 백테스트·켈리 엔진
 node scripts/test-volume.mjs   # 거래량·외국인 순위 (없는 값을 0 으로 치지 않는가)
 node scripts/test-collect.mjs  # 수집할 때인가 (겹쳐 떠도 헛돌지 않는가·그날 종가를 놓치지 않는가)
 node scripts/test-worker.mjs   # 시세 프록시 (네이버 응답을 흉내낸 fetch 주입)
+node scripts/test-fxgold.mjs   # 환율·금시세 (실제 원문 픽스처 · 한쪽이 막혀도 다른 쪽은 오는가)
 node scripts/test-market.mjs   # 장 시간 판정 (UTC→KST 변환, 개장/마감 경계, 주말)
 node scripts/test-notify.mjs   # 텔레그램 알림 (설정 파싱·중복 억제·메시지·전송 실패)
 ```

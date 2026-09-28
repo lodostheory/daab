@@ -31,6 +31,8 @@
  * 사용법: node scripts/probe-fxgold.mjs
  */
 
+import { fetchFx, fetchGold } from '../fxgold.js';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
 
 async function raw(url, headers = { 'User-Agent': UA }, opt = {}) {
@@ -42,6 +44,17 @@ async function raw(url, headers = { 'User-Agent': UA }, opt = {}) {
   } catch (e) { return { status: 0, text: String(e && (e.cause && e.cause.message || e.message)), ms: Date.now() - t0 }; }
 }
 const line = (t) => console.log('\n' + '═'.repeat(78) + '\n▶ ' + t);
+
+/* ── 지금 앱이 쓰는 그대로 받아 본다 (fxgold.js) ── */
+line('fxgold.js 로 지금 받아 보기');
+try {
+  for (const r of await fetchFx()) console.log(`  ${r.pair.padEnd(8)} ${String(r.base).padStart(12)}  ${r.change}  ${r.at}${r.stale ? '  (멈춤)' : ''}`);
+} catch (e) { console.log('  환율 실패: ' + e.message); }
+try {
+  const g = await fetchGold();
+  console.log(`  금 매매기준가 ${g.standard.ask} USD/T.oz · 기준환율 ${g.standard.rate} · ${g.standard.at}`);
+  for (const r of g.spot) console.log(`  ${r.name} Bid ${r.bid} Ask ${r.ask}`);
+} catch (e) { console.log('  금 실패: ' + e.message + ' — 아래 보관본으로 모양만 확인한다'); }
 
 /* ── 금: 매매기준가 원문과 CSRF 여부 ── */
 const AR = (ts, u) => `http://web.archive.org/web/${ts}id_/${u}`;
