@@ -6,9 +6,6 @@ name: 진단 — 환율·금시세 출처
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
-    paths: ['scripts/probe-fxgold.mjs']
 
 permissions:
   contents: read
