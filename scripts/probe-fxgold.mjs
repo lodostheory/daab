@@ -141,15 +141,21 @@ for (const u of ['https://www.koreagoldx.co.kr/', 'https://koreagoldx.co.kr/', '
 console.log('\n' + '═'.repeat(78) + '\n▶ 연합인포맥스 iframe');
 const EI = 'https://ksureapi.einfomax.co.kr/v2/datafeed/ksure/';
 const eiHeaders = { 'User-Agent': UA, Referer: 'https://www.ksure.or.kr/rh-fx/cntnts/i-504/web.do', 'Accept-Language': 'ko-KR,ko;q=0.9' };
-const seen = new Set();
-for (const page of ['exchange1.html', 'exchange3.html?data=USDKRW']) {
-  const r = await raw(EI + page, eiHeaders);
-  console.log(`\n  ${page} → ${r.status} · ${r.ctype} · ${r.text.length}자\n` + r.text.slice(0, 14000));
-  for (const m of r.text.matchAll(/<script[^>]*src=["']([^"']+)/gi)) seen.add(new URL(m[1], EI + page).href);
+const scriptsSeen = new Set();
+{
+  const r = await raw(EI + 'exchange1.html', eiHeaders);
+  // 스크립트·스타일을 빼고 본문 뼈대만
+  const body = r.text.replace(/<style[\s\S]*?<\/style>/gi, '').replace(/\n\s*\n/g, '\n');
+  console.log(`\n  exchange1.html → ${r.status} · ${r.text.length}자\n` + body.slice(0, 9000));
+  for (const m of r.text.matchAll(/<script[^>]*src=["']([^"']+)/gi)) scriptsSeen.add(new URL(m[1], EI + 'exchange1.html').href);
 }
-for (const js of seen) {
-  if (/jquery|bootstrap|highcharts|amcharts|chart\.js|lodash/i.test(js)) { console.log(`\n  (라이브러리 건너뜀) ${js}`); continue; }
+console.log('\n  [registCurr 와 주소 문자열을 찾는다]');
+for (const js of scriptsSeen) {
+  if (/highstock|exporting|jquery-ui|jqGrid|jquery-?\d|jquery\.min/i.test(js)) continue;
   const r = await raw(js, eiHeaders);
-  console.log(`\n  스크립트 ${js} → ${r.status} ${r.text.length}자`);
-  console.log(r.text.slice(0, 6000));
+  const hits = [...r.text.matchAll(/[^\n]*(?:registCurr|WebSocket|io\(|io\.connect|wss?:\/\/|https?:\/\/|\.do\b|\.json|\.jsp|ajax|getJSON|\$\.get|\$\.post|url\s*:)[^\n]*/gi)].map((m) => m[0].trim());
+  console.log(`\n  ${js} → ${r.status} ${r.text.length}자 · 걸린 줄 ${hits.length}`);
+  hits.slice(0, 60).forEach((h) => console.log('     ' + h.slice(0, 300)));
+  const k = r.text.indexOf('function registCurr');
+  if (k >= 0) console.log('\n  ── registCurr 본문\n' + r.text.slice(Math.max(0, k - 2500), k + 5000));
 }
