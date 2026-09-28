@@ -688,7 +688,7 @@ function setupTabs() {
     b.addEventListener('click', () => {
       document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
       b.classList.add('on');
-      ['port', 'back', 'signal', 'kelly', 'about', 'vol', 'short', 'shortlog'].forEach((t) => {
+      ['port', 'back', 'signal', 'kelly', 'about', 'vol', 'fx', 'short', 'shortlog'].forEach((t) => {
         $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
       });
       // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
@@ -701,6 +701,7 @@ function setupTabs() {
       if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
       if (b.dataset.tab === 'shortlog') renderShortLog();
       if (b.dataset.tab === 'vol') renderVolume();
+      if (b.dataset.tab === 'fx') loadFxGold();
     });
   });
 }
@@ -2514,6 +2515,159 @@ async function renderVolume() {
   }).join('') || '<tr><td colspan="9" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
 }
 
+/* ─────────────────── 환율·금시세 (/api/fxgold) ─────────────────── */
+/*
+ * 환율은 무역보험공사 화면의 원천(연합인포맥스 · KEB하나은행 고시)에서, 금은
+ * 한국금거래소 첫 화면의 매매기준가에서 온다. 둘 다 브라우저에서 바로 부르면 CORS
+ * 에 막혀 워커(/api/fxgold)가 대신 받는다. 워커가 1분 캐시를 두므로 여기서도 1분
+ * 넘게 자주 부르지 않는다.
+ *
+ * 탭이 보이는 동안만 다시 받는다. 다른 탭에 있거나 창을 내려 두었을 때 원천을
+ * 부를 까닭이 없다.
+ */
+const FX_REFRESH_MS = 60 * 1000;
+/** 원천이 준 글자(오류 문구 등)를 그대로 innerHTML 에 넣지 않는다 */
+const escapeHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let fxTimer = null;
+let fxLoading = false;
+
+const fxShown = () => !$('tab-fx').classList.contains('hide') && !document.hidden;
+
+function setupFxGold() {
+  $('fxRefresh').addEventListener('click', () => loadFxGold(true));
+  document.addEventListener('visibilitychange', () => { if (fxShown()) loadFxGold(); });
+}
+
+/** 소수 자리: 원화 환율 2자리, 교차 환율은 원천이 준 대로(최대 4자리) */
+function fxNum(v, pair) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '-';
+  const d = /KRW$/.test(pair) ? 2 : 4;
+  return v.toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d });
+}
+const usd2 = (v) => (v === null || v === undefined || !Number.isFinite(v)) ? '-'
+  : v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function fxSigned(v, fmt) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '<span class="dim">-</span>';
+  const cls = v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim';
+  const arrow = v > 0 ? '▲ ' : v < 0 ? '▼ ' : '';
+  return `<span class="${cls}">${arrow}${fmt(Math.abs(v))}</span>`;
+}
+const fxPct = (v) => (v === null || v === undefined || !Number.isFinite(v)) ? '<span class="dim">-</span>'
+  : `<span class="${v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim'}">${v > 0 ? '+' : ''}${v.toFixed(2)}%</span>`;
+/** '2026-09-28T13:53:03+09:00' → '2026-09-28 13:53' (한국 시각 그대로) */
+const kstText = (iso) => (iso ? String(iso).slice(0, 16).replace('T', ' ') : '-');
+
+async function loadFxGold(force = false) {
+  clearTimeout(fxTimer);
+  if (fxLoading) return;
+  fxLoading = true;
+  if (force) $('fxAsOf').textContent = '받는 중…';
+  try {
+    const res = await fetch('./api/fxgold', { cache: force ? 'reload' : 'no-cache' });
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    renderFxGold(await res.json());
+  } catch (e) {
+    // 단일 파일로 열었거나 워커가 없는 곳 — 받을 길이 없다고 말한다
+    renderFxGold({
+      fx: { error: `환율을 받지 못했습니다 (${e.message}) — 배포된 주소에서만 됩니다.` },
+      gold: { error: '금시세를 받지 못했습니다 — 배포된 주소에서만 됩니다.' },
+    });
+  } finally {
+    fxLoading = false;
+    if (fxShown()) fxTimer = setTimeout(() => { if (fxShown()) loadFxGold(); }, FX_REFRESH_MS);
+  }
+}
+
+function renderFxGold(data) {
+  const fx = (data && data.fx) || {};
+  const gold = (data && data.gold) || {};
+
+  /* ── 환율 ── */
+  const tb = $('fxTable').querySelector('tbody');
+  if (!fx.rows || !fx.rows.length) {
+    $('fxAsOf').textContent = '';
+    tb.innerHTML = `<tr><td colspan="8" class="neg l" style="font-weight:500">${escapeHtml(fx.error || '환율을 받지 못했습니다')}</td></tr>`;
+  } else {
+    /*
+     * 제목 옆 시각은 '살아 있는' 줄(멈추지 않은 것) 가운데 가장 늦은 고시로 적는다.
+     * 멈춘 교차 환율의 2024년 시각이 섞여 들면 표 전체가 오래된 것처럼 읽힌다.
+     */
+    const live = fx.rows.filter((r) => !r.stale);
+    const latest = live.reduce((a, r) => (!a || (r.at && r.at > a.at) ? r : a), null);
+    $('fxAsOf').textContent = latest
+      ? `${kstText(latest.at)} 고시${latest.round ? ` · ${latest.round}회차` : ''}`
+      : '';
+    tb.innerHTML = fx.rows.map((r) => {
+      const n = (v) => fxNum(v, r.pair);
+      const stale = r.stale
+        ? `<div class="fx-note" title="원천 자료가 이 시각 이후 갱신되지 않았습니다">${kstText(r.at).slice(0, 10)} 이후 멈춤</div>`
+        : '';
+      const tip = [
+        `${r.name} (${r.unit} 기준)`,
+        r.open ? `시가 ${n(r.open)} · 고가 ${n(r.high)} · 저가 ${n(r.low)}` : null,
+        r.cashBuy ? `현찰 살 때 ${n(r.cashBuy)} · 팔 때 ${n(r.cashSell)}` : null,
+        r.sendRate ? `송금 보낼 때 ${n(r.sendRate)} · 받을 때 ${n(r.receiveRate)}` : null,
+        `고시 ${kstText(r.at)}`,
+      ].filter(Boolean).join('\n');
+      return `<tr${r.stale ? ' class="stale"' : ''} title="${escapeHtml(tip)}">`
+        + `<td class="l"><b>${r.pair}</b><div class="dim" style="font-size:11px">${r.name} · ${r.unit}</div>${stale}</td>`
+        + `<td><b>${n(r.base)}</b></td>`
+        + `<td>${fxSigned(r.change, n)}<span class="fx-sub fxr2">${fxPct(r.ratio)}</span></td>`
+        + `<td class="fxr">${fxPct(r.ratio)}</td>`
+        + ['cashBuy', 'cashSell', 'sendRate', 'receiveRate']
+          .map((k) => `<td class="fxx">${r[k] ? n(r[k]) : '<span class="dim">-</span>'}</td>`).join('')
+        + '</tr>';
+    }).join('');
+  }
+
+  /* ── 금 매매기준가 ── */
+  const sd = gold.standard;
+  if (!sd) {
+    $('goldAsOf').textContent = '';
+    $('goldStd').innerHTML = `<div class="metric" style="grid-column:1/-1"><div class="k">매매기준가</div>`
+      + `<div class="d neg" style="font-size:13px;font-weight:500;margin-top:4px">${escapeHtml(gold.error || '금시세를 받지 못했습니다')}</div></div>`;
+  } else {
+    $('goldAsOf').innerHTML = `고시시간 ${kstText(sd.at)}`
+      + (sd.stale ? ' <span class="fx-note">· 오래된 고시입니다</span>' : '');
+    $('goldStd').innerHTML = [
+      {
+        k: `국제기준시세 · ${sd.name} (USD/T.oz)`, hl: true,
+        v: usd2(sd.ask),
+        d: `전일 대비 ${fxSigned(sd.askChange, usd2)} ${sd.askRatio === null ? '' : fxPct(sd.askRatio)}`,
+      },
+      {
+        k: '기준환율 (KRW/USD)',
+        v: sd.rate ? usd2(sd.rate) : '-',
+        d: `전일 대비 ${fxSigned(sd.rateChange, usd2)}`,
+      },
+    ].map((c) => `<div class="metric${c.hl ? ' hl' : ''}"><div class="k">${c.k}</div>`
+      + `<div class="v">${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+  }
+
+  /* ── 실시간 국제시세 ── */
+  const st = $('spotTable').querySelector('tbody');
+  const spot = gold.spot || [];
+  if (!spot.length) {
+    const why = gold.spotError || gold.error || '실시간 국제시세를 받지 못했습니다';
+    st.innerHTML = `<tr><td colspan="4" class="dim l">${escapeHtml(why)}</td></tr>`;
+  } else {
+    /*
+     * 등락은 매수(Bid) 기준으로 한 칸에 적는다. 한국금거래소 화면은 Bid·Ask 등락을
+     * 따로 보이지만 둘은 거의 같고(팔라듐처럼 다를 때만 조금 다르다), 칸을 둘 두면
+     * 폰에서 표가 폭을 넘는다. 매도 쪽 등락은 줄을 짚으면 뜬다.
+     */
+    st.innerHTML = spot.map((r) => {
+      const tip = `매수(Bid) ${usd2(r.bid)} · 전일 대비 ${r.bidChange === null ? '-' : r.bidChange.toFixed(2)} (${r.bidRatio === null ? '-' : r.bidRatio.toFixed(2) + '%'})\n`
+        + `매도(Ask) ${usd2(r.ask)} · 전일 대비 ${r.askChange === null ? '-' : r.askChange.toFixed(2)} (${r.askRatio === null ? '-' : r.askRatio.toFixed(2) + '%'})\n`
+        + `시각 ${kstText(r.at)}`;
+      return `<tr${r.stale ? ' class="stale"' : ''} title="${escapeHtml(tip)}">`
+        + `<td class="l"><b>${r.name}</b><div class="dim" style="font-size:11px">${r.eng}</div></td>`
+        + `<td><b>${usd2(r.bid)}</b></td><td>${usd2(r.ask)}</td>`
+        + `<td>${fxSigned(r.bidChange, usd2)}<span class="fx-sub">${fxPct(r.bidRatio)}</span></td></tr>`;
+    }).join('');
+  }
+}
+
 function setupVolume() {
   for (const id of ['volSort', 'volCount']) {
     const el = $(id);
@@ -3028,6 +3182,7 @@ async function init() {
   setupShort();
   setupShortLog();
   setupVolume();
+  setupFxGold();
   renderShort();
   renderShortLog();
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다

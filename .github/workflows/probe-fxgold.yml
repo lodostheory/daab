@@ -1,0 +1,22 @@
+name: 진단 — 환율·금시세 출처
+
+# 무역보험공사 환율표와 한국금거래소 국제시세가 어떤 모양으로 오는지 로그로만
+# 보여 준다. 아무것도 커밋하지 않는다. 앱을 만드는 컨테이너에서는 두 곳 모두
+# 막혀 있어, 러너에서 받아 보고 정한다.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 두 곳 받아 보기
+        run: node scripts/probe-fxgold.mjs

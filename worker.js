@@ -6,6 +6,7 @@
  * 돌려주는 경로를 하나 붙인다.
  *
  *   GET /api/price?codes=005930,000660
+ *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 금 국제시세(한국금거래소)
  *
  * 나머지 요청은 전부 기존처럼 정적 자산으로 넘어간다.
  * (assets 가 먼저 매칭되므로 이 스크립트는 /api/* 처럼 자산이 없는 경로에서만 돈다)
@@ -13,6 +14,8 @@
  * 일별 종가는 여전히 GitHub Actions 가 매 거래일 받아 커밋한다. 이 경로는
  * '지금 이 순간의 가격'만 담당한다.
  */
+
+import { fetchFx, fetchGold } from './fxgold.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
 const MAX_CODES = 30;
@@ -193,14 +196,46 @@ export async function collectPrices(codes, f = fetch) {
   return { asOf: new Date().toISOString(), source, prices, errors };
 }
 
-const json = (body, status = 200) => new Response(JSON.stringify(body), {
+/*
+ * 환율·금시세는 1분만 둔다. 환율은 몇 분마다 새로 고시되고(하루 350회 남짓),
+ * 금 국제시세도 그만큼 움직인다. 누가 탭을 열어 두어도 원천을 1분에 한 번 넘게
+ * 부르지 않는다.
+ */
+const FXGOLD_CACHE_SECONDS = 60;
+/** 원천 하나가 늘어져도 화면 전체가 기다리지 않도록 */
+const FXGOLD_TIMEOUT_MS = 9000;
+
+const withTimeout = (f, ms) => (u, o = {}) => f(u, {
+  ...o, signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined,
+});
+
+/**
+ * 환율과 금을 따로 받는다. 한쪽이 막혀도 다른 쪽은 보여 준다 — 금거래소는
+ * 해외 서버의 접속을 막는 곳이라 실패할 수 있고, 그렇다고 환율까지 비울 까닭이 없다.
+ */
+export async function collectFxGold(f = fetch, now = Date.now()) {
+  const tf = withTimeout(f, FXGOLD_TIMEOUT_MS);
+  const [fx, gold] = await Promise.allSettled([fetchFx(tf, now), fetchGold(tf, now)]);
+  const why = (r) => String((r.reason && (r.reason.name === 'TimeoutError' ? '응답이 너무 늦습니다' : r.reason.message)) || r.reason);
+  return {
+    asOf: new Date(now).toISOString(),
+    fx: fx.status === 'fulfilled'
+      ? { source: 'ksure-einfomax', rows: fx.value }
+      : { source: 'ksure-einfomax', error: why(fx) },
+    gold: gold.status === 'fulfilled'
+      ? { source: 'koreagoldx', ...gold.value }
+      : { source: 'koreagoldx', error: why(gold) },
+  };
+}
+
+const json = (body, status = 200, maxAge = CACHE_SECONDS) => new Response(JSON.stringify(body), {
   status,
   headers: {
     'content-type': 'application/json; charset=utf-8',
     // 배포된 페이지와 같은 출처라 CORS 가 필수는 아니지만,
     // 로컬 개발이나 단일 파일 버전에서도 쓸 수 있게 열어 둔다.
     'access-control-allow-origin': '*',
-    'cache-control': `public, max-age=${CACHE_SECONDS}`,
+    'cache-control': `public, max-age=${maxAge}`,
   },
 });
 
@@ -231,6 +266,20 @@ export default {
 
       const res = json(payload);
       if (Object.keys(payload.prices).length) ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
+    }
+
+    if (url.pathname === '/api/fxgold') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const key = new Request(`${url.origin}/api/fxgold`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+
+      const payload = await collectFxGold();
+      const res = json(payload, 200, FXGOLD_CACHE_SECONDS);
+      // 둘 다 실패한 응답은 두지 않는다 — 다음 사람이 곧바로 다시 받아 보게.
+      if (payload.fx.rows || payload.gold.standard) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }
 
