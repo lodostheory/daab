@@ -81,9 +81,58 @@ for (const t of TARGETS) {
     let idx = body.indexOf(k), n = 0;
     while (idx >= 0 && n < 3) { console.log(`   «${k}» …${body.slice(Math.max(0, idx - 120), idx + 240)}…`); idx = body.indexOf(k, idx + k.length); n++; }
   }
+  const frames = [...r.text.matchAll(/<(?:iframe|embed|object)[^>]*>/gi)].map((m) => m[0]);
+  console.log(`\n  [iframe ${frames.length}개]`);
+  frames.forEach((f) => console.log('     ' + f));
+  // 본문 영역: 메뉴를 건너뛰고 '만족도' 앞까지
+  const c0 = Math.max(r.text.lastIndexOf('<div id="contents"'), r.text.indexOf('id="container"'), r.text.indexOf('class="contents'));
+  const c1 = r.text.indexOf('만족하십니까');
+  if (c0 >= 0) console.log(`\n  [본문 영역 원문 ${c0}~${c1}]\n` + r.text.slice(c0, c1 > c0 ? Math.min(c1, c0 + 12000) : c0 + 12000));
   console.log('\n  [HTML 원문 중 열쇠말 주변]');
   for (const k of t.keys.slice(0, 4)) {
     const idx = r.text.indexOf(k);
     if (idx >= 0) console.log(`   «${k}»\n${r.text.slice(Math.max(0, idx - 600), idx + 1200)}\n`);
   }
+}
+
+/* ── 2차: 표를 채우는 스크립트와 금거래소 우회 ───────────────────────── */
+const BROWSER = {
+  'User-Agent': UA,
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.8',
+  'Accept-Encoding': 'gzip, deflate, br',
+  'Sec-Fetch-Dest': 'document', 'Sec-Fetch-Mode': 'navigate', 'Sec-Fetch-Site': 'none', 'Upgrade-Insecure-Requests': '1',
+};
+async function raw(url, headers = BROWSER) {
+  try {
+    const res = await fetch(url, { headers, redirect: 'follow' });
+    const t = await res.text();
+    return { status: res.status, ctype: res.headers.get('content-type'), server: res.headers.get('server'), text: t };
+  } catch (e) { return { status: 0, text: String(e && (e.cause && e.cause.message || e.message)) }; }
+}
+console.log('\n' + '═'.repeat(78) + '\n▶ 무역보험공사 스크립트 속 데이터 주소');
+for (const js of ['/asset/rh-fx/js/ui.js', '/asset/rh-fx/js/ajaxWrapper.js']) {
+  const r = await raw('https://www.ksure.or.kr' + js, { 'User-Agent': UA });
+  console.log(`  ${js} → ${r.status} ${r.text.length}자`);
+  for (const m of r.text.matchAll(/[^\n]*(?:exch|rate|환율|\.do|url)[^\n]*/gi)) console.log('     ' + m[0].trim().slice(0, 220));
+}
+for (const u of ['https://www.ksure.or.kr/rh-fx/cntnts/i-768/web.do']) {
+  const r = await raw(u);
+  console.log(`\n  ${u} → ${r.status} ${r.text.length}자`);
+  const c0 = r.text.indexOf('id="contents"'); const c1 = r.text.indexOf('만족하십니까');
+  console.log(r.text.slice(c0 >= 0 ? c0 : 0, c1 > c0 ? Math.min(c1, c0 + 8000) : c0 + 8000));
+  for (const m of r.text.matchAll(/<(?:iframe|embed)[^>]*>/gi)) console.log('   iframe: ' + m[0]);
+}
+
+console.log('\n' + '═'.repeat(78) + '\n▶ 한국금거래소 — 머리말을 브라우저처럼 갖춰 다시');
+for (const u of ['https://www.koreagoldx.co.kr/', 'https://koreagoldx.co.kr/', 'http://www.koreagoldx.co.kr/',
+  'https://www.koreagoldx.co.kr/robots.txt', 'https://m.koreagoldx.co.kr/']) {
+  const r = await raw(u);
+  console.log(`  ${u} → ${r.status} · ${r.ctype} · server ${r.server} · ${r.text.length}자`);
+  if (r.status === 200) {
+    console.log('   스크립트: ' + [...r.text.matchAll(/<script[^>]*src=["']([^"']+)/gi)].map((m) => m[1]).join(' '));
+    const k = r.text.search(/국제|매매기준/);
+    if (k >= 0) console.log(r.text.slice(Math.max(0, k - 1500), k + 2500));
+    for (const m of r.text.matchAll(/["'`]([^"'`\s]*(?:api|\.json|\.php|ajax)[^"'`\s]*)["'`]/gi)) console.log('   주소: ' + m[1]);
+  } else console.log('   ' + r.text.slice(0, 200).replace(/\s+/g, ' '));
 }
