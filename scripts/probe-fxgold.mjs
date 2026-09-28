@@ -43,39 +43,32 @@ async function raw(url, headers = { 'User-Agent': UA }, opt = {}) {
 }
 const line = (t) => console.log('\n' + '═'.repeat(78) + '\n▶ ' + t);
 
-/* ── 금: '매매기준가' 를 채우는 코드와 국제거래기준시세 페이지 ── */
+/* ── 금: 매매기준가 원문과 CSRF 여부 ── */
 const AR = (ts, u) => `http://web.archive.org/web/${ts}id_/${u}`;
-line('보관본 첫 화면 — todaypricetime / main_market_standard 를 채우는 코드');
-{
-  const r = await raw(AR('20260611124303', 'https://www.koreagoldx.co.kr/'));
-  const scripts = [...r.text.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]);
-  for (const sc of scripts) {
-    for (const key of ['todaypricetime', 'main_market_standard', 'mainCompare', 'api/main/chart']) {
-      let k = sc.indexOf(key);
-      while (k >= 0) { console.log(`── «${key}» 주변\n` + sc.slice(Math.max(0, k - 2500), k + 2500)); k = sc.indexOf(key, k + 5000); }
-    }
-  }
-}
-line('보관본 /price/global (국제거래기준시세) — 본문과 스크립트');
-{
-  const r = await raw(AR('20251110222738', 'https://koreagoldx.co.kr/price/global'));
-  const b0 = r.text.indexOf('<body');
-  const body = r.text.slice(b0).replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<svg[\s\S]*?<\/svg>/gi, '').replace(/\n\s*\n+/g, '\n');
-  // 머리·꼬리(메뉴·푸터)는 건너뛰고 본문 가운데를 보인다
-  const c = Math.max(body.indexOf('국제'), 0);
-  console.log(body.slice(Math.max(0, c - 1500), c + 9000));
-  const scripts = [...r.text.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]).filter((x) => /ajax|url\s*:|fetch|api\//i.test(x));
-  for (const sc of scripts) console.log('── 인라인 스크립트 (' + sc.length + '자)\n' + sc.slice(0, 9000));
-}
-line('보관본 /api/main/chart 응답 모양');
+line('보관본 /api/main/chart — standardPrice 원문');
 {
   const r = await raw(AR('20251013085003', 'https://www.koreagoldx.co.kr/api/main/chart'));
-  let j = null; try { j = JSON.parse(r.text); } catch {}
-  const shape = (o, d = 0) => Array.isArray(o) ? `[${o.length}] ` + (o.length ? shape(o[0], d + 1) : '') : (o && typeof o === 'object') ? '{' + Object.keys(o).map((k) => k + ':' + (d < 3 ? shape(o[k], d + 1) : '…')).join(', ') + '}' : typeof o;
-  console.log(j ? shape(j) : r.text.slice(0, 1500));
+  const j = JSON.parse(r.text);
+  console.log('@@STANDARD@@' + JSON.stringify(j.standardPrice) + '@@END@@');
+  console.log('@@DIFF@@' + JSON.stringify(j.diff) + '@@END@@');
+  console.log('internationalList 마지막 3개: ' + JSON.stringify(j.internationalList.slice(-3)));
+  console.log('domesticList 마지막 2개: ' + JSON.stringify(j.domesticList.slice(-2)));
 }
-line('CDX — 보관된 api 주소 전체');
-for (const q of ['koreagoldx.co.kr/*', 'www.koreagoldx.co.kr/*']) {
-  const r = await raw(`http://web.archive.org/cdx/search/cdx?url=${encodeURIComponent(q)}&output=json&limit=400&filter=mimetype:application/json&collapse=urlkey`);
-  console.log(`  ${q} → ${r.status}\n` + r.text.slice(0, 6000));
+line('보관본 /api/main — 원문');
+{
+  const r = await raw(AR('20251013085003', 'https://www.koreagoldx.co.kr/api/main'));
+  console.log('@@MAIN@@' + r.text + '@@END@@');
+}
+line('보관본 첫 화면 — getChart 의 요청 모양, 라디오 기본값, CSRF');
+{
+  const r = await raw(AR('20260611124303', 'https://www.koreagoldx.co.kr/'));
+  for (const key of ['getChart(){', 'name="mainGraphType"', 'name="mainDomesticGraphDt"', 'csrf', 'ajaxSetup', 'beforeSend']) {
+    let k = r.text.indexOf(key), n = 0;
+    while (k >= 0 && n < 3) { console.log(`── «${key}»\n` + r.text.slice(Math.max(0, k - 300), k + (key === 'getChart(){' ? 1800 : 500))); k = r.text.indexOf(key, k + 1); n++; }
+  }
+  for (const js of ['/assets/front/moment/js/gd_common.js', '/assets/common/js/common.js', '/assets/front/moment/js/gd_ui.js']) {
+    const a = await raw(AR('2026', 'https://www.koreagoldx.co.kr' + js));
+    const hits = [...a.text.matchAll(/[^\n]*(?:csrf|ajaxSetup|X-CSRF|beforeSend)[^\n]*/gi)].map((m) => m[0].trim());
+    console.log(`  ${js} → ${a.status} · ${hits.length}줄`); hits.slice(0, 20).forEach((h) => console.log('     ' + h.slice(0, 300)));
+  }
 }
