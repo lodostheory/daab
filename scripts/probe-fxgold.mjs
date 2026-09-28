@@ -136,3 +136,20 @@ for (const u of ['https://www.koreagoldx.co.kr/', 'https://koreagoldx.co.kr/', '
     for (const m of r.text.matchAll(/["'`]([^"'`\s]*(?:api|\.json|\.php|ajax)[^"'`\s]*)["'`]/gi)) console.log('   주소: ' + m[1]);
   } else console.log('   ' + r.text.slice(0, 200).replace(/\s+/g, ' '));
 }
+
+/* ── 3차: 무역보험공사 표의 실제 출처(연합인포맥스 iframe) ───────────────── */
+console.log('\n' + '═'.repeat(78) + '\n▶ 연합인포맥스 iframe');
+const EI = 'https://ksureapi.einfomax.co.kr/v2/datafeed/ksure/';
+const eiHeaders = { 'User-Agent': UA, Referer: 'https://www.ksure.or.kr/rh-fx/cntnts/i-504/web.do', 'Accept-Language': 'ko-KR,ko;q=0.9' };
+const seen = new Set();
+for (const page of ['exchange1.html', 'exchange3.html?data=USDKRW']) {
+  const r = await raw(EI + page, eiHeaders);
+  console.log(`\n  ${page} → ${r.status} · ${r.ctype} · ${r.text.length}자\n` + r.text.slice(0, 14000));
+  for (const m of r.text.matchAll(/<script[^>]*src=["']([^"']+)/gi)) seen.add(new URL(m[1], EI + page).href);
+}
+for (const js of seen) {
+  if (/jquery|bootstrap|highcharts|amcharts|chart\.js|lodash/i.test(js)) { console.log(`\n  (라이브러리 건너뜀) ${js}`); continue; }
+  const r = await raw(js, eiHeaders);
+  console.log(`\n  스크립트 ${js} → ${r.status} ${r.text.length}자`);
+  console.log(r.text.slice(0, 6000));
+}
