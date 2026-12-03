@@ -1,0 +1,26 @@
+name: 진단 — 멈춘 시세 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-stale.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'
+          for c in 046070 069500; do
+            echo "=== realtime $c"
+            curl -s -A "$UA" "https://polling.finance.naver.com/api/realtime/domestic/stock/$c" | python3 -c "import json,sys;d=json.load(sys.stdin)['datas'][0];print({k:d.get(k) for k in ['itemCode','stockName','closePrice','tradeStopType','tradableStatus','tradableStatusCode','tradableStatusUpdatedAt','marketStatus','localTradedAt']})"
+            echo "=== siseJson $c 20260910~20261203"
+            curl -s -A "$UA" "https://api.finance.naver.com/siseJson.naver?symbol=$c&requestType=1&startTime=20260910&endTime=20261203&timeframe=day" | tr -d '\n\t' | head -c 900; echo
+            echo "=== m.stock basic $c"
+            curl -s -A "$UA" "https://m.stock.naver.com/api/stock/$c/basic" | head -c 1500; echo
+          done
+          echo "=== marketValue KOSDAQ: 046070 이 목록에 있나"
+          for p in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+            curl -s -A "$UA" -e https://m.stock.naver.com/domestic/capitalization/KOSDAQ "https://m.stock.naver.com/api/stocks/marketValue/KOSDAQ?page=$p&pageSize=100" | python3 -c "
+          import json,sys
+          for r in json.load(sys.stdin).get('stocks',[]):
+            if r.get('itemCode')=='046070': print('page $p', json.dumps(r,ensure_ascii=False)[:800])"
+          done
