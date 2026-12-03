@@ -1,0 +1,20 @@
+name: 진단 — 배포 확인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-deploy.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          B=https://dokkaebi.lodostheory.workers.dev
+          for i in $(seq 1 30); do
+            c=$(curl -s -o /tmp/h.json -w '%{http_code}' "$B/api/history?code=0167A0")
+            echo "try $i: $c"; [ "$c" = 200 ] && break; sleep 20
+          done
+          echo '--- /api/history?code=0167A0'; head -c 300 /tmp/h.json; echo
+          echo '--- /api/history?code=KOSDAQ'; curl -s -w ' [%{http_code}]' "$B/api/history?code=KOSDAQ"; echo
+          echo '--- /api/price?codes=0167A0,069500'; curl -s "$B/api/price?codes=0167A0,069500" | head -c 500; echo
+          echo '--- etf.json'; curl -s "$B/data/etf.json" | head -c 150; echo
+          echo '--- app.js has realSeriesMap/shortList'; curl -s "$B/app.js" | grep -c 'realSeriesMap'; curl -s "$B/" | grep -c 'shortList'
