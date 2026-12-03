@@ -18,7 +18,7 @@
  * 300종목 기준 8MB 가까이 불어난다.
  */
 
-import { writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
+import { writeFile, mkdir, readFile, readdir, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -57,6 +57,43 @@ const DELAY_MS = Number(arg('delay', '350'));
 const INVESTOR_ONLY = process.argv.includes('--investor-only');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ──────────────────── 멈춘 시세 파일 정리 ──────────────────── */
+/*
+ * 시세 파일이 갱신되지 않고 남는 길이 둘 있었다.
+ *
+ *  1. 종목 목록(universe.json)에서 빠진 종목 — 수집기는 목록만 받으므로 파일만 남는다.
+ *     그런데 index.json 은 폴더의 파일로 만들어서 화면에는 계속 '실데이터' 로 보인다.
+ *     (069500 KODEX 200 이 2026-09-04 에서 석 달 멈춰 있었다.)
+ *  2. 상장폐지된 종목 — 네이버가 정리매매 끝날까지의 시세를 계속 돌려주므로 받기는
+ *     '성공' 한다. 날짜만 더 늘지 않는다. (046070 코다코, 2026-09-18 정리매매 마지막 날.)
+ *
+ * 전체 수집 때 둘 다 걸러 지운다. 기준일은 가장 많은 파일이 끝나는 날(최빈값)이다 —
+ * 가장 늦은 날로 잡으면 이상한 파일 하나에 끌려간다. 걸러낼 것이 너무 많으면(전체의
+ * 5% 넘게) 원천이 이상한 것이므로 아무것도 지우지 않는다.
+ */
+export const STALE_DAYS = 14;          // 기준일보다 이만큼(달력일) 넘게 뒤처지면 멈춘 것
+export const PRUNE_MAX_RATIO = 0.05;
+
+export function findPrunable(stocks, universeCodes, { maxLagDays = STALE_DAYS, maxRatio = PRUNE_MAX_RATIO } = {}) {
+  const uni = new Set(universeCodes);
+  const ends = new Map();
+  for (const s of stocks) if (s && s.to) ends.set(s.to, (ends.get(s.to) || 0) + 1);
+  let ref = null, best = 0;
+  for (const [d, n] of ends) if (n > best || (n === best && d > ref)) { ref = d; best = n; }
+  const refMs = ref ? Date.parse(ref + 'T00:00:00Z') : NaN;
+
+  const orphans = [], stale = [];
+  for (const s of stocks) {
+    if (!s || !s.code) continue;
+    if (!uni.has(s.code)) { orphans.push(s); continue; }
+    const t = Date.parse(String(s.to) + 'T00:00:00Z');
+    if (Number.isFinite(refMs) && Number.isFinite(t) && refMs - t > maxLagDays * 864e5) stale.push(s);
+  }
+  const total = orphans.length + stale.length;
+  const skipped = total > 0 && total > Math.max(1, stocks.length * maxRatio);
+  return { ref, orphans, stale, skipped };
+}
 
 /**
  * 투자자별 순매수를 남겨 둘 거래일 수. 네이버가 한 번에 주는 것은 10일뿐이라,
@@ -329,6 +366,25 @@ async function main() {
     } catch { /* 손상 파일 무시 */ }
   }
   stocks.sort((a, b) => a.code.localeCompare(b.code));
+
+  // 전체 수집 때만 — 일부만 받을 때(--codes)는 목록 밖 종목을 일부러 받은 것일 수 있다
+  if (!ONLY && !INVESTOR_ONLY) {
+    const { ref, orphans, stale, skipped } = findPrunable(stocks, universe.stocks.map((s) => s.code));
+    if (skipped) {
+      console.warn(`\n⚠ 멈춘 파일로 보이는 것이 ${orphans.length + stale.length}개 — 너무 많아 지우지 않습니다 (기준일 ${ref})`);
+    } else if (orphans.length + stale.length) {
+      const drop = new Set();
+      for (const [why, list] of [['종목 목록에 없음', orphans], [`${STALE_DAYS}일 넘게 시세가 없음(상장폐지·거래정지)`, stale]]) {
+        for (const g of list) {
+          await unlink(path.join(PRICES, `${g.code}.json`)).catch(() => {});
+          drop.add(g.code);
+          console.log(`🗑 ${g.code} ${g.name} — ${why}, 마지막 ${g.to} (기준일 ${ref})`);
+        }
+      }
+      stocks.splice(0, stocks.length, ...stocks.filter((s) => !drop.has(s.code)));
+      files.splice(0, files.length, ...files.filter((f) => !drop.has(f.replace(/\.json$/, ''))));
+    }
+  }
 
   if (!INVESTOR_ONLY) await writeFile(
     path.join(DATA, 'index.json'),

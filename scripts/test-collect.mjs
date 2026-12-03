@@ -11,6 +11,7 @@
  */
 
 import { shouldCollect, kst, SETTLED_MIN, INVESTOR_MIN } from './should-collect.mjs';
+import { findPrunable, STALE_DAYS } from './fetch-prices.mjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, detail = '') => {
@@ -158,6 +159,30 @@ console.log('\n[7] 이상한 값에도 던지지 않는다');
 {
   ok('updatedAt 이 망가져도', decide({ now: at('2026-09-21 16:30'), volumeDate: '2026-09-18', updatedAt: '망가짐' }).skip === false);
   ok('아무것도 안 주어도', decide({ now: at('2026-09-21 16:30') }).skip === false);
+}
+
+console.log('\n[8] 멈춘 시세 파일 — 목록 밖 종목·상장폐지 종목을 걸러낸다');
+{
+  const live = Array.from({ length: 60 }, (_, i) => ({ code: String(100000 + i), name: 'S' + i, to: '2026-12-02' }));
+  const uni = live.map((s) => s.code);
+  const codes = (l) => l.map((s) => s.code).join();
+  // 실제로 있었던 두 경우: 069500(목록에서 빠짐, 09-04) · 046070(정리매매 끝, 09-18)
+  let r = findPrunable([...live, { code: '069500', name: 'KODEX 200', to: '2026-09-04' }, { code: '046070', name: '코다코', to: '2026-09-18' }], [...uni, '046070']);
+  ok('기준일은 가장 많은 파일이 끝나는 날', r.ref === '2026-12-02', r.ref);
+  ok('목록에 없는 069500 은 목록 밖', codes(r.orphans) === '069500', codes(r.orphans));
+  ok('목록에 있어도 석 달 멈춘 046070 은 멈춘 것', codes(r.stale) === '046070', codes(r.stale));
+  ok('둘뿐이면 지운다', r.skipped === false);
+  // 며칠 늦은 종목(연휴·하루 늦게 올라온 것)은 건드리지 않는다 — 딱 14일(11-18)까지는 둔다
+  r = findPrunable([...live, { code: '200000', name: '늦음', to: '2026-11-18' }, { code: '200001', name: '멈춤', to: '2026-11-17' }], [...uni, '200000', '200001']);
+  ok(`${STALE_DAYS}일까지는 두고 넘으면 멈춘 것`, codes(r.stale) === '200001' && STALE_DAYS === 14, codes(r.stale));
+  // 가장 늦은 날이 아니라 최빈값 — 이상하게 앞선 파일 하나에 끌려가지 않는다
+  r = findPrunable([...live, { code: '300000', name: '이상', to: '2027-06-01' }], [...uni, '300000']);
+  ok('앞서 나간 파일 하나에 기준이 끌려가지 않는다', r.ref === '2026-12-02' && r.stale.length === 0);
+  // 원천이 이상해 여러 종목이 한꺼번에 멈춘 것처럼 보이면(60개 중 6개) 아무것도 지우지 않는다
+  const many = live.map((s, i) => (i < 6 ? { ...s, to: '2026-08-01' } : s));
+  r = findPrunable(many, uni);
+  ok('너무 많으면(5% 넘게) 지우지 않는다', r.skipped === true);
+  ok('목록이 비어도 던지지 않는다', findPrunable([], []).skipped === false);
 }
 
 console.log(`\n${'─'.repeat(52)}`);

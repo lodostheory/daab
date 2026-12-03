@@ -51,7 +51,7 @@ const ok = (c, m, d = '') => { if (c) { pass++; console.log('  ✅ ' + m); } els
 const browser = await chromium.launch();
 
 /** 새 창 하나. idx: /api/index 가 줄 것(숫자면 그 상태 코드로 실패) */
-async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500, price = null, history = null } = {}) {
+async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500, price = null, history = null, routes = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errs = [];
@@ -84,6 +84,7 @@ async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobil
     return typeof v === 'number' ? r.fulfill({ status: v, body: 'x' })
       : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
   });
+  if (routes) await routes(page);
   if (time) await page.clock.install({ time });
   await page.goto(base, { waitUntil: 'load' });
   await page.waitForTimeout(300);
@@ -350,11 +351,20 @@ console.log('\n[13] 관심종목 — ETF 담기');
     await ctx.close();
   }
 
-  // ④ 시세 파일은 있는데 오래 멈춘 종목(069500 은 2026-09-04 에서 멈춤) — 묵은 종가를 쓰지 않는다
+  // ④ 시세 파일은 있는데 오래 멈춘 종목 — 묵은 종가를 쓰지 않는다. 069500 이 그렇게 석 달
+  //    멈춰 있었다(지금은 수집기가 지운다). 005930 파일을 2026-09-04 에서 끊어 재현한다.
   {
-    const { page, ctx, hits } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null, history: (c) => HIST[c] || null });
-    await page.fill('#shortPick', '069500'); await page.click('#shortAdd'); await page.waitForTimeout(600);
-    const r = await rowOf(page, '069500');
+    const cut = async (page) => page.route('**/data/prices/005930.json', async (r) => {
+      const j = await (await r.fetch()).json();
+      const n = j.dates.filter((d) => d <= '2026-09-04').length;
+      for (const k of ['dates', 'close', 'volume']) if (Array.isArray(j[k])) j[k] = j[k].slice(0, n);
+      delete j.investor;
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(j) });
+    });
+    const { page, ctx, hits } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null,
+      history: (c) => (c === '005930' ? HIST['069500'] : null), routes: cut });
+    await page.fill('#shortPick', '005930'); await page.click('#shortAdd'); await page.waitForTimeout(600);
+    const r = await rowOf(page, '005930');
     ok(r && r.px === won(lastOf('069500')), `멈춘 파일 대신 워커의 최신 종가 (${r && r.px} / ${won(lastOf('069500'))})`);
     ok(hits.history >= 1, '멈춘 파일이면 /api/history 로 간다');
     await ctx.close();
