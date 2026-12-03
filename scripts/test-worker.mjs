@@ -7,7 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices } from '../worker.js';
+import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices, parseIndices, fetchIndices } from '../worker.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ✅ ' + n); } else { fail++; console.log('  ❌ ' + n + ' ' + d); } };
@@ -195,6 +195,51 @@ console.log('\n[5] 라우팅 — /api 외에는 자산으로 넘기는가');
   ok('CORS 허용 헤더', res.headers.get('access-control-allow-origin') === '*');
   ok('캐시 헤더', /max-age=\d+/.test(res.headers.get('cache-control') || ''));
   ok('조회 시각 포함', typeof body.asOf === 'string' && body.asOf.includes('T'));
+  globalThis.fetch = orig;
+}
+
+console.log('\n[지수] 코스피·코스닥 — 실제로 받은 응답(2026-12-03 15:21 장중)');
+{
+  const real = JSON.parse(readFileSync(new URL('./fixtures/naver-index-KOSPI-KOSDAQ.json', import.meta.url), 'utf8'));
+  const r = parseIndices(real);
+  ok('코스피·코스닥 순서', r.map((x) => x.code).join() === 'KOSPI,KOSDAQ');
+  ok('코스피 5,493.76 · +144.90 · +2.71%', r[0].price === 5493.76 && r[0].change === 144.9 && r[0].ratio === 2.71, JSON.stringify(r[0]));
+  ok('코스닥 753.97 · +21.77 · +2.97%', r[1].price === 753.97 && r[1].change === 21.77 && r[1].ratio === 2.97);
+  ok('이름·장 상태·시각', r[0].name === '코스피' && r[0].marketStatus === 'OPEN' && r[0].at === '2026-12-03T15:21:39+09:00');
+
+  // 하락한 날 — 전일 대비에 부호가 없고 방향은 code 로만 온다(종목과 같은 함정)
+  const down = JSON.parse(JSON.stringify(real));
+  down.datas[0].compareToPreviousPrice = { code: '5', text: '하락', name: 'FALLING' };
+  const d = parseIndices(down)[0];
+  ok('하락(code 5)이면 전일 대비·등락률이 음수', d.change === -144.9 && d.ratio === -2.71, JSON.stringify(d));
+
+  ok('종목 파서는 지수를 종목으로 받지 않는다', Object.keys(parseRealtime(real)).length === 0);
+  ok('빈 응답이면 빈 결과', parseIndices({}).length === 0 && parseIndices(null).length === 0);
+  const onlyKospi = { datas: [real.datas[0]] };
+  ok('하나만 와도 그것만', parseIndices(onlyKospi).map((x) => x.code).join() === 'KOSPI');
+
+  let threw = null;
+  try { await fetchIndices(async () => ({ ok: true, json: async () => ({ datas: [] }) })); } catch (e) { threw = e; }
+  ok('하나도 못 찾으면 실패로 알린다', threw && /찾지 못했습니다/.test(threw.message));
+
+  const env = { ASSETS: { fetch: async () => new Response('ASSET') } };
+  let put = 0;
+  globalThis.caches = { default: { match: async () => undefined, put: async () => { put++; } } };
+  const waits = []; const ctx = { waitUntil: (p) => waits.push(p) };
+  const orig = globalThis.fetch;
+  let asked = '';
+  globalThis.fetch = async (u) => { asked = u; return { ok: true, json: async () => real }; };
+  let res = await worker.fetch(new Request('https://x/api/index'), env, ctx);
+  await Promise.all(waits);
+  const body = await res.json();
+  ok('GET /api/index 200', res.status === 200 && body.indices.length === 2);
+  ok('코스피·코스닥을 한 번에 청한다', /\/index\/KOSPI,KOSDAQ$/.test(asked), asked);
+  ok('엣지 캐시에 둔다 · 짧게', put === 1 && /max-age=20/.test(res.headers.get('cache-control')), res.headers.get('cache-control'));
+  globalThis.fetch = async () => ({ ok: false, status: 503 });
+  res = await worker.fetch(new Request('https://x/api/index'), env, ctx);
+  ok('원천이 실패하면 502 와 까닭', res.status === 502 && /503/.test((await res.json()).detail));
+  res = await worker.fetch(new Request('https://x/api/index', { method: 'POST' }), env, ctx);
+  ok('POST 는 405', res.status === 405);
   globalThis.fetch = orig;
 }
 

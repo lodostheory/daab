@@ -7,6 +7,7 @@
  *
  *   GET /api/price?codes=005930,000660
  *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 국제 금 시세(네이버)
+ *   GET /api/index    코스피·코스닥 지수 (머리글에 띄운다)
  *
  * 나머지 요청은 전부 기존처럼 정적 자산으로 넘어간다.
  * (assets 가 먼저 매칭되므로 이 스크립트는 /api/* 처럼 자산이 없는 경로에서만 돈다)
@@ -114,6 +115,53 @@ export function parseRealtime(json) {
     };
   }
   return out;
+}
+
+/**
+ * 코스피·코스닥 지수. 종목 시세와 같은 네이버 실시간 폴링 서비스의 지수 주소다.
+ *
+ *   GET https://polling.finance.naver.com/api/realtime/domestic/index/KOSPI,KOSDAQ
+ *
+ * 실제 응답: scripts/fixtures/naver-index-KOSPI-KOSDAQ.json (2026-12-03 15:21 KST 장중)
+ * 모양은 종목과 같다(itemCode·closePrice·compareToPreviousClosePrice·
+ * compareToPreviousPrice.code·fluctuationsRatio·marketStatus·localTradedAt) —
+ * 전일 대비에 부호가 없고 방향은 code 로만 안다는 것까지 같다. 다만 parseRealtime 은
+ * 6자리 종목코드만 받으므로(프록시가 아무 코드나 부르지 않게) 따로 읽는다.
+ */
+export const INDEX_CODES = ['KOSPI', 'KOSDAQ'];
+
+export function parseIndices(json) {
+  const out = [];
+  const list = json && Array.isArray(json.datas) ? json.datas : [];
+  for (const code of INDEX_CODES) {
+    const r = list.find((x) => x && (x.itemCode === code || x.symbolCode === code));
+    if (!r) continue;
+    const price = numOf(r.closePriceRaw, r.closePrice);
+    if (!(price > 0)) continue;
+    const sign = FALLING.has(String(r.compareToPreviousPrice && r.compareToPreviousPrice.code)) ? -1 : 1;
+    const change = numOf(r.compareToPreviousClosePriceRaw, r.compareToPreviousClosePrice);
+    const ratio = numOf(r.fluctuationsRatioRaw, r.fluctuationsRatio);
+    out.push({
+      code,
+      name: r.stockName || code,
+      price,
+      change: Number.isFinite(change) ? sign * Math.abs(change) : null,
+      ratio: Number.isFinite(ratio) ? sign * Math.abs(ratio) : null,
+      marketStatus: r.marketStatus || null,          // OPEN · CLOSE …
+      at: r.localTradedAt || null,
+    });
+  }
+  return out;
+}
+
+export async function fetchIndices(f = fetch) {
+  const res = await f(`https://polling.finance.naver.com/api/realtime/domestic/index/${INDEX_CODES.join(',')}`, {
+    headers: { 'User-Agent': UA, Referer: 'https://finance.naver.com/' },
+  });
+  if (!res.ok) throw new Error('지수 HTTP ' + res.status);
+  const indices = parseIndices(await res.json());
+  if (!indices.length) throw new Error('지수 응답에서 코스피·코스닥을 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)');
+  return indices;
 }
 
 /**
@@ -267,6 +315,21 @@ export default {
       const res = json(payload);
       if (Object.keys(payload.prices).length) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
+    }
+
+    if (url.pathname === '/api/index') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const key = new Request(`${url.origin}/api/index`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        const res = json({ asOf: new Date().toISOString(), indices: await fetchIndices() });
+        ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) {
+        return json({ error: '지수 조회 실패', detail: String(e.message || e) }, 502);
+      }
     }
 
     if (url.pathname === '/api/fxgold') {

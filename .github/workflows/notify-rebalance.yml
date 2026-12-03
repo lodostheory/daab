@@ -5,7 +5,7 @@ name: 리밸런싱 알림 (텔레그램)
 #
 # 필요한 시크릿 (Settings → Secrets and variables → Actions)
 #   DOKKAEBI_PORTFOLIO  앱 ③ 리밸런싱 탭의 '알림 설정 내보내기' 로 만든 JSON
-#   DOKKAEBI_SHORT      앱 ⚡ 초단기 탭의 '알림 설정 내보내기' 로 만든 JSON (선택)
+#   DOKKAEBI_SHORT      앱 ⭐ 관심종목(예전 이름 초단기) 탭의 '알림 설정 내보내기' 로 만든 JSON (선택)
 #                       — 둘은 따로 검사하고 따로 보낸다. 하나만 있어도 된다.
 #   TELEGRAM_TOKEN      @BotFather 가 준 봇 토큰
 #   TELEGRAM_CHAT_ID    받을 대화방 id

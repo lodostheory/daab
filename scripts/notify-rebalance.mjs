@@ -11,7 +11,7 @@
  *
  * 환경변수
  *   DOKKAEBI_PORTFOLIO   앱 ③ 의 '알림 설정 내보내기' 가 만든 JSON (GitHub Secret)
- *   DOKKAEBI_SHORT       앱 ⚡ 초단기 의 '알림 설정 내보내기' 가 만든 JSON (선택)
+ *   DOKKAEBI_SHORT       앱 ⭐ 관심종목(예전 이름 초단기) 의 '알림 설정 내보내기' 가 만든 JSON (선택)
  *                        — 둘은 따로 검사하고 따로 보낸다. 하나만 있어도 된다.
  *   TELEGRAM_TOKEN       @BotFather 가 준 봇 토큰
  *   TELEGRAM_CHAT_ID     받을 대화방 id
@@ -61,7 +61,7 @@ export function parseConfig(raw) {
    * 잘못 들어갔는지 그대로 말한다.
    */
   if (c.kind === 'short') {
-    throw new Error('DOKKAEBI_PORTFOLIO 에 든 JSON 이 ⚡ 초단기 설정입니다(kind:"short"). '
+    throw new Error('DOKKAEBI_PORTFOLIO 에 든 JSON 이 ⭐ 관심종목(예전 이름 초단기) 설정입니다(kind:"short"). '
       + '이건 DOKKAEBI_SHORT 에 넣고, DOKKAEBI_PORTFOLIO 에는 ③ 리밸런싱 탭의 "알림 설정 내보내기"를 넣으세요.');
   }
   const holdings = (c.holdings || []).filter((h) => /^\d{6}$/.test(String(h.code)));
@@ -96,7 +96,7 @@ export function parseConfig(raw) {
  */
 export function parseShortConfig(raw) {
   if (!raw || !String(raw).trim()) {
-    throw new Error('DOKKAEBI_SHORT 가 비어 있습니다. 앱 ⚡ 초단기 탭의 "알림 설정 내보내기"로 만든 JSON을 넣으세요.');
+    throw new Error('DOKKAEBI_SHORT 가 비어 있습니다. 앱 ⭐ 관심종목 탭의 "알림 설정 내보내기"로 만든 JSON을 넣으세요.');
   }
   let c;
   try { c = JSON.parse(raw); } catch (e) {
@@ -104,12 +104,12 @@ export function parseShortConfig(raw) {
   }
   // ③ 의 JSON 을 여기에 잘못 넣으면 기준단가가 없어 아무 판정도 못 한다. 조용히 넘기지 않는다.
   if (c.kind !== 'short') {
-    throw new Error('DOKKAEBI_SHORT 에 든 JSON 이 초단기 설정이 아닙니다 (kind 가 "short" 가 아님). ③ 의 설정과 바뀌어 들어간 것은 아닌지 확인하세요.');
+    throw new Error('DOKKAEBI_SHORT 에 든 JSON 이 관심종목 설정이 아닙니다 (kind 가 "short" 가 아님). ③ 의 설정과 바뀌어 들어간 것은 아닌지 확인하세요.');
   }
   const holdings = (c.holdings || [])
     .filter((h) => /^\d{6}$/.test(String(h.code)))
     .map((h) => ({ code: String(h.code), shares: Number(h.shares) || 0, base: Number(h.base) || 0 }));
-  if (!holdings.length) throw new Error('초단기 설정에 종목이 없습니다.');
+  if (!holdings.length) throw new Error('관심종목 설정에 종목이 없습니다.');
   return {
     holdings,
     exportedAt: typeof c.exportedAt === 'string' ? c.exportedAt : '',
@@ -128,7 +128,7 @@ export function buildShortMessage(res, rule, nameOf, meta = {}) {
   const pct = (v) => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`;
 
   const L = [];
-  L.push('⚡ 도깨비 초단기 — 매도 신호');
+  L.push('⭐ 도깨비 관심종목 — 매도 신호');
   L.push(meta.at || kst());
   L.push('');
   L.push(`기준 +${rule.takePct}% 익절 / −${rule.stopPct}% 손절 · 전량 매도`);
@@ -296,13 +296,13 @@ async function send(text) {
 async function runShort(raw) {
   const cfg = parseShortConfig(raw);
   const codes = cfg.holdings.map((h) => h.code);
-  console.log(`\n[초단기] 서울 ${kst()} · ${codes.length}종목 검사`);
+  console.log(`\n[관심종목] 서울 ${kst()} · ${codes.length}종목 검사`);
 
   const { prices, source, errors } = await collectPrices(codes);
   const missing = codes.filter((c) => !(prices[c] && prices[c].price > 0));
   if (missing.length) {
     // 시세가 없는 종목은 수익률을 못 재므로 그 종목만 빼고 본다 — 나머지 신호까지 묻히면 안 된다.
-    console.log(`[초단기] 시세를 받지 못한 종목은 이번에 건너뜁니다: ${missing.join(', ')}`);
+    console.log(`[관심종목] 시세를 받지 못한 종목은 이번에 건너뜁니다: ${missing.join(', ')}`);
     if (errors && Object.keys(errors).length) console.log('오류:', JSON.stringify(errors));
   }
   const px = {};
@@ -315,7 +315,7 @@ async function runShort(raw) {
   const flagged = res.rows.filter((r) => r.signal);
   if (!flagged.length) {
     const rets = res.rows.filter((r) => r.ret !== null).map((r) => (r.ret * 100).toFixed(1) + '%');
-    console.log(`[초단기] 선 안 — 보낼 것 없음 (수익률 ${rets.join(', ') || '-'})`);
+    console.log(`[관심종목] 선 안 — 보낼 것 없음 (수익률 ${rets.join(', ') || '-'})`);
     return;
   }
   const nameOf = await loadNames();

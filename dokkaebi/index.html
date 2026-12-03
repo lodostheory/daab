@@ -35,6 +35,33 @@
      원본이 1254px 이라 256px 로 줄여 넣었다 — 40px 로 쓰면서 1.2MB 를 받을 이유가 없다. */
   .brand h1 .logo{width:40px;height:40px;display:block;flex:none}
   .brand .sub{font-size:13px;opacity:.82;margin-top:3px}
+  /*
+   * 코스피·코스닥. 어두운 머리글 위라 앱 본문의 빨강·파랑(--up·--down)은 묻힌다 —
+   * 같은 뜻(오르면 빨강, 내리면 파랑)을 밝은 색으로 쓴다.
+   */
+  .mkt-idx{display:flex;gap:8px;flex-wrap:wrap}
+  .mkt-idx[hidden]{display:none}
+  /* 두 줄짜리 작은 칸 — 윗줄 이름·지수, 아랫줄 전일 대비. 한 줄로 늘어놓으면 제목·로그인과
+     한 줄에 들지 않아 로그인이 아랫줄로 밀린다. */
+  .mkt-idx .ix{display:flex;flex-direction:column;gap:1px;padding:5px 11px;border-radius:10px;
+    background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);white-space:nowrap;
+    font-variant-numeric:tabular-nums;line-height:1.25}
+  .mkt-idx .ix .r1{display:flex;align-items:baseline;gap:6px}
+  .mkt-idx .ix .n{font-size:11.5px;opacity:.8;font-weight:600}
+  .mkt-idx .ix .p{font-size:15px;font-weight:750;letter-spacing:-.2px}
+  .mkt-idx .ix .c{font-size:11.5px;font-weight:650}
+  .mkt-idx .ix .c.up{color:#ff9c8f}
+  .mkt-idx .ix .c.down{color:#8fb8ff}
+  .mkt-idx .ix .c.flat{opacity:.75}
+  .mkt-idx .ix .s{font-size:10.5px;opacity:.65;margin-left:4px;font-weight:500;color:#fff}
+  /* 넓은 화면에서는 머리글을 한 줄로 둔다 — 넘치면 줄을 바꾸는 쪽은 부제목이다 */
+  @media (min-width:1100px){
+    .brand{flex-wrap:nowrap}
+    .brand > div:first-child{min-width:0}
+    .mkt-idx,.brand .auth{flex:none;flex-wrap:nowrap}
+  }
+  /* 좁으면 줄이 바뀌므로 가운데로 띄우는 빈 칸을 없애 왼쪽으로 붙인다 */
+  @media (max-width:1099px){ .brand .spacer{display:none} }
   .badge{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap}
   .badge.demo{background:#fde8c8;color:#8a5a10}
   .badge.real{background:#cdf0dd;color:#12603c}
@@ -94,19 +121,24 @@
   /* 그림문자는 글자색이 먹지 않아 제 색으로 튄다. 투명도로 눌러야 흐려진다. */
   nav.tabs button.ref .bk{opacity:.55;margin-right:5px;font-size:13px}
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
+  /* 윗줄 탭의 그림문자 간격 */
+  #mainTabs button .bk{margin-right:4px;font-size:13px}
   /*
-   * '초단기'는 ①~④ 의 도깨비 흐름과 별개인 세 번째 갈래다 — 목표비중 없이
-   * 종목마다 기준단가를 적고 오르면·내리면 판다. 읽을거리(이론 설명)도 아니므로
-   * 흐리게 두지는 않되, 선으로 한 번 더 갈라 ①~④ 의 순서에 끼지 않음을 보인다.
-   */
-  nav.tabs button.alt .bk{margin-right:4px;font-size:13px}
-  nav.tabs button[data-tab="fx"] .bk,nav.tabs button[data-tab="vol"] .bk{margin-right:4px;font-size:13px}
-  /*
-   * 갈래가 바뀌는 첫 탭만 오른쪽 끝으로 민다. 남는 자리가 그대로 경계가 된다.
-   * 지금은 💱 환율·금시세다 — 환율·금시세·거래량 정보·초단기·초단기 결과는 ①~④ 의
-   * 도깨비 흐름과 따로 노는 갈래라 한 덩어리로 오른쪽에 모아 둔다.
+   * 새넌의 도깨비(①~④·이론 설명)는 한 갈래라 윗줄 오른쪽 끝에 한 칸으로 모아 두고,
+   * 누르면 아랫줄이 펼쳐진다. 갈래가 바뀌는 그 칸만 오른쪽 끝으로 민다 — 남는
+   * 자리가 그대로 경계가 된다.
    */
   nav.tabs button.push{margin-left:auto;padding-left:15px;border-left:1px solid var(--line)}
+  /*
+   * 아랫줄(①~④·이론 설명). 윗줄보다 작고 옅은 바탕 위에 둬서 '새넌의 도깨비 안의
+   * 탭' 으로 읽히게 한다. 오른쪽 끝 탭 아래에서 펼쳐지므로 오른쪽으로 붙인다.
+   */
+  nav.tabs.sub{margin:-18px 0 18px;background:#f8f9fb;border:1px solid var(--line);
+    border-top:0;border-radius:0 0 10px 10px;padding:0 6px}
+  nav.tabs.sub[hidden]{display:none}
+  nav.tabs.sub button{padding:9px 13px;font-size:13px}
+  /* flex-end 로 붙이면 폰에서 넘친 쪽(왼쪽)으로 밀어 볼 수가 없다 — 첫 칸의 auto 여백으로 붙인다 */
+  nav.tabs.sub button:first-child{margin-left:auto}
   /* 폰 폭에서는 탭 여섯이 줄을 넘어가 가로로 밀린다. 오른쪽 것부터 잘려 나가므로
      좁을 때는 여백을 조여 되도록 다 들어가게 한다. */
   /*
@@ -236,7 +268,7 @@
     overflow:auto;padding:14px 16px;box-shadow:none;
   }
   body.no-scroll{overflow:hidden}
-  /* 추세 차트는 ① 과 ⚡ 초단기 두 곳에 있다. 규칙은 하나로 둔다 —
+  /* 추세 차트는 ① 과 ⭐ 관심종목 두 곳에 있다. 규칙은 하나로 둔다 —
      한쪽에만 걸어 두면 다른 쪽에서 닫기 단추가 그냥 떠 있게 된다. */
   #trendChart,#strendChart{cursor:zoom-in}
   .chart-full #trendChart,.chart-full #strendChart{cursor:zoom-out}
@@ -312,6 +344,9 @@
         <div class="sub">새넌의 도깨비(Shannon's Demon) · 한국 개별종목 변동성 수확 백테스트 &amp; 리밸런싱 알림</div>
       </div>
       <div class="spacer"></div>
+      <!-- 코스피·코스닥 — 받지 못하면(단일 파일로 열었을 때 등) 통째로 숨는다 -->
+      <div class="mkt-idx" id="mktIdx" hidden aria-live="polite"></div>
+      <div class="spacer"></div>
       <div class="auth">
         <span id="dataBadge" class="badge demo">데이터 확인 중…</span>
         <button class="auth-btn" id="signInBtn" hidden>
@@ -339,20 +374,363 @@
     <button class="btn sm" id="guestWipe" type="button" title="이 브라우저에 저장된 내용을 지웁니다">이 기기 저장분 지우기</button>
   </div>
 
-  <nav class="tabs">
-    <button data-tab="port" class="on">① 포트폴리오</button>
+  <!--
+    위 줄은 '오늘 들여다보는 것' 들이고, 새넌의 도깨비(①~④·이론 설명)는 한 갈래로
+    묶어 오른쪽 끝에 둔다. 그 탭을 누르면 아래에 ①~④ 줄이 펼쳐진다.
+    data-tab 이름(short·shortlog 등)은 예전 그대로다 — 저장된 자료·알림 설정이
+    이 이름을 쓰므로 화면 이름만 바꾸고 속은 건드리지 않는다.
+  -->
+  <nav class="tabs" id="mainTabs">
+    <button data-tab="short" class="on"><span class="bk" aria-hidden="true">⭐</span>관심종목</button>
+    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>관심종목 매매기록</button>
+    <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
+    <button data-tab="fx"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
+    <button data-tab="demon" class="push"><span class="bk" aria-hidden="true">👹</span>새넌의 도깨비</button>
+  </nav>
+  <nav class="tabs sub" id="demonTabs" hidden>
+    <button data-tab="port">① 포트폴리오</button>
     <button data-tab="kelly">② 켈리 비중</button>
     <button data-tab="signal">③ 리밸런싱</button>
     <button data-tab="back">④ 백테스트</button>
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
-    <button data-tab="fx" class="push"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
-    <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
-    <button data-tab="short" class="alt"><span class="bk" aria-hidden="true">⚡</span>초단기</button>
-    <button data-tab="shortlog" class="alt"><span class="bk" aria-hidden="true">🧾</span>초단기 결과</button>
   </nav>
 
+  <!-- ═══════════ 관심종목 (예전 이름 '초단기') ═══════════ -->
+  <section id="tab-short">
+    <div class="card">
+      <h2>관심종목과 매도 규칙</h2>
+      <details class="help">
+        <summary>이 탭은 무엇이 다른가</summary>
+        <div class="body">
+          <p><b>①~④ 의 도깨비(리밸런싱)와는 별개의 갈래입니다.</b> 목표비중이 없고, 종목마다
+          적어 둔 <b>기준단가</b>에서 현재가가 얼마나 움직였는지만 봅니다. 여기 담은 종목은
+          ① 포트폴리오와 섞이지 않습니다.</p>
+          <p><b>매도 신호만 냅니다.</b> 기준단가보다 <b>오르면 매도(익절)</b>, <b>내리면
+          매도(손절)</b> — 둘 다 <b>전량</b>입니다. 사는 것은 사람이 정하고, 산 값을 기준단가로
+          적어 두면 이 탭이 팔 때를 알려 줍니다.</p>
+          <p><b>기준단가는 종목을 추가하는 순간의 현재가로 채워집니다.</b> 실제 매입단가가
+          다르면 칸을 직접 고치세요. <b>기준 재설정</b>을 누르면 지금 현재가로 다시
+          맞춥니다 — 익절한 뒤 같은 종목을 다시 들어갈 때 쓰라고 둔 것입니다.</p>
+          <p>수익률은 <code>현재가 ÷ 기준단가 − 1</code> 입니다. 주수는 상수라 평가금액
+          기준으로 재도 같은 값입니다. 현재가는 ③ 과 같은 방식으로 장중 1분마다
+          네이버에서 받아옵니다.</p>
+          <p class="pos">이 탭의 신호는 <b>주문을 대신 내지 않습니다.</b> 지시서를 보고 증권사
+          앱에서 직접 주문하세요. 매도에는 <b>증권거래세·농어촌특별세 0.20%</b> 가 붙습니다.</p>
+        </div>
+      </details>
+      <div class="row" style="margin-bottom:12px">
+        <div style="flex:2;min-width:220px">
+          <label class="f" for="shortPick">종목 추가</label>
+          <input type="text" id="shortPick" list="stockList" placeholder="종목명 또는 6자리 코드 (예: 삼성전자 / 005930)" autocomplete="off">
+        </div>
+        <button class="btn primary" id="shortAdd" style="margin-top:18px">추가</button>
+      </div>
+      <div class="row">
+        <div style="width:170px">
+          <label class="f strong" for="shortTake">오르면 매도 (+%)</label>
+          <input type="number" id="shortTake" value="20" min="0" max="500" step="1">
+        </div>
+        <div style="width:170px">
+          <label class="f strong" for="shortStop">내리면 매도 (−%)</label>
+          <input type="number" id="shortStop" value="10" min="0" max="100" step="1">
+        </div>
+        <span class="dim" style="font-size:12.5px;align-self:flex-end;padding-bottom:9px">
+          기준단가 대비. 0 으로 두면 그 규칙은 꺼집니다.
+        </span>
+      </div>
+    </div>
+
+    <div id="shortEmpty" class="empty">위에서 종목을 추가하세요. 추가하는 순간의 현재가가 기준단가가 됩니다.</div>
+
+    <div id="shortBody" class="hide">
+      <div id="shortStatus" class="status-big ok">
+        <span class="ico">✅</span>
+        <div><div class="t">계산 대기</div><div class="s">아래에 보유 주수와 기준단가를 확인하세요.</div></div>
+      </div>
+
+      <div class="card">
+        <h2>현재 보유 현황</h2>
+        <div class="tbl-wrap">
+          <table id="shortTable">
+            <thead>
+              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>전일 대비</th><th>평가금액</th><th>수익률</th><th class="l">판정</th><th></th></tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <span class="dim" id="shortLiveNote" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
+      <div class="card" id="shortOrderCard">
+        <h2>주문 지시서</h2>
+        <details class="help">
+          <summary>이 표를 읽는 법</summary>
+          <div class="body">
+            <p><b>익절선이나 손절선에 닿은 종목만</b> 나옵니다. 수량은 언제나 <b>보유 전량</b>이고,
+            단가는 지금 현재가입니다. 실제 체결가는 다를 수 있습니다.</p>
+            <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
+            따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
+            <p><b>✅ 반영</b>은 '이대로 실제로 팔았다'는 뜻입니다. 누르면 각 줄이
+            <b>🧾 관심종목 매매기록</b> 탭에 손익까지 계산되어 기록되고, 전량 매도했으므로 그 종목은
+            <b>관심종목 목록에서 빠집니다</b>. 같은 종목에 다시 들어가면 새로 담으면 됩니다.</p>
+            <p>실제로 팔지 않았다면 누르지 마세요. 그냥 두고 싶으면 표에서 <b>삭제</b>하거나,
+            같은 종목을 계속 들고 갈 거면 <b>기준 재설정</b>으로 새 기준단가를 잡으면 됩니다 —
+            그대로 두면 다음 갱신 때 같은 신호가 또 나옵니다.</p>
+          </div>
+        </details>
+        <div class="tbl-wrap">
+          <table id="shortOrderTable">
+            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>수익률</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="metrics" id="shortSummary" style="margin-top:14px"></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn primary sm" id="shortApply">✅ 반영</button>
+          <button class="btn sm" id="shortCopy">📋 주문 내역 복사</button>
+          <button class="btn sm" id="shortExport">🔔 알림 설정 내보내기</button>
+          <span class="dim" id="shortNote"></span>
+        </div>
+        <details class="help" style="margin-top:12px">
+          <summary>탭을 닫아 놓고도 텔레그램으로 알림 받기</summary>
+          <div class="body">
+            <p>③ 리밸런싱과 <b>같은 봇, 같은 워크플로</b>를 씁니다. 다만 설정은 <b>따로</b> 내보내고
+            <b>따로</b> 넣습니다 — 관심종목과 도깨비 포트폴리오는 섞이지 않기 때문입니다.</p>
+            <p><b>1)</b> 위 <b>🔔 알림 설정 내보내기</b> 를 누르면 지금의 종목·보유 주수·기준단가·매도
+            규칙이 JSON 으로 복사됩니다.</p>
+            <p><b>2)</b> GitHub 저장소 → <b>Settings → Secrets and variables → Actions</b> 에서
+            <b>New repository secret</b> → Name 에 <code>DOKKAEBI_SHORT</code>, Secret 에 복사한 JSON.
+            (<code>TELEGRAM_TOKEN</code> · <code>TELEGRAM_CHAT_ID</code> 는 ③ 에서 넣은 것을 같이 씁니다.)</p>
+            <p>장중 30분마다 검사해, 익절선·손절선에 닿은 종목이 있으면 <b>도깨비 알림과는 별도의
+            메시지</b>로 보냅니다. 닿아 있는 동안은 돌 때마다 옵니다 — 판 뒤에는 삭제하거나 기준을
+            재설정하고 <b>JSON 을 다시 내보내 시크릿을 갱신</b>하세요.</p>
+            <p class="pos"><b>⚠️ 보유 수량과 기준단가는 개인 재무정보입니다.</b> 저장소가 공개이므로
+            파일로 커밋하지 말고 반드시 시크릿으로만 넣으세요.</p>
+          </div>
+        </details>
+      </div>
+
+      <div class="card" id="strendCard">
+        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="strendBadgeLine"></span>
+          <button class="btn sm" id="strendFullClose" type="button">✕ 닫기</button>
+        </h2>
+        <details class="help">
+          <summary>이 그래프를 읽는 법</summary>
+          <div class="body">
+            <p>① 포트폴리오의 추세 차트와 같은 그림입니다. 다른 점은 <b>가로줄</b>입니다 —
+            <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
+            지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
+            <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
+            <b>관심종목 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
+            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
+          </div>
+        </details>
+        <div class="row" style="margin-bottom:10px">
+          <div style="width:200px">
+            <label class="f" for="strendPick">종목</label>
+            <select id="strendPick"></select>
+          </div>
+          <div style="width:140px">
+            <label class="f" for="strendRange">기간</label>
+            <select id="strendRange">
+              <option value="5">최근 1주일</option>
+              <option value="20" selected>최근 1개월</option>
+              <option value="60">최근 3개월</option>
+              <option value="120">최근 6개월</option>
+              <option value="250">최근 1년</option>
+              <option value="500">최근 2년</option>
+            </select>
+          </div>
+          <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
+            <label class="chk"><input type="checkbox" id="strendMacd" checked> MACD</label>
+            <label class="chk"><input type="checkbox" id="strendRsi" checked> RSI</label>
+          </div>
+        </div>
+        <div id="strendChart"></div>
+        <div class="legend" id="strendLegend"></div>
+        <div class="dim" id="strendVolNote" style="font-size:12.5px;margin-top:6px"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ═══════════ 관심종목 매매기록 (예전 이름 '초단기 결과') ═══════════ -->
+  <section id="tab-shortlog" class="hide">
+    <div class="card">
+      <h2>관심종목 매매기록</h2>
+      <details class="help">
+        <summary>이 표는 무엇인가</summary>
+        <div class="body">
+          <p>⭐ 관심종목 탭의 주문 지시서에서 <b>✅ 반영</b>을 누른 것들이 한 줄씩 쌓입니다.
+          누른 시점의 <b>기준단가·매도단가·수량</b>을 그대로 적어 두므로, 나중에 종목을 지우거나
+          기준을 다시 잡아도 이 기록은 바뀌지 않습니다.</p>
+          <p><b>손익</b>은 <code>(매도단가 − 기준단가) × 수량</code> 이고, <b>비용</b>은 그 매도에 드는
+          증권거래세·농어촌특별세·수수료·슬리피지입니다. <b>순손익</b>은 비용까지 뺀 값으로,
+          위의 누적 숫자는 모두 순손익 기준입니다.</p>
+          <p class="pos">실제 체결가·수수료는 증권사마다 다릅니다. 여기 적히는 것은 <b>지시서의
+          값으로 계산한 추정치</b>이지 계좌의 실현손익이 아닙니다.</p>
+          <p><b>초기화</b>를 누르면 기록이 전부 지워집니다 — 되돌릴 수 없습니다.</p>
+        </div>
+      </details>
+      <div class="metrics" id="shortLogSummary"></div>
+      <div class="row" style="margin-top:12px">
+        <button class="btn sm" id="shortLogCopy">📋 원장 복사</button>
+        <div class="spacer"></div>
+        <button class="btn sm danger" id="shortLogClear">초기화</button>
+      </div>
+    </div>
+
+    <div id="shortLogEmpty" class="empty">
+      아직 기록이 없습니다. ⭐ 관심종목 탭에서 매도 신호가 나면 주문 지시서의 <b>✅ 반영</b>을 누르세요.
+    </div>
+
+    <div class="card hide" id="shortLogCard">
+      <h2>기록</h2>
+      <div class="tbl-wrap">
+        <table id="shortLogTable">
+          <thead>
+            <tr><th class="l">일시</th><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>기준단가</th><th>매도단가</th><th>수익률</th><th>손익</th><th>비용</th><th>순손익</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+  <!-- ═══════════ 거래량 정보 ═══════════ -->
+  <section id="tab-vol" class="hide">
+    <div class="card">
+      <h2>거래량 순위 <span class="dim" style="font-weight:400;font-size:12px" id="volAsOf"></span></h2>
+      <details class="help">
+        <summary>이 자료는 어디서 온 것인가</summary>
+        <div class="body">
+          <p><b>KRX 정보데이터시스템을 직접 부르지 않습니다.</b> 이 앱이 매 거래일 장 마감 뒤에
+          받아 두는 <b>일별 시세</b>(네이버 siseJson)에 거래량이 들어 있어, 그것으로 순위를 냅니다.
+          그래서 아래 두 가지 한계가 있습니다.</p>
+          <p><b>1) 전체 상장사가 아닙니다.</b> 이 앱이 담고 있는 <b>유니버스 종목</b>만 줄을 세웁니다.
+          시장 전체의 거래량 1위가 여기 없을 수 있습니다.</p>
+          <p><b>2) 장중 값이 아닙니다.</b> 제목 옆 <b>기준일</b>의 <b>그날 최종</b> 거래량입니다.
+          오늘 장중에 얼마나 거래되고 있는지는 이 표에 없습니다.</p>
+          <p><b>평소 대비</b>는 그 종목의 <b>직전 20거래일 거래량 중앙값</b>에 견준 배수입니다.
+          평균이 아니라 중앙값을 쓰는 이유는, 두어 달 전의 폭발적인 하루가 기준을 통째로
+          끌어올려 그 뒤로는 무슨 일이 나도 '평범한 거래량'이 되어 버리기 때문입니다.
+          거래정지가 잦아 <b>아는 날이 5일도 안 되는 종목</b>은 배수를 내지 않고 <b>-</b> 로 둡니다 —
+          없는 값으로 순위를 매기지 않기 위해서입니다.</p>
+          <p><b>외국인</b> 칸은 그날 외국인이 <b>사고판 차액(순매수)을 금액</b>으로 적은
+          것이고, 그 아래 흐린 숫자가 그날의 <b>외국인 보유율</b>입니다. 칸을 짚으면
+          순매수 주수와 <b>기관·개인</b> 순매수, 20일 누적까지 뜹니다.
+          <b>외국인 순매수</b> 차례는 이 금액이 큰 쪽부터 줄을 세운 것입니다 — 주수로만
+          세우면 1,000원짜리 10만 주와 30만원짜리 10만 주가 같은 자리에 섭니다.</p>
+          <p><b>5일·10일 누적</b>은 그 기간의 순매수 주수를 더해 <b>기준일 종가로 환산한
+          어림</b>입니다. 그동안 값이 움직였으므로 정확한 금액이 아닙니다. 당일치는
+          그날 종가를 곱한 값이라 어림이 아닙니다. 기간이 통째로 있는 종목만 셈에
+          넣습니다 — 사흘치로 열흘 누적을 내면 자료가 짧은 종목이 늘 위나 아래에
+          몰립니다. 그런 종목은 <b>-</b> 로 둡니다.</p>
+          <p><b>3) 예측이 아닙니다.</b> 외국인이 샀다는 것은 <b>그날 그렇게 거래되었다</b>는
+          사실일 뿐입니다. 자료가 오지 않은 종목은 <b>0원이 아니라 -</b> 로 두고 순위
+          맨 뒤로 보냅니다 — 0으로 치면 '사지도 팔지도 않은 종목'들 사이에 끼어듭니다.</p>
+          <p class="pos">거래량이 많다는 것도, 외국인이 샀다는 것도 <b>관심이 쏠렸다</b>는 사실일 뿐
+          오를지 내릴지를 말해 주지 않습니다. 도깨비의 매매 판단에는 쓰이지 않습니다.</p>
+        </div>
+      </details>
+      <div class="row">
+        <div style="width:190px">
+          <label class="f" for="volSort">줄 세우는 기준</label>
+          <select id="volSort">
+            <option value="volume" selected>거래량 많은 순</option>
+            <option value="ratio">평소 대비 급증 순</option>
+            <option value="value">거래대금 큰 순</option>
+            <option value="gain">상승률 높은 순</option>
+            <option value="loss">하락률 큰 순</option>
+            <option value="frd1">외국인 순매수 (당일)</option>
+            <option value="frd5">외국인 순매수 (5일 누적)</option>
+            <option value="frd10">외국인 순매수 (10일 누적)</option>
+            <option value="frs1">외국인 순매도 (당일)</option>
+          </select>
+        </div>
+        <div style="width:130px">
+          <label class="f" for="volCount">보여 줄 개수</label>
+          <select id="volCount">
+            <option value="30" selected>30종목</option>
+            <option value="50">50종목</option>
+            <option value="100">100종목</option>
+            <option value="0">전체</option>
+          </select>
+        </div>
+        <span class="dim" id="volNote" style="font-size:12.5px;align-self:flex-end;padding-bottom:9px"></span>
+      </div>
+    </div>
+
+    <div class="card" id="volCard">
+      <div class="tbl-wrap">
+        <table id="volTable">
+          <thead>
+            <tr><th>순위</th><th class="l">종목</th><th class="l vmkt">시장</th><th class="vpx">종가(원)</th><th>전일 대비</th><th>거래량(주)</th><th>평소 대비</th><th class="vval">거래대금</th><th class="vfr">외국인</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ═══════════ 환율·금시세 ═══════════ -->
+  <section id="tab-fx" class="hide">
+    <div class="card">
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">환율 정보 <span class="dim" style="font-weight:400;font-size:12px" id="fxAsOf"></span></h2>
+        <button class="btn ghost sm" id="fxRefresh" type="button">새로 받기</button>
+      </div>
+      <details class="help" style="margin-top:12px">
+        <summary>이 자료는 어디서 온 것인가</summary>
+        <div class="body">
+          <p><b>한국무역보험공사 환위험관리 지원센터의 '환율 변동 정보'</b> 표와 같은 값입니다.
+          그 화면은 연합인포맥스가 제공하는 <b>KEB하나은행 고시 환율(매매기준율)</b>을
+          띄우는데, 이 앱은 그 원천에서 직접 받아 옵니다. 하나은행이 새로 고시할 때마다
+          바뀌며(하루 수백 회), 이 탭을 열어 두면 1분마다 다시 받습니다.</p>
+          <p><b>엔화는 100엔당 원</b>입니다. <b>현찰·송금</b> 환율은 원화 환율에만 있습니다.</p>
+          <p>무역보험공사 화면에는 교차 환율(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천 자료가
+          <b>2024-03-28</b> 이후 갱신되지 않아 여기서는 뺐습니다.</p>
+        </div>
+      </details>
+      <div class="tbl-wrap">
+        <table id="fxTable">
+          <thead>
+            <tr><th class="l">통화</th><th>매매기준율</th><th>전일 대비</th><th class="fxr">등락률</th><th class="fxx">현찰 살 때</th><th class="fxx">현찰 팔 때</th><th class="fxx">송금 보낼 때</th><th class="fxx">송금 받을 때</th></tr>
+          </thead>
+          <tbody><tr><td colspan="8" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="dim" style="font-size:12px;margin-top:8px">출처: 한국무역보험공사 환위험관리 지원센터(원천 연합인포맥스 · KEB하나은행 고시)</p>
+    </div>
+
+    <div class="card">
+      <h2>국제 금 시세 <span class="dim" style="font-weight:400;font-size:12px" id="goldAsOf"></span></h2>
+      <details class="help">
+        <summary>이 자료는 어디서 온 것인가</summary>
+        <div class="body">
+          <p><b>네이버 증권의 '국제 금'</b>과 같은 값입니다 — 뉴욕상품거래소(<b>COMEX</b>)
+          금 선물 <b>최근월물</b>, <b>1트로이온스(약 31.1g)당 달러</b>, <b>10분 지연</b>.
+          전일 대비는 그 거래소의 전일 종가에 견준 값입니다.</p>
+          <p>시각은 한국 시각으로 바꿔 적었고, 최근 종가의 날짜는 거래소(미국) 날짜 그대로입니다.</p>
+        </div>
+      </details>
+      <div class="metrics" id="goldStd"><div class="metric"><div class="k">국제 금</div><div class="v dim">-</div></div></div>
+      <h3 style="margin:16px 0 8px;font-size:14px">최근 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
+      <div class="tbl-wrap">
+        <table id="goldDaily">
+          <thead>
+            <tr><th class="l">날짜</th><th>종가</th><th>전일 대비</th><th>등락률</th></tr>
+          </thead>
+          <tbody><tr><td colspan="4" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
+        </table>
+      </div>
+      <p class="dim" style="font-size:12px;margin-top:8px">출처: 네이버 증권 (COMEX 금 선물 · 10분 지연)</p>
+    </div>
+  </section>
+
   <!-- ═══════════ ① 포트폴리오 ═══════════ -->
-  <section id="tab-port">
+  <section id="tab-port" class="hide">
     <div class="card">
       <h2>보유(예정) 종목과 목표비중</h2>
       <details class="help">
@@ -1092,340 +1470,6 @@
     </div>
   </section>
 
-  <!-- ═══════════ 환율·금시세 ═══════════ -->
-  <section id="tab-fx" class="hide">
-    <div class="card">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">환율 정보 <span class="dim" style="font-weight:400;font-size:12px" id="fxAsOf"></span></h2>
-        <button class="btn ghost sm" id="fxRefresh" type="button">새로 받기</button>
-      </div>
-      <details class="help" style="margin-top:12px">
-        <summary>이 자료는 어디서 온 것인가</summary>
-        <div class="body">
-          <p><b>한국무역보험공사 환위험관리 지원센터의 '환율 변동 정보'</b> 표와 같은 값입니다.
-          그 화면은 연합인포맥스가 제공하는 <b>KEB하나은행 고시 환율(매매기준율)</b>을
-          띄우는데, 이 앱은 그 원천에서 직접 받아 옵니다. 하나은행이 새로 고시할 때마다
-          바뀌며(하루 수백 회), 이 탭을 열어 두면 1분마다 다시 받습니다.</p>
-          <p><b>엔화는 100엔당 원</b>입니다. <b>현찰·송금</b> 환율은 원화 환율에만 있습니다.</p>
-          <p>무역보험공사 화면에는 교차 환율(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천 자료가
-          <b>2024-03-28</b> 이후 갱신되지 않아 여기서는 뺐습니다.</p>
-        </div>
-      </details>
-      <div class="tbl-wrap">
-        <table id="fxTable">
-          <thead>
-            <tr><th class="l">통화</th><th>매매기준율</th><th>전일 대비</th><th class="fxr">등락률</th><th class="fxx">현찰 살 때</th><th class="fxx">현찰 팔 때</th><th class="fxx">송금 보낼 때</th><th class="fxx">송금 받을 때</th></tr>
-          </thead>
-          <tbody><tr><td colspan="8" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
-        </table>
-      </div>
-      <p class="dim" style="font-size:12px;margin-top:8px">출처: 한국무역보험공사 환위험관리 지원센터(원천 연합인포맥스 · KEB하나은행 고시)</p>
-    </div>
-
-    <div class="card">
-      <h2>국제 금 시세 <span class="dim" style="font-weight:400;font-size:12px" id="goldAsOf"></span></h2>
-      <details class="help">
-        <summary>이 자료는 어디서 온 것인가</summary>
-        <div class="body">
-          <p><b>네이버 증권의 '국제 금'</b>과 같은 값입니다 — 뉴욕상품거래소(<b>COMEX</b>)
-          금 선물 <b>최근월물</b>, <b>1트로이온스(약 31.1g)당 달러</b>, <b>10분 지연</b>.
-          전일 대비는 그 거래소의 전일 종가에 견준 값입니다.</p>
-          <p>시각은 한국 시각으로 바꿔 적었고, 최근 종가의 날짜는 거래소(미국) 날짜 그대로입니다.</p>
-        </div>
-      </details>
-      <div class="metrics" id="goldStd"><div class="metric"><div class="k">국제 금</div><div class="v dim">-</div></div></div>
-      <h3 style="margin:16px 0 8px;font-size:14px">최근 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
-      <div class="tbl-wrap">
-        <table id="goldDaily">
-          <thead>
-            <tr><th class="l">날짜</th><th>종가</th><th>전일 대비</th><th>등락률</th></tr>
-          </thead>
-          <tbody><tr><td colspan="4" class="dim l">탭을 열면 받아 옵니다.</td></tr></tbody>
-        </table>
-      </div>
-      <p class="dim" style="font-size:12px;margin-top:8px">출처: 네이버 증권 (COMEX 금 선물 · 10분 지연)</p>
-    </div>
-  </section>
-
-  <!-- ═══════════ 거래량 정보 ═══════════ -->
-  <section id="tab-vol" class="hide">
-    <div class="card">
-      <h2>거래량 순위 <span class="dim" style="font-weight:400;font-size:12px" id="volAsOf"></span></h2>
-      <details class="help">
-        <summary>이 자료는 어디서 온 것인가</summary>
-        <div class="body">
-          <p><b>KRX 정보데이터시스템을 직접 부르지 않습니다.</b> 이 앱이 매 거래일 장 마감 뒤에
-          받아 두는 <b>일별 시세</b>(네이버 siseJson)에 거래량이 들어 있어, 그것으로 순위를 냅니다.
-          그래서 아래 두 가지 한계가 있습니다.</p>
-          <p><b>1) 전체 상장사가 아닙니다.</b> 이 앱이 담고 있는 <b>유니버스 종목</b>만 줄을 세웁니다.
-          시장 전체의 거래량 1위가 여기 없을 수 있습니다.</p>
-          <p><b>2) 장중 값이 아닙니다.</b> 제목 옆 <b>기준일</b>의 <b>그날 최종</b> 거래량입니다.
-          오늘 장중에 얼마나 거래되고 있는지는 이 표에 없습니다.</p>
-          <p><b>평소 대비</b>는 그 종목의 <b>직전 20거래일 거래량 중앙값</b>에 견준 배수입니다.
-          평균이 아니라 중앙값을 쓰는 이유는, 두어 달 전의 폭발적인 하루가 기준을 통째로
-          끌어올려 그 뒤로는 무슨 일이 나도 '평범한 거래량'이 되어 버리기 때문입니다.
-          거래정지가 잦아 <b>아는 날이 5일도 안 되는 종목</b>은 배수를 내지 않고 <b>-</b> 로 둡니다 —
-          없는 값으로 순위를 매기지 않기 위해서입니다.</p>
-          <p><b>외국인</b> 칸은 그날 외국인이 <b>사고판 차액(순매수)을 금액</b>으로 적은
-          것이고, 그 아래 흐린 숫자가 그날의 <b>외국인 보유율</b>입니다. 칸을 짚으면
-          순매수 주수와 <b>기관·개인</b> 순매수, 20일 누적까지 뜹니다.
-          <b>외국인 순매수</b> 차례는 이 금액이 큰 쪽부터 줄을 세운 것입니다 — 주수로만
-          세우면 1,000원짜리 10만 주와 30만원짜리 10만 주가 같은 자리에 섭니다.</p>
-          <p><b>5일·10일 누적</b>은 그 기간의 순매수 주수를 더해 <b>기준일 종가로 환산한
-          어림</b>입니다. 그동안 값이 움직였으므로 정확한 금액이 아닙니다. 당일치는
-          그날 종가를 곱한 값이라 어림이 아닙니다. 기간이 통째로 있는 종목만 셈에
-          넣습니다 — 사흘치로 열흘 누적을 내면 자료가 짧은 종목이 늘 위나 아래에
-          몰립니다. 그런 종목은 <b>-</b> 로 둡니다.</p>
-          <p><b>3) 예측이 아닙니다.</b> 외국인이 샀다는 것은 <b>그날 그렇게 거래되었다</b>는
-          사실일 뿐입니다. 자료가 오지 않은 종목은 <b>0원이 아니라 -</b> 로 두고 순위
-          맨 뒤로 보냅니다 — 0으로 치면 '사지도 팔지도 않은 종목'들 사이에 끼어듭니다.</p>
-          <p class="pos">거래량이 많다는 것도, 외국인이 샀다는 것도 <b>관심이 쏠렸다</b>는 사실일 뿐
-          오를지 내릴지를 말해 주지 않습니다. 도깨비의 매매 판단에는 쓰이지 않습니다.</p>
-        </div>
-      </details>
-      <div class="row">
-        <div style="width:190px">
-          <label class="f" for="volSort">줄 세우는 기준</label>
-          <select id="volSort">
-            <option value="volume" selected>거래량 많은 순</option>
-            <option value="ratio">평소 대비 급증 순</option>
-            <option value="value">거래대금 큰 순</option>
-            <option value="gain">상승률 높은 순</option>
-            <option value="loss">하락률 큰 순</option>
-            <option value="frd1">외국인 순매수 (당일)</option>
-            <option value="frd5">외국인 순매수 (5일 누적)</option>
-            <option value="frd10">외국인 순매수 (10일 누적)</option>
-            <option value="frs1">외국인 순매도 (당일)</option>
-          </select>
-        </div>
-        <div style="width:130px">
-          <label class="f" for="volCount">보여 줄 개수</label>
-          <select id="volCount">
-            <option value="30" selected>30종목</option>
-            <option value="50">50종목</option>
-            <option value="100">100종목</option>
-            <option value="0">전체</option>
-          </select>
-        </div>
-        <span class="dim" id="volNote" style="font-size:12.5px;align-self:flex-end;padding-bottom:9px"></span>
-      </div>
-    </div>
-
-    <div class="card" id="volCard">
-      <div class="tbl-wrap">
-        <table id="volTable">
-          <thead>
-            <tr><th>순위</th><th class="l">종목</th><th class="l vmkt">시장</th><th class="vpx">종가(원)</th><th>전일 대비</th><th>거래량(주)</th><th>평소 대비</th><th class="vval">거래대금</th><th class="vfr">외국인</th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-
-  <!-- ═══════════ 초단기 ═══════════ -->
-  <section id="tab-short" class="hide">
-    <div class="card">
-      <h2>초단기 종목과 매도 규칙</h2>
-      <details class="help">
-        <summary>이 탭은 무엇이 다른가</summary>
-        <div class="body">
-          <p><b>①~④ 의 도깨비(리밸런싱)와는 별개의 갈래입니다.</b> 목표비중이 없고, 종목마다
-          적어 둔 <b>기준단가</b>에서 현재가가 얼마나 움직였는지만 봅니다. 여기 담은 종목은
-          ① 포트폴리오와 섞이지 않습니다.</p>
-          <p><b>매도 신호만 냅니다.</b> 기준단가보다 <b>오르면 매도(익절)</b>, <b>내리면
-          매도(손절)</b> — 둘 다 <b>전량</b>입니다. 사는 것은 사람이 정하고, 산 값을 기준단가로
-          적어 두면 이 탭이 팔 때를 알려 줍니다.</p>
-          <p><b>기준단가는 종목을 추가하는 순간의 현재가로 채워집니다.</b> 실제 매입단가가
-          다르면 칸을 직접 고치세요. <b>기준 재설정</b>을 누르면 지금 현재가로 다시
-          맞춥니다 — 익절한 뒤 같은 종목을 다시 들어갈 때 쓰라고 둔 것입니다.</p>
-          <p>수익률은 <code>현재가 ÷ 기준단가 − 1</code> 입니다. 주수는 상수라 평가금액
-          기준으로 재도 같은 값입니다. 현재가는 ③ 과 같은 방식으로 장중 1분마다
-          네이버에서 받아옵니다.</p>
-          <p class="pos">이 탭의 신호는 <b>주문을 대신 내지 않습니다.</b> 지시서를 보고 증권사
-          앱에서 직접 주문하세요. 매도에는 <b>증권거래세·농어촌특별세 0.20%</b> 가 붙습니다.</p>
-        </div>
-      </details>
-      <div class="row" style="margin-bottom:12px">
-        <div style="flex:2;min-width:220px">
-          <label class="f" for="shortPick">종목 추가</label>
-          <input type="text" id="shortPick" list="stockList" placeholder="종목명 또는 6자리 코드 (예: 삼성전자 / 005930)" autocomplete="off">
-        </div>
-        <button class="btn primary" id="shortAdd" style="margin-top:18px">추가</button>
-      </div>
-      <div class="row">
-        <div style="width:170px">
-          <label class="f strong" for="shortTake">오르면 매도 (+%)</label>
-          <input type="number" id="shortTake" value="20" min="0" max="500" step="1">
-        </div>
-        <div style="width:170px">
-          <label class="f strong" for="shortStop">내리면 매도 (−%)</label>
-          <input type="number" id="shortStop" value="10" min="0" max="100" step="1">
-        </div>
-        <span class="dim" style="font-size:12.5px;align-self:flex-end;padding-bottom:9px">
-          기준단가 대비. 0 으로 두면 그 규칙은 꺼집니다.
-        </span>
-      </div>
-    </div>
-
-    <div id="shortEmpty" class="empty">위에서 종목을 추가하세요. 추가하는 순간의 현재가가 기준단가가 됩니다.</div>
-
-    <div id="shortBody" class="hide">
-      <div id="shortStatus" class="status-big ok">
-        <span class="ico">✅</span>
-        <div><div class="t">계산 대기</div><div class="s">아래에 보유 주수와 기준단가를 확인하세요.</div></div>
-      </div>
-
-      <div class="card">
-        <h2>현재 보유 현황</h2>
-        <div class="tbl-wrap">
-          <table id="shortTable">
-            <thead>
-              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>전일 대비</th><th>평가금액</th><th>수익률</th><th class="l">판정</th><th></th></tr>
-            </thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="row" style="margin-top:6px">
-          <span class="dim" id="shortLiveNote" style="font-size:12.5px"></span>
-        </div>
-      </div>
-
-      <div class="card" id="shortOrderCard">
-        <h2>주문 지시서</h2>
-        <details class="help">
-          <summary>이 표를 읽는 법</summary>
-          <div class="body">
-            <p><b>익절선이나 손절선에 닿은 종목만</b> 나옵니다. 수량은 언제나 <b>보유 전량</b>이고,
-            단가는 지금 현재가입니다. 실제 체결가는 다를 수 있습니다.</p>
-            <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
-            따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
-            <p><b>✅ 반영</b>은 '이대로 실제로 팔았다'는 뜻입니다. 누르면 각 줄이
-            <b>🧾 초단기 결과</b> 탭에 손익까지 계산되어 기록되고, 전량 매도했으므로 그 종목은
-            <b>초단기 목록에서 빠집니다</b>. 같은 종목에 다시 들어가면 새로 담으면 됩니다.</p>
-            <p>실제로 팔지 않았다면 누르지 마세요. 그냥 두고 싶으면 표에서 <b>삭제</b>하거나,
-            같은 종목을 계속 들고 갈 거면 <b>기준 재설정</b>으로 새 기준단가를 잡으면 됩니다 —
-            그대로 두면 다음 갱신 때 같은 신호가 또 나옵니다.</p>
-          </div>
-        </details>
-        <div class="tbl-wrap">
-          <table id="shortOrderTable">
-            <thead><tr><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>단가</th><th>금액</th><th>수익률</th></tr></thead>
-            <tbody></tbody>
-          </table>
-        </div>
-        <div class="metrics" id="shortSummary" style="margin-top:14px"></div>
-        <div class="row" style="margin-top:12px">
-          <button class="btn primary sm" id="shortApply">✅ 반영</button>
-          <button class="btn sm" id="shortCopy">📋 주문 내역 복사</button>
-          <button class="btn sm" id="shortExport">🔔 알림 설정 내보내기</button>
-          <span class="dim" id="shortNote"></span>
-        </div>
-        <details class="help" style="margin-top:12px">
-          <summary>탭을 닫아 놓고도 텔레그램으로 알림 받기</summary>
-          <div class="body">
-            <p>③ 리밸런싱과 <b>같은 봇, 같은 워크플로</b>를 씁니다. 다만 설정은 <b>따로</b> 내보내고
-            <b>따로</b> 넣습니다 — 초단기 종목과 도깨비 포트폴리오는 섞이지 않기 때문입니다.</p>
-            <p><b>1)</b> 위 <b>🔔 알림 설정 내보내기</b> 를 누르면 지금의 종목·보유 주수·기준단가·매도
-            규칙이 JSON 으로 복사됩니다.</p>
-            <p><b>2)</b> GitHub 저장소 → <b>Settings → Secrets and variables → Actions</b> 에서
-            <b>New repository secret</b> → Name 에 <code>DOKKAEBI_SHORT</code>, Secret 에 복사한 JSON.
-            (<code>TELEGRAM_TOKEN</code> · <code>TELEGRAM_CHAT_ID</code> 는 ③ 에서 넣은 것을 같이 씁니다.)</p>
-            <p>장중 30분마다 검사해, 익절선·손절선에 닿은 종목이 있으면 <b>도깨비 알림과는 별도의
-            메시지</b>로 보냅니다. 닿아 있는 동안은 돌 때마다 옵니다 — 판 뒤에는 삭제하거나 기준을
-            재설정하고 <b>JSON 을 다시 내보내 시크릿을 갱신</b>하세요.</p>
-            <p class="pos"><b>⚠️ 보유 수량과 기준단가는 개인 재무정보입니다.</b> 저장소가 공개이므로
-            파일로 커밋하지 말고 반드시 시크릿으로만 넣으세요.</p>
-          </div>
-        </details>
-      </div>
-
-      <div class="card" id="strendCard">
-        <h2>추세 차트 <span class="dim" style="font-weight:400;font-size:12px" id="strendBadgeLine"></span>
-          <button class="btn sm" id="strendFullClose" type="button">✕ 닫기</button>
-        </h2>
-        <details class="help">
-          <summary>이 그래프를 읽는 법</summary>
-          <div class="body">
-            <p>① 포트폴리오의 추세 차트와 같은 그림입니다. 다른 점은 <b>가로줄</b>입니다 —
-            <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
-            지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
-            <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
-            <b>초단기 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
-            <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
-          </div>
-        </details>
-        <div class="row" style="margin-bottom:10px">
-          <div style="width:200px">
-            <label class="f" for="strendPick">종목</label>
-            <select id="strendPick"></select>
-          </div>
-          <div style="width:140px">
-            <label class="f" for="strendRange">기간</label>
-            <select id="strendRange">
-              <option value="5">최근 1주일</option>
-              <option value="20" selected>최근 1개월</option>
-              <option value="60">최근 3개월</option>
-              <option value="120">최근 6개월</option>
-              <option value="250">최근 1년</option>
-              <option value="500">최근 2년</option>
-            </select>
-          </div>
-          <div style="align-self:flex-end;padding-bottom:7px;display:flex;gap:14px;flex-wrap:wrap">
-            <label class="chk"><input type="checkbox" id="strendMacd" checked> MACD</label>
-            <label class="chk"><input type="checkbox" id="strendRsi" checked> RSI</label>
-          </div>
-        </div>
-        <div id="strendChart"></div>
-        <div class="legend" id="strendLegend"></div>
-        <div class="dim" id="strendVolNote" style="font-size:12.5px;margin-top:6px"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- ═══════════ 초단기 결과 ═══════════ -->
-  <section id="tab-shortlog" class="hide">
-    <div class="card">
-      <h2>초단기 매매 원장</h2>
-      <details class="help">
-        <summary>이 표는 무엇인가</summary>
-        <div class="body">
-          <p>⚡ 초단기 탭의 주문 지시서에서 <b>✅ 반영</b>을 누른 것들이 한 줄씩 쌓입니다.
-          누른 시점의 <b>기준단가·매도단가·수량</b>을 그대로 적어 두므로, 나중에 종목을 지우거나
-          기준을 다시 잡아도 이 기록은 바뀌지 않습니다.</p>
-          <p><b>손익</b>은 <code>(매도단가 − 기준단가) × 수량</code> 이고, <b>비용</b>은 그 매도에 드는
-          증권거래세·농어촌특별세·수수료·슬리피지입니다. <b>순손익</b>은 비용까지 뺀 값으로,
-          위의 누적 숫자는 모두 순손익 기준입니다.</p>
-          <p class="pos">실제 체결가·수수료는 증권사마다 다릅니다. 여기 적히는 것은 <b>지시서의
-          값으로 계산한 추정치</b>이지 계좌의 실현손익이 아닙니다.</p>
-          <p><b>초기화</b>를 누르면 기록이 전부 지워집니다 — 되돌릴 수 없습니다.</p>
-        </div>
-      </details>
-      <div class="metrics" id="shortLogSummary"></div>
-      <div class="row" style="margin-top:12px">
-        <button class="btn sm" id="shortLogCopy">📋 원장 복사</button>
-        <div class="spacer"></div>
-        <button class="btn sm danger" id="shortLogClear">초기화</button>
-      </div>
-    </div>
-
-    <div id="shortLogEmpty" class="empty">
-      아직 기록이 없습니다. ⚡ 초단기 탭에서 매도 신호가 나면 주문 지시서의 <b>✅ 반영</b>을 누르세요.
-    </div>
-
-    <div class="card hide" id="shortLogCard">
-      <h2>기록</h2>
-      <div class="tbl-wrap">
-        <table id="shortLogTable">
-          <thead>
-            <tr><th class="l">일시</th><th class="l">종목</th><th class="l">구분</th><th>수량</th><th>기준단가</th><th>매도단가</th><th>수익률</th><th>손익</th><th>비용</th><th>순손익</th><th></th></tr>
-          </thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </div>
-  </section>
 
 
 
