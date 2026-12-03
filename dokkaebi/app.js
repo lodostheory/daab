@@ -446,9 +446,9 @@ function describeState(st) {
   }
   // 초단기도 말해야 한다. 안 적으면 '종목 없음' 으로 보여 멀쩡한 자료를 버리게 된다.
   const sn = ((st.short || {}).holdings || []).length;
-  if (sn) parts.push(`초단기 ${sn}종목`);
+  if (sn) parts.push(`관심종목 ${sn}종목`);
   const ln = (st.shortLog || []).length;
-  if (ln) parts.push(`초단기 결과 ${ln}줄`);
+  if (ln) parts.push(`관심종목 매매기록 ${ln}줄`);
   return parts.join(' · ') || '내용 없음';
 }
 
@@ -683,26 +683,46 @@ async function setupAuth() {
 
 /* ────────────────────────────── 탭 ────────────────────────────── */
 
+/*
+ * 탭은 두 줄이다. 윗줄은 관심종목·관심종목 매매기록·거래량 정보·환율·금시세와
+ * 오른쪽 끝의 '새넌의 도깨비', 아랫줄은 새넌의 도깨비 안의 ①~④·이론 설명이다.
+ * 새넌의 도깨비를 누르면 마지막으로 보던 ①~④ 탭(처음에는 ①)을 연다.
+ */
+const DEMON_TABS = ['port', 'kelly', 'signal', 'back', 'about'];
+const ALL_TABS = ['short', 'shortlog', 'vol', 'fx', ...DEMON_TABS];
+let demonLast = 'port';
+
+/**
+ * 탭 하나를 연다. byUser 는 사람이 누른 것인가 — 알림 권한은 사용자 제스처 안에서만
+ * 물어볼 수 있어서, 처음 열 때(코드가 연 것)에는 묻지 않는다.
+ */
+function showTab(tab, byUser = false) {
+  if (tab === 'demon') tab = demonLast;
+  if (!ALL_TABS.includes(tab)) return;
+  const inDemon = DEMON_TABS.includes(tab);
+  if (inDemon) demonLast = tab;
+
+  document.querySelectorAll('nav.tabs button').forEach((x) => {
+    x.classList.toggle('on', x.dataset.tab === tab || (inDemon && x.dataset.tab === 'demon'));
+  });
+  $('demonTabs').hidden = !inDemon;
+  ALL_TABS.forEach((t) => $('tab-' + t).classList.toggle('hide', t !== tab));
+
+  if (tab === 'signal') { if (byUser) ensureNotifyPermission(); renderSignal(); }
+  // 폭은 보이게 된 뒤라야 제대로 잰다. 여기서 받아서 그린다.
+  if (tab === 'port') renderTrendCard();
+  if (tab === 'back' && lastResult) drawCharts();
+  if (tab === 'kelly') $('kellyNote').textContent =
+    state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
+  if (tab === 'short') { if (byUser) ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
+  if (tab === 'shortlog') renderShortLog();
+  if (tab === 'vol') renderVolume();
+  if (tab === 'fx') loadFxGold();
+}
+
 function setupTabs() {
   document.querySelectorAll('nav.tabs button').forEach((b) => {
-    b.addEventListener('click', () => {
-      document.querySelectorAll('nav.tabs button').forEach((x) => x.classList.remove('on'));
-      b.classList.add('on');
-      ['port', 'back', 'signal', 'kelly', 'about', 'vol', 'fx', 'short', 'shortlog'].forEach((t) => {
-        $('tab-' + t).classList.toggle('hide', t !== b.dataset.tab);
-      });
-      // 알림 권한은 사용자 제스처 안에서만 물어볼 수 있다. 이 클릭이 그 기회다.
-      if (b.dataset.tab === 'signal') { ensureNotifyPermission(); renderSignal(); }
-      // 폭은 보이게 된 뒤라야 제대로 잰다. 여기서 받아서 그린다.
-      if (b.dataset.tab === 'port') renderTrendCard();
-      if (b.dataset.tab === 'back' && lastResult) drawCharts();
-      if (b.dataset.tab === 'kelly') $('kellyNote').textContent =
-        state.holdings.length ? '' : '① 포트폴리오 탭에서 종목을 먼저 추가하세요.';
-      if (b.dataset.tab === 'short') { ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
-      if (b.dataset.tab === 'shortlog') renderShortLog();
-      if (b.dataset.tab === 'vol') renderVolume();
-      if (b.dataset.tab === 'fx') loadFxGold();
-    });
+    b.addEventListener('click', () => showTab(b.dataset.tab, true));
   });
 }
 
@@ -2206,7 +2226,7 @@ async function renderShort() {
         state.live.prices[c] = map[c].close[map[c].close.length - 1];
       }
     }
-  } catch (e) { console.warn('[초단기] 저장된 시세를 읽지 못했습니다', e); }
+  } catch (e) { console.warn('[관심종목] 저장된 시세를 읽지 못했습니다', e); }
 
   // 기준단가가 비어 있으면 지금 아는 현재가가 기준이다 — '담은 값에서 얼마나 움직였나'
   let filled = false;
@@ -2337,7 +2357,7 @@ function renderShortOrders(res) {
 
 function shortOrderText() {
   const res = currentShortOrders();
-  const lines = [`[도깨비 초단기] ${new Date().toLocaleString('ko-KR')}`,
+  const lines = [`[도깨비 관심종목] ${new Date().toLocaleString('ko-KR')}`,
     `기준 +${state.short.rule.takePct}% 익절 / −${state.short.rule.stopPct}% 손절 · 전량 매도`, ''];
   const acts = res.rows.filter((r) => r.qty > 0);
   if (!acts.length) lines.push('매도 신호 없음');
@@ -2513,6 +2533,53 @@ async function renderVolume() {
       <td class="num vfr">${frCell(r, sortBy)}</td>
     </tr>`;
   }).join('') || '<tr><td colspan="9" class="dim l">보여 줄 종목이 없습니다.</td></tr>';
+}
+
+/* ─────────────────── 코스피·코스닥 (/api/index) ─────────────────── */
+/*
+ * 머리글 가운데에 띄운다. 장중(개장 5분 전 ~ 마감 10분 뒤, shouldPoll)에는 1분마다,
+ * 그 밖에는 10분마다 다시 받는다 — 장 밖에서는 값이 바뀌지 않지만, 창을 띄워 둔 채
+ * 아침을 맞으면 개장을 따라잡아야 한다. 창이 가려져 있는 동안은 받지 않고, 다시
+ * 보이면 곧바로 받는다. 받지 못하면(단일 파일로 열었을 때 등) 칸을 통째로 숨긴다 —
+ * 어제 값을 오늘 값처럼 남겨 두지 않는다.
+ */
+let idxTimer = null;
+
+function renderIndices(list) {
+  const box = $('mktIdx');
+  if (!list || !list.length) { box.hidden = true; box.innerHTML = ''; return; }
+  const f2 = (v) => v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  box.innerHTML = list.map((x) => {
+    const cls = x.change > 0 ? 'up' : x.change < 0 ? 'down' : 'flat';
+    const arrow = x.change > 0 ? '▲' : x.change < 0 ? '▼' : '';
+    const chg = x.change === null ? '' : `${arrow}${f2(Math.abs(x.change))}`;
+    const pctTxt = x.ratio === null ? '' : ` ${x.ratio > 0 ? '+' : ''}${x.ratio.toFixed(2)}%`;
+    const closed = x.marketStatus && x.marketStatus !== 'OPEN';
+    const at = x.at ? String(x.at).slice(0, 16).replace('T', ' ') : '';
+    return `<span class="ix" title="${x.name} · ${at} 기준${closed ? ' · 장 마감' : ''}">`
+      + `<span class="r1"><span class="n">${x.name}</span><span class="p">${f2(x.price)}</span></span>`
+      + `<span class="c ${cls}">${chg}${pctTxt}${closed ? '<span class="s">마감</span>' : ''}</span></span>`;
+  }).join('');
+  box.hidden = false;
+}
+
+async function loadIndices() {
+  clearTimeout(idxTimer);
+  if (document.hidden) return;   // 다시 보일 때 visibilitychange 가 부른다
+  try {
+    const res = await fetch('./api/index', { cache: 'no-cache' });
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    renderIndices((await res.json()).indices);
+  } catch (e) {
+    renderIndices(null);
+  } finally {
+    idxTimer = setTimeout(loadIndices, shouldPoll() ? 60 * 1000 : 10 * 60 * 1000);
+  }
+}
+
+function setupIndices() {
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) loadIndices(); });
+  loadIndices();
 }
 
 /* ─────────────────── 환율·금시세 (/api/fxgold) ─────────────────── */
@@ -2693,7 +2760,7 @@ function applyShortOrders() {
   const net = acts.reduce((a, r) => a + r.net, 0);
   $('shortNote').textContent =
     `${acts.length}건을 원장에 기록했습니다 (순손익 ${net >= 0 ? '+' : ''}${won(net)}원). `
-    + '전량 매도라 목록에서 뺐습니다 — 🧾 초단기 결과 탭에서 볼 수 있습니다.';
+    + '전량 매도라 목록에서 뺐습니다 — 🧾 관심종목 매매기록 탭에서 볼 수 있습니다.';
   setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
 }
 
@@ -2754,7 +2821,7 @@ function renderShortLog() {
 }
 
 function shortLogText() {
-  const lines = [`[도깨비 초단기 원장] ${new Date().toLocaleString('ko-KR')}`, ''];
+  const lines = [`[도깨비 관심종목 매매기록] ${new Date().toLocaleString('ko-KR')}`, ''];
   for (const r of state.shortLog) {
     lines.push(`${String(r.at).slice(0, 16).replace('T', ' ')}  ${r.name || r.code}(${r.code})  `
       + `${r.signal === 'take' ? '익절' : '손절'} ${r.qty.toLocaleString()}주  `
@@ -2770,7 +2837,7 @@ function setupShortLog() {
   $('shortLogClear').addEventListener('click', () => {
     if (!state.shortLog.length) return;
     // 되돌릴 수 없는 일이라 반드시 묻는다.
-    if (!confirm(`초단기 원장 ${state.shortLog.length}건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
+    if (!confirm(`관심종목 매매기록 ${state.shortLog.length}건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
     state.shortLog = [];
     saveState();
     renderShortLog();
@@ -3160,13 +3227,16 @@ async function init() {
   bindConfigInputs();
   renderPort();
   renderDataBadge();
-  renderTrendCard();      // ① 이 기본 탭이라 처음부터 보인다
   setupShort();
   setupShortLog();
   setupVolume();
   setupFxGold();
+  setupIndices();
   renderShort();
   renderShortLog();
+  // 맨 왼쪽인 ⭐ 관심종목이 처음 보이는 탭이다. 추세 차트는 보이게 된 뒤에 그려야
+  // 폭을 제대로 잰다 — showTab 이 renderShort·renderTrendCard('strend') 까지 한다.
+  showTab('short');
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) autoTick();

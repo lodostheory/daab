@@ -5,9 +5,6 @@ name: 진단 — 코스피·코스닥 지수
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
-    paths: ['scripts/probe-index.mjs']
 
 permissions:
   contents: read
