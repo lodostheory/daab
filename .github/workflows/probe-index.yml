@@ -5,9 +5,6 @@ name: 진단 — 코스피·코스닥 지수
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
-    paths: ['scripts/probe-fxgold2.mjs']
 
 permissions:
   contents: read
@@ -21,4 +18,4 @@ jobs:
         with:
           node-version: '20'
       - name: 후보 주소 받아 보기
-        run: node scripts/probe-index.mjs && node scripts/probe-fxgold2.mjs
+        run: node scripts/probe-index.mjs

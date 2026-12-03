@@ -17,6 +17,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseIndices } from '../worker.js';
+import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'dokkaebi');
@@ -50,16 +51,18 @@ const ok = (c, m, d = '') => { if (c) { pass++; console.log('  ✅ ' + m); } els
 const browser = await chromium.launch();
 
 /** 새 창 하나. idx: /api/index 가 줄 것(숫자면 그 상태 코드로 실패) */
-async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false } = {}) {
+async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500 } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
-  const hits = { idx: 0 };
+  const hits = { idx: 0, hist: 0 };
   // 구글 로그인 SDK 는 받지 않는다 — 로그인 없이(이 기기 저장) 뜨는 화면을 본다
   await page.route(/^https:\/\/[^/]*(gstatic\.com|googleapis\.com|firebaseapp\.com)\//, (r) => r.abort());
   await page.route('**/api/price*', (r) => r.fulfill({ status: 500, body: 'x' }));
-  await page.route('**/api/fxgold', (r) => r.fulfill({ status: 500, body: 'x' }));
+  hits.hist = 0;
+  await page.route('**/api/fxgold', (r) => (fxgold ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fxgold) }) : r.fulfill({ status: 500, body: 'x' })));
+  await page.route('**/api/gold-history', (r) => { hits.hist++; return typeof hist === 'number' ? r.fulfill({ status: hist, body: 'x' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(hist) }); });
   await page.route('**/api/index', (r) => {
     hits.idx++;
     const v = typeof idx === 'function' ? idx(hits.idx) : idx;
@@ -201,6 +204,50 @@ console.log('\n[10] 장중에는 1분마다, 장 밖에서는 10분마다');
 }
 
 /* ─────────────────────────────────────────────────────────────── */
+console.log('\n[12] 환율·금시세 — 호주 달러·베트남 동, 국제 금 1년 종가 그래프');
+{
+  const fix = async (f) => JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8'));
+  // 9월 원문(달러·엔·유로·위안)에 12월 원문(달러·호주 달러·베트남 동)을 덧대 여섯 쌍을 만든다
+  const NOW = Date.parse('2026-12-03T16:00:00+09:00');
+  const fxRows = parseFx([...(await fix('einfomax-requestsubject.json')), ...(await fix('einfomax-requestsubject-vnd-aud.json'))], NOW);
+  const gold = { source: 'naver', ...parseNaverGold(await fix('naver-gold-GCcv1.json'), NOW), daily: parseNaverGoldDaily(await fix('naver-gold-GCcv1-prices.json')) };
+  const HIST = { source: 'naver', rows: mergeGoldHistory(await fix('naver-gold-GCcv1-prices-5pages.json')), partial: false };
+  const { page, ctx, errs, hits } = await open({ fxgold: { fx: { rows: fxRows }, gold }, hist: HIST, time: NOW });
+  await page.click('[data-tab="fx"]');
+  await page.waitForFunction(() => document.querySelectorAll('#fxTable tbody tr').length === 6, null, { timeout: 5000 });
+  const fx = await page.$$eval('#fxTable tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim())));
+  ok(fx.map((r) => r[0].split(' ')[0].slice(0, 7)).join() === 'USD/KRW,JPY/KRW,EUR/KRW,CNY/KRW,AUD/KRW,VND/KRW', `여섯 쌍 (${fx.map((r) => r[0].slice(0, 7)).join()})`);
+  ok(/호주 달러 · 1호주달러/.test(fx[4][0]) && fx[4][1] === '875.82', `호주 달러 875.82 (${fx[4][0]} | ${fx[4][1]})`);
+  ok(/베트남 동 · 100동/.test(fx[5][0]) && fx[5][1] === '5.02', `베트남 동 100동당 5.02 (${fx[5][0]} | ${fx[5][1]})`);
+  ok(fx[5][2].startsWith('▼ 0.06'), `베트남 동 전일 대비 ▼ 0.06 (${fx[5][2]})`);
+
+  await page.waitForSelector('#goldHistChart svg', { timeout: 5000 });
+  const chart = await page.$eval('#goldHistChart svg', (sv) => ({ w: Math.round(sv.getBoundingClientRect().width), paths: sv.querySelectorAll('path,polyline').length }));
+  ok(chart.w > 800 && chart.paths > 0, `그래프가 제 폭으로 그려진다 (${chart.w}px · 선 ${chart.paths})`);
+  const sum = (await page.textContent('#goldHistSum')).replace(/\s+/g, ' ');
+  ok(/2025-12-02 ~ 2026-12-02 · 252거래일/.test(sum), `기간·거래일 (${sum.slice(0, 40)})`);
+  ok(/최고 [\d,.]+ \(\d{4}-\d{2}-\d{2}\)/.test(sum) && /최저 [\d,.]+ \(\d{4}-\d{2}-\d{2}\)/.test(sum), '최고·최저와 그날');
+  const first = HIST.rows[0].close, last = HIST.rows[HIST.rows.length - 1].close;
+  const want = `${last < first ? '▼' : '▲'} ${Math.abs(last - first).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  ok(sum.includes(want), `기간 등락이 첫날·마지막 종가의 차 (${want})`);
+  ok(hits.hist === 1, '1년 종가는 한 번 받는다');
+  await page.clock.runFor(3 * 60_000); await page.waitForTimeout(50);
+  ok(hits.hist === 1, `1분마다 다시 받지 않는다 (${hits.hist})`);
+  await page.click('[data-tab="vol"]'); await page.click('[data-tab="fx"]');
+  ok(hits.hist === 1, '탭을 다시 열어도 한 시간 안에는 다시 받지 않는다');
+  await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-fx.png'), fullPage: true });
+  ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+  await ctx.close();
+
+  const bad = await open({ fxgold: { fx: { rows: fxRows }, gold }, hist: 502, time: NOW });
+  await bad.page.click('[data-tab="fx"]');
+  await bad.page.waitForFunction(() => /받지 못했습니다/.test(document.querySelector('#goldHistSum').textContent), null, { timeout: 5000 });
+  ok(/1년 종가를 받지 못했습니다 \(서버 응답 502\)/.test(await bad.page.textContent('#goldHistSum')), '못 받으면 그렇다고 적는다');
+  ok(!(await bad.page.$('#goldHistChart svg')), '그림은 그리지 않는다');
+  await bad.ctx.close();
+}
+
+/* ─────────────────────────────────────────────────────────────── */
 console.log('\n[11] 폰 폭');
 {
   const { page, ctx, errs } = await open({ width: 390, height: 844, mobile: true });
@@ -218,6 +265,7 @@ console.log('\n[11] 폰 폭');
   });
   ok(reach.first >= 0, `아랫줄 첫 칸(①)이 왼쪽 밖으로 잘리지 않는다 (${reach.first}px)`);
   ok((await visibleSections(page)).join() === 'tab-port', '폰에서도 ① 이 열린다');
+  await page.click('[data-tab="fx"]');
   await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-phone.png'), fullPage: false });
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();

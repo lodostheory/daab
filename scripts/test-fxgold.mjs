@@ -10,7 +10,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { parseFx, fetchFx, FX_PAIRS, FX_ENDPOINT, parseNaverGold, parseNaverGoldDaily, fetchGold, NAVER_GOLD, toKstIso } from '../fxgold.js';
+import { parseFx, fetchFx, FX_PAIRS, FX_ENDPOINT, parseNaverGold, parseNaverGoldDaily, fetchGold, NAVER_GOLD, toKstIso, mergeGoldHistory, fetchGoldHistory, GOLD_HISTORY_PAGES } from '../fxgold.js';
 import worker, { collectFxGold } from '../worker.js';
 
 let pass = 0, fail = 0;
@@ -44,6 +44,25 @@ console.log('\n[1] 환율 — 실제 원문(2026-09-28 13:53 고시)을 읽는�
   ok('유로 1,546.54', by['EUR/KRW'].base === 1546.54);
 }
 
+console.log('\n[1-2] 호주 달러·베트남 동 — 실제 원문(2026-12-03 15:44 고시)');
+{
+  /*
+   * 원문은 일곱 코드를 청했을 때의 응답이다: VND·AUD·USD·(없는 코드 둘은 null)·GBP·HKD.
+   * null 이 섞여 와도 건너뛰고, 우리가 쓰는 통화만 순서대로 남는다.
+   */
+  const RAW = fixture('einfomax-requestsubject-vnd-aud.json');
+  ok('원문에 null 이 섞여 있다(없는 코드)', RAW.includes(null));
+  const rows = parseFx(RAW, Date.parse('2026-12-03T16:00:00+09:00'));
+  ok('USD·AUD·VND 만, 정해 둔 순서로', rows.map((r) => r.pair).join() === 'USD/KRW,AUD/KRW,VND/KRW', rows.map((r) => r.pair).join());
+  const aud = rows[1], vnd = rows[2];
+  ok('호주 달러 875.82 · −5.91', aud.base === 875.82 && aud.change === -5.91 && aud.unit === '1호주달러');
+  ok('호주 달러 현찰 살 때 893.07 · 송금 보낼 때 884.57', aud.cashBuy === 893.07 && aud.sendRate === 884.57);
+  ok('베트남 동은 100동당 5.02원', vnd.base === 5.02 && vnd.unit === '100동' && vnd.name === '베트남 동');
+  ok('베트남 동 전일 대비 −0.06', vnd.change === -0.06);
+  ok('같은 고시 시각', aud.at === '2026-12-03T15:44:32+09:00' && vnd.at === aud.at, aud.at);
+  ok('GBP·HKD 는 청하지 않았으므로 넣지 않는다', !rows.some((r) => /GBP|HKD/.test(r.pair)));
+}
+
 console.log('\n[2] 멈춘 교차 환율은 넣지 않는다');
 {
   /*
@@ -52,7 +71,7 @@ console.log('\n[2] 멈춘 교차 환율은 넣지 않는다');
    * 픽스처는 일곱 쌍을 청했을 때의 원문이라 세 줄이 들어 있다 — 와도 거른다.
    */
   const codes = FX_PAIRS.map((p) => p.code);
-  ok('청하는 통화쌍은 원화 넷뿐', codes.length === 4 && codes.every((c) => /KRW@KEB$/.test(c)), codes.join());
+  ok('청하는 통화쌍은 원화 환율뿐(교차 환율 없음)', codes.every((c) => /KRW@KEB$/.test(c)) && !codes.some((c) => /USDJPY|EURUSD|USDCNY/.test(c)), codes.join());
   const pairs = parseFx(FX, AT).map((r) => r.pair);
   ok('원천이 보내도 표에 넣지 않는다', !pairs.some((p) => /USD\/JPY|EUR\/USD|USD\/CNY/.test(p)), pairs.join());
 
@@ -88,11 +107,11 @@ console.log('\n[4] 받아 오기 — 머리말을 갖춰 부르고, 빈 값은 �
   let seen = null;
   const good = async (url, opt) => { seen = { url, opt }; return { ok: true, json: async () => FX }; };
   const rows = await fetchFx(good, AT);
-  ok('네 줄을 돌려준다', rows.length === 4);
+  ok('픽스처(2026-09, 네 쌍뿐)에 있는 만큼 돌려준다', rows.length === 4);
   ok('POST 로 부른다', seen.opt.method === 'POST' && seen.url === FX_ENDPOINT);
   ok('Referer 를 보낸다 — 없으면 200 에 빈 배열이 온다(러너에서 확인)', /ksureapi\.einfomax\.co\.kr/.test(seen.opt.headers.Referer || ''));
   const params = new URLSearchParams(seen.opt.body).getAll('param[]');
-  ok('원화 네 쌍만 청한다', params.length === 4 && params.includes('CURR@USDKRW@KEB') && !params.includes('CURR@USDJPY@KEB'), params.join());
+  ok('원화 여섯 쌍을 청한다', params.length === 6 && params.includes('CURR@USDKRW@KEB') && params.includes('CURR@VNDKRW@KEB') && !params.includes('CURR@USDJPY@KEB'), params.join());
 
   let threw = null;
   try { await fetchFx(async () => ({ ok: true, json: async () => [] }), AT); } catch (e) { threw = e; }
@@ -219,6 +238,57 @@ console.log('\n[8] /api/fxgold — 한쪽이 막혀도 다른 쪽은 보여 준�
   ok('둘 다 실패한 응답은 캐시에 두지 않는다', put === 0);
   res = await worker.fetch(new Request('https://x/api/price'), env, ctx);
   ok('기존 /api/price 는 그대로', res.status === 400);
+  globalThis.fetch = orig;
+}
+
+console.log('\n[9] 국제 금 1년치 종가 — 네이버 원문 다섯 쪽(2026-12-02 까지)');
+{
+  const PAGES = fixture('naver-gold-GCcv1-prices-5pages.json');
+  ok('다섯 쪽 × 60', PAGES.length === 5 && PAGES.every((p) => p.length === 60));
+  const h = mergeGoldHistory(PAGES);
+  ok('마지막 날부터 365일 — 252 거래일', h.length === 252, String(h.length));
+  ok('오래된 것부터', h[0].date === '2025-12-02' && h[h.length - 1].date === '2026-12-02', `${h[0].date} … ${h[h.length - 1].date}`);
+  ok('날짜가 겹치지 않고 차례대로', h.every((r, i) => i === 0 || r.date > h[i - 1].date));
+  ok('종가 값 그대로 (2026-12-02 3,651.90)', h[h.length - 1].close === 3651.9);
+  ok('1년보다 오래된 날은 버린다', !h.some((r) => r.date < '2025-12-02'));
+  // 쪽이 겹쳐 와도(같은 날이 두 번) 하나만
+  ok('겹치는 날은 하나만', mergeGoldHistory([PAGES[0], PAGES[0]]).length === 60);
+  ok('빈 입력은 빈 결과', mergeGoldHistory([]).length === 0 && mergeGoldHistory(null).length === 0);
+
+  const asked = [];
+  const pageFetch = (fail = new Set()) => async (url) => {
+    asked.push(url);
+    const p = Number(new URL(url).searchParams.get('page'));
+    if (fail.has(p)) return { ok: false, status: 500 };
+    return { ok: true, json: async () => PAGES[p - 1] };
+  };
+  const g = await fetchGoldHistory(pageFetch());
+  ok('다섯 쪽을 청한다(pageSize 60 — 네이버 상한)', asked.length === GOLD_HISTORY_PAGES && asked.every((u) => /pageSize=60$/.test(u)), asked[0]);
+  ok('252 거래일 · 빠진 쪽 없음', g.rows.length === 252 && g.partial === false);
+  const mid = await fetchGoldHistory(pageFetch(new Set([3])));
+  ok('가운데 쪽이 빠지면 그 앞까지만(구멍 난 그림을 만들지 않는다)', mid.partial === true && mid.rows[0].date >= '2026-06-12', `${mid.rows[0].date} · ${mid.rows.length}`);
+  let threw = null;
+  try { await fetchGoldHistory(pageFetch(new Set([1]))); } catch (e) { threw = e; }
+  ok('첫 쪽(최근)이 빠지면 실패로 알린다', threw && /500/.test(threw.message), threw && threw.message);
+
+  // 라우팅
+  const env = { ASSETS: { fetch: async () => new Response('ASSET') } };
+  let put = 0;
+  globalThis.caches = { default: { match: async () => undefined, put: async () => { put++; } } };
+  const waits = []; const ctx = { waitUntil: (pr) => waits.push(pr) };
+  const orig = globalThis.fetch;
+  globalThis.fetch = pageFetch();
+  let res = await worker.fetch(new Request('https://x/api/gold-history'), env, ctx);
+  await Promise.all(waits);
+  const body = await res.json();
+  ok('GET /api/gold-history 200 · 252일', res.status === 200 && body.rows.length === 252 && body.source === 'naver');
+  ok('하루 한 번 바뀌는 값 — 1시간 캐시', /max-age=3600/.test(res.headers.get('cache-control')) && put === 1, res.headers.get('cache-control'));
+  globalThis.fetch = pageFetch(new Set([4]));
+  res = await worker.fetch(new Request('https://x/api/gold-history'), env, ctx);
+  ok('빠진 쪽이 있으면 5분만 둔다', /max-age=300/.test(res.headers.get('cache-control')) && (await res.json()).partial === true);
+  globalThis.fetch = pageFetch(new Set([1]));
+  res = await worker.fetch(new Request('https://x/api/gold-history'), env, ctx);
+  ok('최근 쪽이 실패하면 502', res.status === 502);
   globalThis.fetch = orig;
 }
 
