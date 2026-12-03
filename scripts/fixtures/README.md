@@ -19,3 +19,6 @@
 | `einfomax-requestsubject.json` | 무역보험공사 환율표의 원천 응답 (`POST ksureapi.einfomax.co.kr/requestsubject`) | 2026-09-28 13:53 KST 고시, 러너(`probe-fxgold.yml`) 로그의 원문. 길이(3,039자)까지 서버가 준 것과 같다. 일곱 쌍을 청했을 때라 멈춘 교차 환율 셋이 들어 있다 — 파서가 거르는지 보는 데 쓴다 |
 | `naver-gold-GCcv1.json` | 네이버 국제 금 상세 (`api.stock.naver.com/marketindex/metals/GCcv1`) | 2026-09-28 14:20 KST, 러너 로그. 쓰지 않는 키(차트 이미지 주소 등)는 뺐고 값은 손대지 않았다 |
 | `naver-gold-GCcv1-prices.json` | 같은 곳의 최근 일별 종가 (`…/GCcv1/prices`) | 같은 때, 원문 그대로 |
+| `einfomax-requestsubject-vnd-aud.json` | 같은 환율 원천에 VND·AUD·USD·(없는 코드 둘)·GBP·HKD 를 청한 응답 | 2026-12-03 15:44 KST 고시, 러너 로그 원문. 없는 코드 자리에 `null` 이 온다는 것까지 들어 있다 |
+| `naver-gold-GCcv1-prices-5pages.json` | 국제 금 일별 종가 1~5쪽 (`…/GCcv1/prices?page=1..5&pageSize=60`) | 2026-12-03, 러너 로그. 쪽 배열로 묶었을 뿐 각 쪽의 값은 그대로 |
+| `naver-index-KOSPI-KOSDAQ.json` | 코스피·코스닥 (`polling.finance.naver.com/api/realtime/domestic/index/KOSPI,KOSDAQ`) | 2026-12-03 15:21 KST 장중, 러너 로그 원문 |

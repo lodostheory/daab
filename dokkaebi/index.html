@@ -688,7 +688,9 @@
           그 화면은 연합인포맥스가 제공하는 <b>KEB하나은행 고시 환율(매매기준율)</b>을
           띄우는데, 이 앱은 그 원천에서 직접 받아 옵니다. 하나은행이 새로 고시할 때마다
           바뀌며(하루 수백 회), 이 탭을 열어 두면 1분마다 다시 받습니다.</p>
-          <p><b>엔화는 100엔당 원</b>입니다. <b>현찰·송금</b> 환율은 원화 환율에만 있습니다.</p>
+          <p><b>엔화는 100엔당</b>, <b>베트남 동은 100동당</b> 원입니다.</p>
+          <p><b>호주 달러·베트남 동</b>은 무역보험공사 화면에는 없지만, 같은 원천(KEB하나은행 고시)에서
+          함께 받아 온 값입니다.</p>
           <p>무역보험공사 화면에는 교차 환율(USD/JPY·EUR/USD·USD/CNY)도 있지만 원천 자료가
           <b>2024-03-28</b> 이후 갱신되지 않아 여기서는 뺐습니다.</p>
         </div>
@@ -716,6 +718,9 @@
         </div>
       </details>
       <div class="metrics" id="goldStd"><div class="metric"><div class="k">국제 금</div><div class="v dim">-</div></div></div>
+      <h3 style="margin:16px 0 6px;font-size:14px">최근 1년 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
+      <div class="dim" id="goldHistSum" style="font-size:12.5px;margin-bottom:6px"></div>
+      <div id="goldHistChart"></div>
       <h3 style="margin:16px 0 8px;font-size:14px">최근 종가 <span class="dim" style="font-weight:400;font-size:12px">(USD/T.oz)</span></h3>
       <div class="tbl-wrap">
         <table id="goldDaily">

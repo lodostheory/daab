@@ -717,7 +717,7 @@ function showTab(tab, byUser = false) {
   if (tab === 'short') { if (byUser) ensureNotifyPermission(); renderShort(); renderTrendCard('strend'); }
   if (tab === 'shortlog') renderShortLog();
   if (tab === 'vol') renderVolume();
-  if (tab === 'fx') loadFxGold();
+  if (tab === 'fx') { loadFxGold(); loadGoldHistory(); }
 }
 
 function setupTabs() {
@@ -2600,7 +2600,68 @@ let fxLoading = false;
 
 const fxShown = () => !$('tab-fx').classList.contains('hide') && !document.hidden;
 
+/*
+ * 국제 금 1년치 종가 그래프. 하루에 한 번 바뀌는 값이라 1분마다 다시 받지 않는다 —
+ * 탭을 처음 열 때 받고, 한 시간이 지났으면 다시 받는다(워커도 엣지에 한 시간 둔다).
+ * 그림은 탭이 보일 때만 그린다(숨은 칸은 폭이 0 이라 그림이 찌그러진 채 박힌다).
+ */
+const GOLD_HIST_TTL = 60 * 60 * 1000;
+let goldHist = null;          // { rows, partial, at }
+let goldHistError = null;
+let goldHistLoading = false;
+
+async function loadGoldHistory(force = false) {
+  if (goldHistLoading) return;
+  if (!force && goldHist && Date.now() - goldHist.at < GOLD_HIST_TTL) { drawGoldHistory(); return; }
+  goldHistLoading = true;
+  try {
+    const res = await fetch('./api/gold-history', { cache: force ? 'reload' : 'no-cache' });
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    const j = await res.json();
+    if (!Array.isArray(j.rows) || !j.rows.length) throw new Error('종가가 비어 있습니다');
+    goldHist = { rows: j.rows, partial: !!j.partial, at: Date.now() };
+    goldHistError = null;
+  } catch (e) {
+    goldHistError = `1년 종가를 받지 못했습니다 (${e.message})`;
+  } finally {
+    goldHistLoading = false;
+    drawGoldHistory();
+  }
+}
+
+function drawGoldHistory() {
+  if (!fxShown()) return;
+  const host = $('goldHistChart');
+  if (!goldHist) {
+    host.innerHTML = '';
+    $('goldHistSum').textContent = goldHistError || '받는 중…';
+    return;
+  }
+  const rows = goldHist.rows;
+  const usd0 = (v) => Math.round(v).toLocaleString('ko-KR');
+  const usd2f = (v) => v.toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  let hi = rows[0], lo = rows[0];
+  for (const r of rows) { if (r.close > hi.close) hi = r; if (r.close < lo.close) lo = r; }
+  const first = rows[0], last = rows[rows.length - 1];
+  const chg = last.close - first.close;
+  const pctv = (chg / first.close) * 100;
+  const cls = chg > 0 ? 'pos' : chg < 0 ? 'neg' : '';
+  $('goldHistSum').innerHTML = `${first.date} ~ ${last.date} · ${rows.length}거래일`
+    + ` · 최고 <b>${usd2f(hi.close)}</b> (${hi.date}) · 최저 <b>${usd2f(lo.close)}</b> (${lo.date})`
+    + ` · 기간 등락 <span class="${cls}">${chg > 0 ? '▲' : chg < 0 ? '▼' : ''} ${usd2f(Math.abs(chg))} (${pctv > 0 ? '+' : ''}${pctv.toFixed(2)}%)</span>`
+    + (goldHist.partial ? ' · <span class="fx-note">일부 기간만 받았습니다</span>' : '');
+  lineChart(host, {
+    dates: rows.map((r) => r.date),
+    format: usd0,
+    tipFormat: (v) => usd2f(v) + ' USD',
+    height: window.innerWidth < 560 ? 220 : 280,
+    series: [{ name: '국제 금 종가', color: '#c99a06', values: rows.map((r) => r.close), width: 2 }],
+  });
+}
+
 function setupFxGold() {
+  let resizeT = null;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(drawGoldHistory, 200); });
   $('fxRefresh').addEventListener('click', () => loadFxGold(true));
   document.addEventListener('visibilitychange', () => { if (fxShown()) loadFxGold(); });
 }

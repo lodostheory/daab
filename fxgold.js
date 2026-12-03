@@ -27,7 +27,7 @@
  *    그래서 아예 청하지 않는다. 원화 환율도 고시 시각을 함께 내려, 혹시 멈추면
  *    화면이 '오래된 값' 이라고 말할 수 있게 한다.
  *
- * JPY 는 100엔당 원이다(860.81 원/100엔).
+ * JPY 는 100엔당, VND 는 100동당 원이다(860.81 원/100엔 · 5.02 원/100동).
  */
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36';
@@ -36,7 +36,8 @@ export const FX_ENDPOINT = 'https://ksureapi.einfomax.co.kr/requestsubject';
 const FX_REFERER = 'https://ksureapi.einfomax.co.kr/v2/datafeed/ksure/exchange1.html';
 
 /**
- * 무역보험공사 iframe 이 보여 주는 순서 그대로 — 원화 환율 넷.
+ * 무역보험공사 iframe 이 보여 주는 원화 환율 넷에, 같은 원천(KEB 고시)의 호주 달러·
+ * 베트남 동을 더한다. 무역보험공사 화면에는 없지만 같은 요청으로 함께 온다.
  * (교차 환율 셋은 원천에서 2024-03-28 에 멈춰 있어 뺐다. 위 설명 참고.)
  */
 export const FX_PAIRS = [
@@ -44,6 +45,9 @@ export const FX_PAIRS = [
   { code: 'CURR@JPYKRW@KEB', pair: 'JPY/KRW', name: '일본 엔', unit: '100엔' },
   { code: 'CURR@EURKRW@KEB', pair: 'EUR/KRW', name: '유로', unit: '1유로' },
   { code: 'CURR@CNYKRW@KEB', pair: 'CNY/KRW', name: '중국 위안', unit: '1위안' },
+  { code: 'CURR@AUDKRW@KEB', pair: 'AUD/KRW', name: '호주 달러', unit: '1호주달러' },
+  // 동은 엔처럼 100동당 원으로 고시된다(5.02 원/100동, 2026-12-03 확인)
+  { code: 'CURR@VNDKRW@KEB', pair: 'VND/KRW', name: '베트남 동', unit: '100동' },
 ];
 
 /** 이만큼 지난 고시는 '오래된 값' 으로 표시한다. 주말·연휴를 넉넉히 넘기는 길이. */
@@ -275,4 +279,50 @@ export async function fetchGold(f = fetch, now = Date.now()) {
     dailyError = String(e.message || e);
   }
   return { ...gold, daily, dailyError };
+}
+
+/*
+ * ── 국제 금 1년치 종가 ─────────────────────────────────────────────────────
+ * 같은 주소(/prices)를 페이지로 넘겨 받는다. 네이버는 pageSize 를 60 까지만 받는다
+ * (61 이상이면 400: "pageSize: must be less than or equal to 60"). 60개가 석 달쯤이라
+ * 1년을 채우려면 다섯 쪽(300개, 2026-12-03 기준 2025-09-24 까지)을 받아 최근 365일만
+ * 남긴다. 쪽들은 겹치지 않고 이어진다(러너에서 확인).
+ * 원문: scripts/fixtures/naver-gold-GCcv1-prices-5pages.json (쪽 배열, 값은 그대로)
+ *
+ * 하루에 한 번 바뀌는 값이라 워커가 엣지에 1시간 둔다(/api/gold-history).
+ */
+export const GOLD_HISTORY_PAGES = 5;
+export const GOLD_HISTORY_DAYS = 365;
+
+/**
+ * 쪽들을 하나로 — 날짜(거래소 날짜) 오름차순, 같은 날은 하나만, 마지막 날부터 365일.
+ * @param {Array<Array<object>>} pages
+ * @returns {Array<{date:string, close:number}>}
+ */
+export function mergeGoldHistory(pages, days = GOLD_HISTORY_DAYS) {
+  const byDate = new Map();
+  for (const page of Array.isArray(pages) ? pages : []) {
+    for (const r of parseNaverGoldDaily(page)) if (!byDate.has(r.date)) byDate.set(r.date, r.close);
+  }
+  const rows = [...byDate].map(([date, close]) => ({ date, close })).sort((a, b) => (a.date < b.date ? -1 : 1));
+  if (!rows.length) return rows;
+  const last = Date.parse(rows[rows.length - 1].date + 'T00:00:00Z');
+  const from = new Date(last - days * 864e5).toISOString().slice(0, 10);
+  return rows.filter((r) => r.date >= from);
+}
+
+export async function fetchGoldHistory(f = fetch) {
+  const headers = { 'User-Agent': UA, Referer: NAVER_REFERER, Accept: 'application/json' };
+  const got = await Promise.allSettled(Array.from({ length: GOLD_HISTORY_PAGES }, (_, i) =>
+    f(`${NAVER_GOLD}/prices?page=${i + 1}&pageSize=60`, { headers })
+      .then(async (r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })));
+  // 첫 쪽(가장 최근)이 없으면 그림이 오늘과 이어지지 않는다 — 실패로 친다
+  if (got[0].status !== 'fulfilled') throw new Error('네이버 국제 금 종가 ' + (got[0].reason && got[0].reason.message || got[0].reason));
+  const pages = [];
+  let missing = 0;
+  // 앞쪽부터 이어진 데까지만 쓴다. 가운데 한 쪽이 빠지면 그 뒤를 이으면 그림에 구멍이 난다.
+  for (const g of got) { if (g.status !== 'fulfilled') { missing = GOLD_HISTORY_PAGES - pages.length; break; } pages.push(g.value); }
+  const rows = mergeGoldHistory(pages);
+  if (!rows.length) throw new Error('네이버 응답에서 국제 금 종가를 찾지 못했습니다');
+  return { rows, partial: missing > 0 };
 }

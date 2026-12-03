@@ -8,6 +8,7 @@
  *   GET /api/price?codes=005930,000660
  *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 국제 금 시세(네이버)
  *   GET /api/index    코스피·코스닥 지수 (머리글에 띄운다)
+ *   GET /api/gold-history  국제 금 최근 1년 종가 (환율·금시세 탭의 그래프)
  *
  * 나머지 요청은 전부 기존처럼 정적 자산으로 넘어간다.
  * (assets 가 먼저 매칭되므로 이 스크립트는 /api/* 처럼 자산이 없는 경로에서만 돈다)
@@ -16,7 +17,7 @@
  * '지금 이 순간의 가격'만 담당한다.
  */
 
-import { fetchFx, fetchGold } from './fxgold.js';
+import { fetchFx, fetchGold, fetchGoldHistory } from './fxgold.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
 const MAX_CODES = 30;
@@ -315,6 +316,23 @@ export default {
       const res = json(payload);
       if (Object.keys(payload.prices).length) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
+    }
+
+    if (url.pathname === '/api/gold-history') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const key = new Request(`${url.origin}/api/gold-history`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        const h = await fetchGoldHistory(withTimeout(fetch, FXGOLD_TIMEOUT_MS));
+        // 하루에 한 번 바뀌는 값이다. 다섯 쪽을 받아야 하니 1시간 둔다(빠진 쪽이 있으면 5분).
+        const res = json({ asOf: new Date().toISOString(), source: 'naver', ...h }, 200, h.partial ? 300 : 3600);
+        ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) {
+        return json({ error: '국제 금 종가 조회 실패', detail: String(e.message || e) }, 502);
+      }
     }
 
     if (url.pathname === '/api/index') {
