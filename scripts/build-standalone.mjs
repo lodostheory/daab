@@ -32,6 +32,9 @@ function stripModuleSyntax(src, name) {
 async function main() {
   const html = await readFile(path.join(APP, 'index.html'), 'utf8');
   const universe = JSON.parse(await readFile(path.join(APP, 'data', 'universe.json'), 'utf8'));
+  // ⭐ 관심종목에서 ETF 를 이름으로 고르는 목록(코드·이름·갈래뿐, 약 100KB). 없으면 빼고 만든다.
+  let etf = null;
+  try { etf = JSON.parse(await readFile(path.join(APP, 'data', 'etf.json'), 'utf8')); } catch { /* 없음 */ }
   /*
    * 거래량 순위는 파일 하나뿐이라 심어 넣는다. file:// 로 열면 ./data 를 못 받아
    * 📊 탭이 통째로 빈 채로 열리는데, 기준일이 박제된 표라도 보여 주는 편이 낫다
@@ -85,6 +88,7 @@ async function main() {
   const bundle =
     `globalThis.__DOKKAEBI_UNIVERSE__ = ${JSON.stringify(universe.stocks)};\n\n` +
     (volume ? `globalThis.__DOKKAEBI_VOLUME__ = ${JSON.stringify(volume)};\n\n` : '') +
+    (etf ? `globalThis.__DOKKAEBI_ETF__ = ${JSON.stringify(etf.etfs)};\n\n` : '') +
     parts.join('\n\n');
 
   /*
@@ -127,7 +131,8 @@ async function main() {
 
   const kb = (Buffer.byteLength(out, 'utf8') / 1024).toFixed(0);
   console.log(`✅ ${path.relative(ROOT, dest)} 생성 (${kb} KB, 종목 ${universe.stocks.length}개 내장`
-    + (volume ? `, 거래량 순위 ${volume.date} 기준 ${volume.stocks.length}종목` : ', 거래량 순위 없음') + ')');
+    + (volume ? `, 거래량 순위 ${volume.date} 기준 ${volume.stocks.length}종목` : ', 거래량 순위 없음')
+    + (etf ? `, ETF ${etf.etfs.length}개` : '') + ')');
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

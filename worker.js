@@ -9,6 +9,7 @@
  *   GET /api/fxgold   환율(무역보험공사 화면의 원천) + 국제 금 시세(네이버)
  *   GET /api/index    코스피·코스닥 지수 (머리글에 띄운다)
  *   GET /api/gold-history  국제 금 최근 1년 종가 (환율·금시세 탭의 그래프)
+ *   GET /api/history?code=  일별 종가 2년치 — 시세 파일을 쌓아 두지 않는 종목(ETF 등)용
  *
  * 나머지 요청은 전부 기존처럼 정적 자산으로 넘어간다.
  * (assets 가 먼저 매칭되므로 이 스크립트는 /api/* 처럼 자산이 없는 경로에서만 돈다)
@@ -22,12 +23,19 @@ import { fetchFx, fetchGold, fetchGoldHistory } from './fxgold.js';
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
 const MAX_CODES = 30;
 
-/** 6자리 종목코드만 통과시킨다. 프록시가 아무 주소나 부르지 않도록. */
+/**
+ * KRX 단축코드. 6자리이고 숫자로 시작하며 숫자·영문 대문자로 된다 — 069500 같은 옛
+ * 코드와, 새로 상장한 ETF·종목의 0167A0 같은 코드(2026-12 기준 ETF 1,194개 중 340개).
+ * 숫자로 시작해야 하므로 KOSDAQ 같은 지수 이름은 걸러진다.
+ */
+export const CODE_RE = /^\d[0-9A-Z]{5}$/;
+
+/** 종목코드만 통과시킨다. 프록시가 아무 주소나 부르지 않도록. 소문자로 와도 받는다. */
 export function normalizeCodes(raw) {
   const list = String(raw || '')
     .split(',')
-    .map((s) => s.trim())
-    .filter((s) => /^\d{6}$/.test(s));
+    .map((s) => s.trim().toUpperCase())
+    .filter((s) => CODE_RE.test(s));
   return [...new Set(list)].slice(0, MAX_CODES);
 }
 
@@ -91,7 +99,7 @@ export function parseRealtime(json) {
 
   for (const r of rows) {
     const code = String(r.itemCode || r.symbolCode || r.cd);
-    if (!/^\d{6}$/.test(code) || out[code]) continue;
+    if (!CODE_RE.test(code) || out[code]) continue;
 
     const price = numOf(r.closePriceRaw, r.closePrice, r.nv);
     if (!(price > 0)) continue;
@@ -189,6 +197,43 @@ export function parseSiseLast(text) {
 }
 
 const UA = 'Mozilla/5.0 (compatible; dokkaebi-rebalancer/1.0)';
+
+/**
+ * siseJson 일봉 응답 전체 → 시세 파일(dokkaebi/data/prices/*.json)과 같은 모양.
+ * 수집 스크립트(fetch-prices.mjs)의 parseSiseJson 과 같은 규칙이다 — 날짜가 8자리가
+ * 아닌 줄(머리줄)과 종가가 0 이하인 줄은 버리고, 거래량이 빠진 날은 0 으로 둔다.
+ * 일곱 번째 칸(외국인소진율)은 하루 늦게 채워지는 값이라 쓰지 않는다.
+ */
+export function parseSiseSeries(text) {
+  const rows = JSON.parse(String(text).replace(/'/g, '"').replace(/,\s*\]/g, ']'));
+  const dates = [], close = [], volume = [];
+  for (const r of Array.isArray(rows) ? rows : []) {
+    if (!Array.isArray(r) || r.length < 5) continue;
+    const d = String(r[0]).trim();
+    if (!/^\d{8}$/.test(d)) continue;
+    const px = Number(r[4]);
+    if (!Number.isFinite(px) || px <= 0) continue;
+    dates.push(`${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}`);
+    close.push(px);
+    const v = Number(r[5]);
+    volume.push(Number.isFinite(v) && v >= 0 ? v : 0);
+  }
+  return { dates, close, volume };
+}
+
+/** 이만큼 받는다 — 추세 차트의 1년 창과 120일선을 채우고도 남는다 */
+export const HISTORY_DAYS = 730;
+
+export async function fetchHistory(code, f = fetch, now = new Date()) {
+  const start = new Date(now.getTime() - HISTORY_DAYS * 86400000);
+  const url = 'https://api.finance.naver.com/siseJson.naver'
+    + `?symbol=${code}&requestType=1&startTime=${ymd(start)}&endTime=${ymd(now)}&timeframe=day`;
+  const res = await f(url, { headers: { 'User-Agent': UA, Referer: `https://finance.naver.com/item/main.naver?code=${code}` } });
+  if (!res.ok) throw new Error('siseJson HTTP ' + res.status);
+  const s = parseSiseSeries(await res.text());
+  if (!s.dates.length) throw new Error('일별 시세가 없습니다');
+  return { code, source: 'naver-daily', ...s };
+}
 const ymd = (d) => d.toISOString().slice(0, 10).replace(/-/g, '');
 
 async function fetchRealtime(codes, f = fetch) {
@@ -316,6 +361,24 @@ export default {
       const res = json(payload);
       if (Object.keys(payload.prices).length) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
+    }
+
+    if (url.pathname === '/api/history') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const code = normalizeCodes(url.searchParams.get('code'))[0];
+      if (!code) return json({ error: 'code 에 종목코드 하나를 넣으세요 (예: 069500, 0167A0)' }, 400);
+      const key = new Request(`${url.origin}/api/history?code=${code}`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        // 하루 한 번 바뀌는 값이다(장중 현재가는 /api/price 가 따로 맡는다). 1시간 둔다.
+        const res = json({ asOf: new Date().toISOString(), ...(await fetchHistory(code)) }, 200, 3600);
+        ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) {
+        return json({ error: '일별 시세 조회 실패', code, detail: String(e.message || e) }, 502);
+      }
     }
 
     if (url.pathname === '/api/gold-history') {

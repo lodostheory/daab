@@ -151,6 +151,7 @@ export function generateDemoSeries(code, meta = {}) {
 
 export const store = {
   universe: [],        // [{code,name,market,sector}]
+  etfs: [],            // [{code,name,market:'ETF',sector:갈래}] — ⭐ 관심종목 검색용(시세는 없다)
   available: new Set(),// 실제 시세 파일이 있는 코드
   updated: null,       // 실데이터 최종 갱신일
   cache: {},           // code → series
@@ -166,6 +167,22 @@ export const store = {
         return r.json();
       });
       if (u.stocks && u.stocks.length) this.universe = u.stocks;
+    } catch {
+      /* 심어둔 목록을 그대로 사용 */
+    }
+
+    /*
+     * ETF 목록(코드·이름). ⭐ 관심종목에서 이름으로 고르고, 담은 ETF 의 이름을 보여 주는 데만
+     * 쓴다. 없으면(단일 파일로 열었는데 심어 둔 것도 없을 때) 코드로 담을 수는 있다.
+     */
+    const toEtf = (list) => (list || []).map((e) => ({ code: e.code, name: e.name, market: 'ETF', sector: e.kind || '' }));
+    this.etfs = toEtf(globalThis.__DOKKAEBI_ETF__);
+    try {
+      const e = await fetch('./data/etf.json', { cache: 'no-cache' }).then((r) => {
+        if (!r.ok) throw new Error('no etf');
+        return r.json();
+      });
+      if (e.etfs && e.etfs.length) this.etfs = toEtf(e.etfs);
     } catch {
       /* 심어둔 목록을 그대로 사용 */
     }
@@ -196,7 +213,13 @@ export const store = {
   },
 
   meta(code) {
-    return this.universe.find((s) => s.code === code) || { code, name: code, market: '', sector: '' };
+    return this.universe.find((s) => s.code === code)
+      || this.etfs.find((s) => s.code === code)
+      || { code, name: code, market: '', sector: '' };
+  },
+
+  isEtf(code) {
+    return !this.universe.some((s) => s.code === code) && this.etfs.some((s) => s.code === code);
   },
 
   /** 시세 조회 — 실데이터가 있으면 그것, 없으면 데모(가상) */
@@ -228,5 +251,65 @@ export const store = {
 
   isDemo(code) {
     return !this.available.has(code);
+  },
+
+  /*
+   * ── 실제 시세만 ──────────────────────────────────────────────────────────
+   * series() 는 시세 파일이 없으면 데모(가상) 시세를 만든다. ①~④ 는 그것으로 전략을
+   * 연습해 보라는 뜻이라 '데모' 표시를 달고 쓰지만, ⭐ 관심종목은 실제 매도 판단을 하는
+   * 곳이라 가상 값이 섞이면 안 된다 — 가상 종가가 현재가로, 비어 있던 기준단가로까지
+   * 들어갈 수 있었다.
+   *
+   * realSeries() 는 시세 파일 → 워커(/api/history, 네이버 일별 2년치) 순으로 찾고,
+   * 둘 다 없으면 null 이다. 데모는 만들지 않는다. ETF 처럼 시세를 쌓아 두지 않는 종목은
+   * 뒤의 길로 온다.
+   */
+  remote: {},          // code → series (워커에서 받은 것)
+  remoteFailAt: {},    // code → 마지막으로 실패한 시각(ms) — 1분 안에는 다시 부르지 않는다
+
+  async realSeries(code) {
+    /*
+     * 시세 파일이 있어도 오래 멈춰 있으면 쓰지 않는다. 종목 목록에서 빠진 종목은 파일만
+     * 남고 더는 갱신되지 않는다(예: 069500 KODEX 200 은 2026-09-04 에서 멈춤). 그 마지막
+     * 종가를 현재가·기준단가로 쓰면 석 달 묵은 값이 된다 — 그럴 땐 워커에서 새로 받는다.
+     */
+    if (this.available.has(code)) {
+      const s = await this.series(code);
+      if (s && !s.demo && !this.isStale(s)) return s;
+    }
+    if (this.remote[code]) return this.remote[code];
+    if (Date.now() - (this.remoteFailAt[code] || 0) < 60 * 1000) return null;
+    try {
+      const r = await fetch(`./api/history?code=${encodeURIComponent(code)}`, { cache: 'no-cache' });
+      if (!r.ok) throw new Error(`서버 응답 ${r.status}`);
+      const j = await r.json();
+      if (!Array.isArray(j.dates) || !Array.isArray(j.close) || !j.close.length
+          || j.dates.length !== j.close.length) throw new Error('일별 시세가 비어 있습니다');
+      const meta = this.meta(code);
+      const s = { code, name: meta.name, market: meta.market, dates: j.dates, close: j.close,
+        volume: Array.isArray(j.volume) && j.volume.length === j.close.length ? j.volume : undefined,
+        demo: false, remote: true, source: j.source || 'naver-daily' };
+      this.remote[code] = s;
+      return s;
+    } catch (e) {
+      this.remoteFailAt[code] = Date.now();
+      console.warn(`[시세] ${code} 일별 시세를 받지 못했습니다 — 가상 시세로 채우지 않습니다`, e.message);
+      return null;
+    }
+  },
+
+  /** 시세 파일의 마지막 날이 전체 최신일(updated)보다 7일 넘게 뒤처졌는가 */
+  isStale(s) {
+    if (!this.updated || !s || !Array.isArray(s.dates) || !s.dates.length) return false;
+    const last = Date.parse(s.dates[s.dates.length - 1] + 'T00:00:00Z');
+    const head = Date.parse(String(this.updated).slice(0, 10) + 'T00:00:00Z');
+    return Number.isFinite(last) && Number.isFinite(head) && head - last > 7 * 864e5;
+  },
+
+  /** { code: series | null } — null 은 '모른다' 이다(가상 값으로 채우지 않는다) */
+  async realSeriesMap(codes) {
+    const out = {};
+    await Promise.all(codes.map(async (c) => { out[c] = await this.realSeries(c); }));
+    return out;
   },
 };

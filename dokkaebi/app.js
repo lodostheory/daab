@@ -387,6 +387,17 @@ function scheduleCloudSave() {
  * 화면 상태를 통째로 갈아 끼운다. 기존 값에 얹지 않고 기본값에서 다시 쌓기
  * 때문에, 앞 사용자의 보유 수량이 남아 있는 일이 없다.
  */
+/*
+ * 시세 파일이 없는 관심종목(ETF 등)의 저장된 현재가는 버린다. 예전 판에서는 그 자리에
+ * 가상(데모) 종가가 들어가 저장됐을 수 있고, 저장분은 계정에도 올라가 있어 로그인할
+ * 때 되돌아온다. 지우면 곧바로 네이버 현재가나 워커의 일별 시세(실제 값)로 다시 채워진다.
+ */
+function dropUnbackedShortPrices() {
+  for (const h of state.short.holdings) {
+    if (!store.available.has(h.code)) delete state.live.prices[h.code];
+  }
+}
+
 function replaceState(incoming = {}) {
   cloudLoading = true;                 // 이 과정에서 되쓰기가 일어나지 않도록
   const d = freshState();
@@ -401,6 +412,7 @@ function replaceState(incoming = {}) {
     },
     shortLog: Array.isArray(incoming.shortLog) ? incoming.shortLog : [],
   });
+  dropUnbackedShortPrices();
   /*
    * cashTouched 가 생기기 전에 저장된 설정에는 이 값이 없다. 그런 설정의
    * 보유 현금은 사람이 넣어 둔 실제 잔고이므로 '이미 손댄 것'으로 본다 —
@@ -737,16 +749,50 @@ function renderStockList() {
     o.label = `${s.market || ''} ${s.sector || ''}`.trim();
     dl.appendChild(o);
   }
+  /*
+   * ⭐ 관심종목의 목록에는 ETF 도 넣는다. ① 포트폴리오는 백테스트에 오래된 일별 시세가
+   * 있어야 해서 그대로 주식만 둔다 — ETF 는 그 시세를 쌓아 두지 않는다.
+   */
+  const sl = $('shortList');
+  if (sl) {
+    sl.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    for (const s of [...store.universe, ...store.etfs]) {
+      const o = document.createElement('option');
+      o.value = `${s.name} (${s.code})`;
+      o.label = s.market === 'ETF' ? `ETF ${s.sector || ''}`.trim() : `${s.market || ''} ${s.sector || ''}`.trim();
+      frag.appendChild(o);
+    }
+    sl.appendChild(frag);
+  }
 }
 
-function resolveInput(text) {
+/**
+ * KRX 단축코드 — 6자리, 숫자로 시작, 숫자·영문 대문자. 새로 상장한 ETF 는 0167A0 처럼
+ * 영문이 섞인다(2026-12 기준 ETF 1,194개 중 340개). 워커의 CODE_RE 와 같은 규칙이다.
+ */
+const SHORT_CODE_RE = /^\d[0-9A-Z]{5}$/;
+
+/**
+ * 입력칸의 글자 → 종목코드.
+ * etf: ⭐ 관심종목에서 부를 때. 영문 섞인 코드와 ETF 이름도 찾는다.
+ */
+function resolveInput(text, { etf = false } = {}) {
   const t = (text || '').trim();
   if (!t) return null;
+  if (etf) {
+    const up = t.toUpperCase();
+    const picked = up.match(/\((\d[0-9A-Z]{5})\)\s*$/);   // 목록에서 고른 '이름 (코드)'
+    if (picked) return picked[1];
+    if (SHORT_CODE_RE.test(up)) return up;                 // 코드만 쳤을 때
+  }
   const m = t.match(/(\d{6})/);
   if (m) return m[1];
-  const hit = store.universe.find((s) => s.name === t)
-    || store.universe.find((s) => s.name.toLowerCase().startsWith(t.toLowerCase()))
-    || store.universe.find((s) => s.name.toLowerCase().includes(t.toLowerCase()));
+  const pool = etf ? [...store.universe, ...store.etfs] : store.universe;
+  const low = t.toLowerCase();
+  const hit = pool.find((s) => s.name === t)
+    || pool.find((s) => s.name.toLowerCase().startsWith(low))
+    || pool.find((s) => s.name.toLowerCase().includes(low));
   return hit ? hit.code : null;
 }
 
@@ -1348,6 +1394,17 @@ function refreshSignalCells(o = {}) {
   renderOrders(res, o);
 }
 
+/**
+ * 저장된 종가로 현재가를 채워도 되는가. 현재가(state.live.prices)는 ③ 과 ⭐ 관심종목이
+ * 함께 쓴다. ①~④ 는 시세 파일이 없는 종목을 데모(가상) 시세로 연습하게 두지만, 같은
+ * 종목이 관심종목에도 담겨 있으면 그 가상 값이 관심종목의 현재가·기준단가로 새어 든다.
+ * 그래서 관심종목에 있는 종목에는 데모 값을 채우지 않는다.
+ */
+function mayFillPrice(code, s) {
+  if (!s || !Array.isArray(s.close) || !s.close.length) return false;
+  return !s.demo || !state.short.holdings.some((h) => h.code === code);
+}
+
 async function renderSignal() {
   const codes = state.holdings.map((h) => h.code);
   $('signalEmpty').classList.toggle('hide', codes.length > 0);
@@ -1359,7 +1416,7 @@ async function renderSignal() {
   // 현재가를 비워 두면 저장된 최신 종가로 채운다
   const map = await store.seriesMap(codes);
   for (const c of codes) {
-    if (!state.live.prices[c]) {
+    if (!state.live.prices[c] && mayFillPrice(c, map[c])) {
       const s = map[c];
       state.live.prices[c] = s.close[s.close.length - 1];
     }
@@ -1401,10 +1458,11 @@ async function renderTrendCard(p = 'trend') {
 
   trendLoadingBy[p] = true;
   try {
-    const map = await store.seriesMap(codes);
+    // ⭐ 관심종목의 추세는 실제 시세로만 그린다(없으면 '그릴 시세가 없습니다').
+    const map = p === 'strend' ? await store.realSeriesMap(codes) : await store.seriesMap(codes);
     // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (renderSignal 과 같은 규칙)
     for (const c of codes) {
-      if (!state.live.prices[c] && map[c]) {
+      if (!state.live.prices[c] && map[c] && mayFillPrice(c, map[c])) {
         state.live.prices[c] = map[c].close[map[c].close.length - 1];
       }
     }
@@ -2111,12 +2169,18 @@ function collectShortRule() {
  * 직접 고치면 된다.
  */
 async function addShortStock(code) {
-  if (!code || !/^\d{6}$/.test(code)) {
-    alert('종목명을 목록에서 고르거나 6자리 종목코드를 입력하세요.');
+  code = String(code || '').toUpperCase();
+  if (!SHORT_CODE_RE.test(code)) {
+    alert('종목·ETF 이름을 목록에서 고르거나 6자리 코드를 입력하세요.');
     return;
   }
   if (state.short.holdings.find((h) => h.code === code)) return;
   state.short.holdings.push({ code, shares: 0, base: 0 });
+  /*
+   * ① ~ ③ 에서 먼저 쓰던 종목이면 저장된 현재가가 데모(가상) 값이거나 멈춘 파일의
+   * 묵은 종가일 수 있다. 비우고 아래에서 실제 시세(네이버 현재가 → 일별 시세)로 다시 채운다.
+   */
+  delete state.live.prices[code];
   saveState();
   // 먼저 실시간을 시도한다. 실패해도 renderShort 가 저장된 종가로 채운다.
   try { await fillLivePrices(); } catch { /* renderShort 가 대신 채운다 */ }
@@ -2218,12 +2282,17 @@ async function renderShort() {
 
   collectShortRule();
 
-  // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (③ 과 같은 규칙)
+  /*
+   * 현재가를 아직 못 받았으면 최신 종가로 채운다. 단 **실제 시세만** — 시세 파일이나
+   * 워커가 받아 온 네이버 일별 시세(ETF 등)다. 둘 다 없으면 비워 둔다. 예전에는 시세
+   * 파일이 없는 종목에 가상(데모) 종가가 들어가, 비어 있던 기준단가로까지 저장됐다.
+   */
   try {
-    const map = await store.seriesMap(codes);
+    const map = await store.realSeriesMap(codes);
     for (const c of codes) {
-      if (!state.live.prices[c] && map[c] && Array.isArray(map[c].close)) {
-        state.live.prices[c] = map[c].close[map[c].close.length - 1];
+      const s = map[c];
+      if (!state.live.prices[c] && s && Array.isArray(s.close) && s.close.length) {
+        state.live.prices[c] = s.close[s.close.length - 1];
       }
     }
   } catch (e) { console.warn('[관심종목] 저장된 시세를 읽지 못했습니다', e); }
@@ -2914,8 +2983,8 @@ function setupShortLog() {
 /** 초단기 탭의 입력·버튼을 잇는다. init 에서 한 번 부른다. */
 function setupShort() {
   $('shortAdd').addEventListener('click', () => {
-    const code = resolveInput($('shortPick').value);
-    if (!code) { alert('종목을 찾을 수 없습니다. 목록에서 고르거나 6자리 코드를 입력하세요.'); return; }
+    const code = resolveInput($('shortPick').value, { etf: true });
+    if (!code) { alert('종목·ETF 를 찾을 수 없습니다. 목록에서 고르거나 6자리 코드를 입력하세요.'); return; }
     addShortStock(code);
     $('shortPick').value = '';
   });
@@ -3295,6 +3364,7 @@ async function init() {
   setupIndices();
   renderShort();
   renderShortLog();
+  dropUnbackedShortPrices();
   // 맨 왼쪽인 ⭐ 관심종목이 처음 보이는 탭이다. 추세 차트는 보이게 된 뒤에 그려야
   // 폭을 제대로 잰다 — showTab 이 renderShort·renderTrendCard('strend') 까지 한다.
   showTab('short');
