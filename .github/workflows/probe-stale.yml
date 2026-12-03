@@ -7,11 +7,12 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - run: |
+      - shell: bash {0}
+        run: |
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'
           for c in 046070 069500; do
             echo "=== realtime $c"
-            curl -s -A "$UA" "https://polling.finance.naver.com/api/realtime/domestic/stock/$c" | python3 -c "import json,sys;d=json.load(sys.stdin)['datas'][0];print({k:d.get(k) for k in ['itemCode','stockName','closePrice','tradeStopType','tradableStatus','tradableStatusCode','tradableStatusUpdatedAt','marketStatus','localTradedAt']})"
+            curl -s -A "$UA" "https://polling.finance.naver.com/api/realtime/domestic/stock/$c" | head -c 700; echo
             echo "=== siseJson $c 20260910~20261203"
             curl -s -A "$UA" "https://api.finance.naver.com/siseJson.naver?symbol=$c&requestType=1&startTime=20260910&endTime=20261203&timeframe=day" | tr -d '\n\t' | head -c 900; echo
             echo "=== m.stock basic $c"
