@@ -33,7 +33,7 @@ import {
   computeOrders, normalizeWeights, DEFAULT_COSTS, driftSeverity, driftLabel,
   computeShortOrders, DEFAULT_SHORT_RULE,
 } from '../dokkaebi/engine.js';
-import { collectPrices } from '../worker.js';
+import { collectPrices, CODE_RE } from '../worker.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const has = (n) => process.argv.includes('--' + n);
@@ -107,7 +107,8 @@ export function parseShortConfig(raw) {
     throw new Error('DOKKAEBI_SHORT 에 든 JSON 이 관심종목 설정이 아닙니다 (kind 가 "short" 가 아님). ③ 의 설정과 바뀌어 들어간 것은 아닌지 확인하세요.');
   }
   const holdings = (c.holdings || [])
-    .filter((h) => /^\d{6}$/.test(String(h.code)))
+    // 관심종목에는 ETF 도 담긴다 — 0167A0 처럼 영문이 섞인 코드도 받는다
+    .filter((h) => CODE_RE.test(String(h.code)))
     .map((h) => ({ code: String(h.code), shares: Number(h.shares) || 0, base: Number(h.base) || 0 }));
   if (!holdings.length) throw new Error('관심종목 설정에 종목이 없습니다.');
   return {
@@ -262,14 +263,13 @@ async function writeState(s) {
   await writeFile(STATE, JSON.stringify(s, null, 1) + '\n', 'utf8');
 }
 
-/** 종목명 — universe.json 이 없으면 코드로 표시 */
+/** 종목명 — universe.json 과 ETF 목록(etf.json)에서. 둘 다 없으면 코드로 표시 */
 async function loadNames() {
-  try {
-    const uni = JSON.parse(await readFile(path.join(ROOT, 'dokkaebi', 'data', 'universe.json'), 'utf8'));
-    const names = {};
-    for (const s of uni.stocks) names[s.code] = s.name;
-    return (c) => names[c] || c;
-  } catch { return (c) => c; }
+  const names = {};
+  const read = async (f) => JSON.parse(await readFile(path.join(ROOT, 'dokkaebi', 'data', f), 'utf8'));
+  try { for (const s of (await read('universe.json')).stocks) names[s.code] = s.name; } catch { /* 없으면 코드로 */ }
+  try { for (const e of (await read('etf.json')).etfs) if (!names[e.code]) names[e.code] = e.name; } catch { /* 없으면 코드로 */ }
+  return (c) => names[c] || c;
 }
 
 const srcLabelOf = (source) => (source === 'naver-realtime' ? '네이버 실시간'

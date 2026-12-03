@@ -421,7 +421,8 @@
       <div class="row" style="margin-bottom:12px">
         <div style="flex:2;min-width:220px">
           <label class="f" for="shortPick">종목 추가</label>
-          <input type="text" id="shortPick" list="stockList" placeholder="종목명 또는 6자리 코드 (예: 삼성전자 / 005930)" autocomplete="off">
+          <input type="text" id="shortPick" list="shortList" placeholder="종목·ETF 이름 또는 코드 (예: 삼성전자 / KODEX 200 / 0167A0)" autocomplete="off">
+          <datalist id="shortList"></datalist>
         </div>
         <button class="btn primary" id="shortAdd" style="margin-top:18px">추가</button>
       </div>

@@ -22,3 +22,12 @@
 | `einfomax-requestsubject-vnd-aud.json` | 같은 환율 원천에 VND·AUD·USD·(없는 코드 둘)·GBP·HKD 를 청한 응답 | 2026-12-03 15:44 KST 고시, 러너 로그 원문. 없는 코드 자리에 `null` 이 온다는 것까지 들어 있다 |
 | `naver-gold-GCcv1-prices-5pages.json` | 국제 금 일별 종가 1~5쪽 (`…/GCcv1/prices?page=1..5&pageSize=60`) | 2026-12-03, 러너 로그. 쪽 배열로 묶었을 뿐 각 쪽의 값은 그대로 |
 | `naver-index-KOSPI-KOSDAQ.json` | 코스피·코스닥 (`polling.finance.naver.com/api/realtime/domestic/index/KOSPI,KOSDAQ`) | 2026-12-03 15:21 KST 장중, 러너 로그 원문 |
+
+## ETF
+
+| 파일 | 무엇 | 언제·어디서 |
+|---|---|---|
+| `naver-realtime-etf-069500-0167A0.json` | 실시간 시세에 ETF 둘을 청한 응답 (`polling.finance.naver.com/api/realtime/domestic/stock/069500,0167A0`) — 영문 섞인 코드도 같은 모양으로 온다 | 2026-12-03 장중, 러너의 임시 진단 워크플로(`probe-etf.yml`, 받은 뒤 지움) 로그 원문 |
+| `naver-sisejson-069500.txt` | KODEX 200 일별 시세 (`api.finance.naver.com/siseJson.naver`, 2026-11-17 ~ 12-03) | 같은 때, 원문 그대로 (JSON 이 아니라 작은따옴표 배열) |
+| `naver-sisejson-0167A0.txt` | SOL AI반도체TOP2플러스 일별 시세, 같은 기간 | 같은 때, 원문 그대로 |
+| `naver-etf-list-top3.json` | ETF 목록 (`finance.naver.com/api/sise/etfItemList.nhn`, EUC-KR) 의 앞 세 줄 | 같은 때. 1,194줄 가운데 세 줄만 남겼고 줄 안의 값은 그대로 |

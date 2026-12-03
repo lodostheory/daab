@@ -66,6 +66,27 @@ node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalo
 > 탭 이름만 바꿨고 속 이름(`short`·`shortlog`)은 그대로입니다. 이 기기·계정에 저장된 관심종목과
 > 매매기록, 텔레그램 알림 설정(`DOKKAEBI_SHORT`, `kind:"short"`)도 그대로 씁니다.
 
+### 관심종목에 ETF 담기
+
+관심종목 입력칸은 **종목·ETF 이름 또는 코드**를 받습니다 — `삼성전자`, `KODEX 200`, `069500`,
+영문이 섞인 새 코드 `0167A0` 모두 됩니다. 이름을 치면 목록(유니버스 종목 + 국내 상장 ETF 전부)에서
+고를 수 있고, 목록에 없는 이름은 맞는 것이 하나뿐일 때만 받습니다.
+
+- **종목코드 규칙** — `CODE_RE = /^\d[0-9A-Z]{5}$/` (숫자로 시작하는 6자리, 영문 대문자 허용).
+  2024년 이후 상장한 ETF·ETN 에는 `0167A0` 처럼 영문이 섞인 코드가 있습니다. 워커
+  (`/api/price`·`/api/history`)와 텔레그램 알림이 같은 규칙을 씁니다. `KOSDAQ` 같은 지수 이름은 거릅니다.
+- **ETF 목록** — `data/etf.json` (약 1,200개). 수집 워크플로가 `scripts/fetch-etf.mjs` 로
+  네이버 ETF 목록(`finance.naver.com/api/sise/etfItemList.nhn`)을 받아, 바뀌었을 때만 씁니다.
+  500개 미만이 오면(응답 모양이 바뀐 것) 덮어쓰지 않습니다.
+- **ETF 는 ① ~ ④ 에 넣지 않습니다.** 새넌의 도깨비의 종목 목록은 예전처럼 유니버스 종목만입니다.
+- **현재가** — 장중에는 `/api/price` (네이버 실시간, ETF 도 됩니다). 그 밖의 시간·추세 차트는
+  시세 파일(`data/prices/*.json`)이 있으면 그것을, 없거나 **7일 넘게 멈춘** 파일이면 워커의
+  `/api/history` 로 네이버 일별 시세를 그때그때 받습니다.
+- **관심종목에는 가상(데모) 시세를 절대 쓰지 않습니다.** 실제 시세를 못 받으면 현재가는 `-`,
+  기준단가는 비워 둡니다. 예전 판에서는 시세 파일이 없는 종목에 데모 종가가 들어가 기준단가로까지
+  저장될 수 있었습니다 — 그런 저장값은 화면을 열 때·로그인할 때 버리고 실제 시세로 다시 채웁니다.
+  ① 에서 데모로 연습하던 종목을 관심종목에 담아도 그 값은 따라오지 않습니다.
+
 ## 목표비중 0% — 전량 정리
 
 **목표가 0%인데 들고 있으면 전량 매도 대상입니다.** 당연해 보이지만 예전에는
@@ -605,6 +626,20 @@ GET /api/price?codes=005930,000660
     "errors": {} }
 ```
 
+### 일별 시세 — `/api/history`
+
+시세 파일이 없는 종목(ETF 등)이나 파일이 멈춘 종목의 최근 2년 일별 시세. 원천은 네이버
+`api.finance.naver.com/siseJson.naver` (ETF 도 됩니다). 하루 한 번 바뀌는 값이라 엣지에 1시간
+캐시합니다. 시세 파일과 같은 모양이라 화면은 둘을 구별하지 않습니다.
+
+```
+GET /api/history?code=0167A0
+→ { "code": "0167A0", "source": "naver-daily",
+    "dates": ["2024-12-03", …], "close": [ … ], "volume": [ … ] }
+```
+
+종목코드가 아니면 400, 원천이 실패하면 502 와 `detail`.
+
 ### 환율·금시세 — `/api/fxgold`
 
 💱 **환율·금시세** 탭이 읽습니다. 두 원천 모두 브라우저에서 바로 부르면 CORS 에
@@ -848,7 +883,7 @@ dokkaebi/
   app.js       화면 로직
   auth.js      구글 로그인 · Firestore 개인 설정 동기화
   firebase-config.js  Firebase 프로젝트 설정 (루트 파일과 같은 프로젝트)
-  data/        universe.json, index.json, volume.json, prices/*.json
+  data/        universe.json, index.json, volume.json, etf.json, prices/*.json
   standalone.html  ← 빌드 산출물 (직접 수정하지 말 것)
   _headers         Cloudflare 응답 헤더 (자산 루트에 있어야 적용됨)
   .assetsignore    배포 제외 목록
@@ -856,6 +891,7 @@ scripts/
   fetch-universe.mjs    종목 목록 수집기 (네이버 시가총액 순)
   fetch-sectors.mjs     업종 수집기 (네이버 업종 분류)
   fetch-prices.mjs      시세 수집기 (일별 종가 배치)
+  fetch-etf.mjs         ETF 목록 수집기 (관심종목 이름 검색이 읽는 etf.json)
   build-volume.mjs      거래량·외국인 순위 파일 생성 (📊 탭이 읽는 volume.json)
   test-volume.mjs       순위 셈 검증 테스트
   should-collect.mjs    지금 시세를 받을 때인가 (수집 워크플로가 부른다)
@@ -870,10 +906,11 @@ scripts/
   probe-realtime.mjs    네이버 응답 형태 진단 (네트워크 되는 곳에서 수동 실행)
   probe-fxgold.mjs      환율·금시세 원천 진단 (러너에서 수동 실행)
   test-fxgold.mjs       환율·금시세 파서와 /api/fxgold 검증
-  test-ui.mjs           탭 구성·머리글 지수를 실제 브라우저로 (Playwright)
+  test-ui.mjs           탭 구성·머리글 지수·관심종목 ETF 를 실제 브라우저로 (Playwright)
+  test-etf.mjs          영문 섞인 코드·ETF 실시간·일별 시세·/api/history·ETF 목록 검증
   probe-index.mjs       코스피·코스닥 지수 원천 진단 (러너에서 수동 실행)
   fixtures/             실제로 받은 응답 원문 (테스트가 이 파일로 검증한다)
-worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/fxgold + /api/gold-history + /api/index
+worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/history + /api/fxgold + /api/gold-history + /api/index
 fxgold.js               환율(무역보험공사 원천)·국제 금(네이버) 받아 읽기
 ```
 

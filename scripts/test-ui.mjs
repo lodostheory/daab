@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseIndices } from '../worker.js';
+import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -51,7 +51,7 @@ const ok = (c, m, d = '') => { if (c) { pass++; console.log('  ✅ ' + m); } els
 const browser = await chromium.launch();
 
 /** 새 창 하나. idx: /api/index 가 줄 것(숫자면 그 상태 코드로 실패) */
-async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500 } = {}) {
+async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500, price = null, history = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errs = [];
@@ -59,7 +59,22 @@ async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobil
   const hits = { idx: 0, hist: 0 };
   // 구글 로그인 SDK 는 받지 않는다 — 로그인 없이(이 기기 저장) 뜨는 화면을 본다
   await page.route(/^https:\/\/[^/]*(gstatic\.com|googleapis\.com|firebaseapp\.com)\//, (r) => r.abort());
-  await page.route('**/api/price*', (r) => r.fulfill({ status: 500, body: 'x' }));
+  hits.price = 0; hits.history = 0;
+  // price: (codes) => {prices} 또는 null(500). history: (code) => series 또는 null(502)
+  await page.route('**/api/price*', (r) => {
+    hits.price++;
+    const codes = new URL(r.request().url()).searchParams.get('codes').split(',');
+    const v = price && price(codes);
+    return v ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ source: 'naver-realtime', prices: v, errors: {} }) })
+      : r.fulfill({ status: 500, body: 'x' });
+  });
+  await page.route('**/api/history*', (r) => {
+    hits.history++;
+    const code = new URL(r.request().url()).searchParams.get('code');
+    const v = history && history(code);
+    return v ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ code, source: 'naver-daily', ...v }) })
+      : r.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: '일별 시세 조회 실패' }) });
+  });
   hits.hist = 0;
   await page.route('**/api/fxgold', (r) => (fxgold ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(fxgold) }) : r.fulfill({ status: 500, body: 'x' })));
   await page.route('**/api/gold-history', (r) => { hits.hist++; return typeof hist === 'number' ? r.fulfill({ status: hist, body: 'x' }) : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(hist) }); });
@@ -245,6 +260,105 @@ console.log('\n[12] 환율·금시세 — 호주 달러·베트남 동, 국제 �
   ok(/1년 종가를 받지 못했습니다 \(서버 응답 502\)/.test(await bad.page.textContent('#goldHistSum')), '못 받으면 그렇다고 적는다');
   ok(!(await bad.page.$('#goldHistChart svg')), '그림은 그리지 않는다');
   await bad.ctx.close();
+}
+
+/* ─────────────────────────────────────────────────────────────── */
+console.log('\n[13] 관심종목 — ETF 담기');
+{
+  const fix = async (f) => readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8');
+  const RT = parseRealtime(JSON.parse(await fix('naver-realtime-etf-069500-0167A0.json')));
+  const HIST = { '069500': parseSiseSeries(await fix('naver-sisejson-069500.txt')), '0167A0': parseSiseSeries(await fix('naver-sisejson-0167A0.txt')) };
+  const lastOf = (c) => HIST[c].close[HIST[c].close.length - 1];
+  const won = (v) => Math.round(v).toLocaleString('ko-KR');
+  const rowOf = (page, code) => page.$eval(`#shortTable tr[data-c="${code}"]`, (tr) => ({
+    name: tr.querySelector('td').textContent.replace(/\s+/g, ' ').trim(),
+    px: tr.querySelector('.v-px').textContent.trim(),
+    base: tr.querySelector('.sb-in').value,
+  })).catch(() => null);
+  const saved = (page, code) => page.evaluate((c) => {
+    const raw = localStorage.getItem('dokkaebi.state.v1'); if (!raw) return null;
+    const st = JSON.parse(raw); const h = (st.short && st.short.holdings || []).find((x) => x.code === c);
+    return h ? { base: h.base, price: st.live && st.live.prices ? st.live.prices[c] : undefined } : null;
+  }, code);
+
+  // ① 장중 — 네이버 현재가가 오는 경우
+  {
+    const { page, ctx, errs, hits } = await open({ time: Date.parse('2026-12-03T10:00:00+09:00'),
+      price: (codes) => Object.fromEntries(codes.filter((c) => RT[c]).map((c) => [c, RT[c]])),
+      history: (c) => HIST[c] || null });
+    const opts = await page.$$eval('#shortList option', (os) => os.map((o) => o.value));
+    ok(opts.length > 1400 && opts.includes('KODEX 200 (069500)') && opts.includes('SOL AI반도체TOP2플러스 (0167A0)'), `관심종목 목록에 ETF 가 있다 (${opts.length}개)`);
+    const portOpts = await page.$$eval('#stockList option', (os) => os.map((o) => o.value));
+    ok(!portOpts.includes('TIGER 미국S&P500 (360750)') && !portOpts.includes('SOL AI반도체TOP2플러스 (0167A0)'), `① 포트폴리오 목록에는 ETF 를 넣지 않는다 (${portOpts.length}개)`);
+    ok(/ETF/.test(await page.getAttribute('#shortPick', 'placeholder')), '입력칸 안내에 ETF');
+
+    await page.fill('#shortPick', 'SOL AI반도체'); await page.click('#shortAdd'); await page.waitForTimeout(500);
+    let r = await rowOf(page, '0167A0');
+    ok(r && /SOL AI반도체TOP2플러스 0167A0/.test(r.name), `이름 일부로 ETF 를 찾아 담는다 (${r && r.name})`);
+    ok(r && r.px === won(RT['0167A0'].price), `현재가는 네이버 실시간 (${r && r.px} / ${won(RT['0167A0'].price)})`);
+    ok(r && r.base === won(RT['0167A0'].price), `비어 있던 기준단가도 실제 현재가로 (${r && r.base})`);
+
+    await page.fill('#shortPick', 'kodex 200 (069500)'); await page.click('#shortAdd'); await page.waitForTimeout(400);
+    ok(!!(await rowOf(page, '069500')), '목록에서 고른 "이름 (코드)" 그대로도 담긴다');
+    await page.fill('#shortPick', '0043b0'); await page.click('#shortAdd'); await page.waitForTimeout(400);
+    r = await rowOf(page, '0043B0');
+    ok(r && /TIGER 머니마켓액티브 0043B0/.test(r.name), `소문자 코드도 받아 대문자로 (${r && r.name})`);
+    ok(r && r.px === '-' && (r.base === '0' || r.base === ''), `시세를 모르면 비워 둔다 — 가상 값을 넣지 않는다 (${r && r.px} · ${r && r.base})`);
+    const sv = await saved(page, '0043B0');
+    ok(sv && !(sv.base > 0) && !(sv.price > 0), `저장분에도 가상 값이 없다 (${JSON.stringify(sv)})`);
+
+    // 추세 차트 — 워커의 일별 시세로 그린다
+    await page.selectOption('#strendPick', '0167A0').catch(() => {});
+    await page.waitForTimeout(400);
+    const svg = await page.$eval('#strendChart', (h) => ({ svg: !!h.querySelector('svg'), txt: h.textContent }));
+    ok(svg.svg, `ETF 추세 차트를 실제 일별 시세로 그린다 (${svg.svg ? 'svg' : svg.txt.slice(0, 30)})`);
+    ok(hits.history >= 1, `시세 파일이 없는 종목은 /api/history 로 (${hits.history}회)`);
+    await page.selectOption('#strendPick', '0043B0').catch(() => {});
+    await page.waitForTimeout(300);
+    ok(/그릴 시세가 없습니다/.test(await page.textContent('#strendChart')), '일별 시세도 없으면 그리지 않는다(가상 그림 없음)');
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+
+  // ② 현재가도 일별 시세도 못 받을 때 — 비워 두고, 나중에 일별 시세가 오면 그 값으로
+  {
+    const { page, ctx } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null, history: null });
+    await page.fill('#shortPick', '0167A0'); await page.click('#shortAdd'); await page.waitForTimeout(500);
+    const r = await rowOf(page, '0167A0');
+    ok(r && r.px === '-' && (r.base === '0' || r.base === ''), `아무것도 못 받으면 현재가·기준단가 모두 비운다 (${r && r.px} · ${r && r.base})`);
+    await ctx.close();
+  }
+  {
+    const { page, ctx } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null, history: (c) => HIST[c] || null });
+    await page.fill('#shortPick', '0167A0'); await page.click('#shortAdd'); await page.waitForTimeout(600);
+    const r = await rowOf(page, '0167A0');
+    ok(r && r.px === won(lastOf('0167A0')) && r.base === won(lastOf('0167A0')), `장 밖·실시간 실패면 워커의 일별 종가로 (${r && r.px} · 기준 ${r && r.base} / ${won(lastOf('0167A0'))})`);
+    await ctx.close();
+  }
+
+  // ③ 같은 종목이 ① 에도 있을 때 — ① 의 데모(가상) 값이 관심종목으로 새지 않는다
+  {
+    const { page, ctx } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null, history: null });
+    await page.click('[data-tab="demon"]');
+    await page.fill('#stockPick', '360750'); await page.click('#addStock'); await page.waitForTimeout(300);
+    ok(await page.$eval('#tab-port', (s) => /데모/.test(s.textContent)), '① 에서는 시세 파일이 없으니 데모로 연습(예전 그대로)');
+    await page.click('[data-tab="signal"]'); await page.waitForTimeout(400);    // ③ 이 저장된 종가로 현재가를 채운다
+    await page.click('[data-tab="short"]');
+    await page.fill('#shortPick', '360750'); await page.click('#shortAdd'); await page.waitForTimeout(500);
+    const r = await rowOf(page, '360750');
+    ok(r && r.px === '-' && (r.base === '0' || r.base === ''), `③ 의 데모 현재가가 관심종목으로 새지 않는다 (${r && r.px} · ${r && r.base})`);
+    await ctx.close();
+  }
+
+  // ④ 시세 파일은 있는데 오래 멈춘 종목(069500 은 2026-09-04 에서 멈춤) — 묵은 종가를 쓰지 않는다
+  {
+    const { page, ctx, hits } = await open({ time: Date.parse('2026-12-03T20:00:00+09:00'), price: null, history: (c) => HIST[c] || null });
+    await page.fill('#shortPick', '069500'); await page.click('#shortAdd'); await page.waitForTimeout(600);
+    const r = await rowOf(page, '069500');
+    ok(r && r.px === won(lastOf('069500')), `멈춘 파일 대신 워커의 최신 종가 (${r && r.px} / ${won(lastOf('069500'))})`);
+    ok(hits.history >= 1, '멈춘 파일이면 /api/history 로 간다');
+    await ctx.close();
+  }
 }
 
 /* ─────────────────────────────────────────────────────────────── */

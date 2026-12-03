@@ -42,6 +42,16 @@ line('배포된 /api/fxgold');
   } catch { console.log(r.text.slice(0, 500)); }
 }
 
+line('배포된 /api/gold-history');
+{
+  const r = await raw('https://dokkaebi.lodostheory.workers.dev/api/gold-history?t=' + Date.now(), { headers: { 'User-Agent': UA } });
+  console.log(`  → ${r.status} · ${r.ctype} · ${r.ms}ms`);
+  try {
+    const j = JSON.parse(r.text);
+    console.log(j.rows ? `  ${j.rows.length}거래일 · ${j.rows[0].date} ${j.rows[0].close} … ${j.rows[j.rows.length - 1].date} ${j.rows[j.rows.length - 1].close} · partial ${j.partial}` : '  실패 — ' + (j.detail || j.error));
+  } catch { console.log(r.text.slice(0, 300)); }
+}
+
 line('fxgold.js 로 직접');
 try {
   for (const r of await fetchFx()) console.log(`  ${r.pair.padEnd(8)} ${String(r.base).padStart(10)}  ${r.change}  ${r.at}${r.stale ? '  (오래됨)' : ''}`);
