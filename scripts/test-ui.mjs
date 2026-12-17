@@ -289,6 +289,10 @@ console.log('\n[13] 관심종목 — ETF 담기');
       history: (c) => HIST[c] || null });
     const opts = await page.$$eval('#shortList option', (os) => os.map((o) => o.value));
     ok(opts.length > 1400 && opts.includes('KODEX 200 (069500)') && opts.includes('SOL AI반도체TOP2플러스 (0167A0)'), `관심종목 목록에 ETF 가 있다 (${opts.length}개)`);
+    // 주문 지시서의 반영 버튼 — 이름은 '✅ 매매기록 반영', 옆 버튼들처럼 흰 바탕(파랑 음영 없음)
+    const ap = await page.$eval('#shortApply', (b) => ({ t: b.textContent.trim(), primary: b.classList.contains('primary'),
+      bg: getComputedStyle(b).backgroundColor, same: getComputedStyle(b).backgroundColor === getComputedStyle(document.getElementById('shortCopy')).backgroundColor }));
+    ok(ap.t === '✅ 매매기록 반영' && !ap.primary && ap.bg === 'rgb(255, 255, 255)' && ap.same, `반영 버튼 이름·색 (${ap.t} · ${ap.bg})`);
     const portOpts = await page.$$eval('#stockList option', (os) => os.map((o) => o.value));
     ok(!portOpts.includes('TIGER 미국S&P500 (360750)') && !portOpts.includes('SOL AI반도체TOP2플러스 (0167A0)'), `① 포트폴리오 목록에는 ETF 를 넣지 않는다 (${portOpts.length}개)`);
     ok(/ETF/.test(await page.getAttribute('#shortPick', 'placeholder')), '입력칸 안내에 ETF');
