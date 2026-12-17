@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>2026학년도 여름방학 교직원 출석부 - 다압초등학교</title>
+<title>2026학년도 겨울방학 교직원 출석부 - 다압초등학교</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -208,7 +208,7 @@
 <div class="container">
 
   <div class="doc-header">
-    <div class="doc-title">2026 학년도 여름방학</div>
+    <div class="doc-title">2026 학년도 겨울방학</div>
   </div>
   <div class="doc-meta">
     <span class="period">▣ 기간: 2026. 7. 20.(월) ~ 2026. 8. 14.(금) (20일간) &nbsp;&nbsp;개학일: 8월 18일(화)</span>
@@ -661,7 +661,7 @@ function buildWorkbook() {
   // 시트1: 출석부 (화면 표와 동일한 구조)
   const maxNames = Math.max(MIN_NAME_ROWS, ...DATES.map(d => namesOf(d.key).length));
   const s1 = [];
-  s1.push(["2026학년도 여름방학 (다압초등학교)"]);
+  s1.push(["2026학년도 겨울방학 (다압초등학교)"]);
   s1.push(["기간: 2026. 7. 20.(월) ~ 2026. 8. 14.(금) (20일간)  개학일: 8월 18일(화)"]);
   s1.push(["월일", ...DATES.map(d => d.key)]);
   s1.push(["요일", ...DATES.map(d => d.dow)]);
@@ -713,7 +713,7 @@ document.getElementById("excelBtn").addEventListener("click", () => {
   const blob = buildWorkbook();
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "2026_여름방학_교직원_출석부.xlsx";
+  a.download = "2026_겨울방학_교직원_출석부.xlsx";
   document.body.appendChild(a);
   a.click();
   URL.revokeObjectURL(a.href);
