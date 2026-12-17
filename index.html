@@ -211,7 +211,7 @@
     <div class="doc-title">2026 학년도 겨울방학</div>
   </div>
   <div class="doc-meta">
-    <span class="period">▣ 기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (평일 35일) &nbsp;&nbsp;개학일: 3월 2일(화)</span>
+    <span class="period">▣ 기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (출석 33일, 설 연휴 2. 5.·2. 8. 제외) &nbsp;&nbsp;개학일: 3월 2일(화)</span>
     <span class="school">다압초등학교</span>
   </div>
 
@@ -273,12 +273,15 @@ function checkPassword() {
   return false;
 }
 
-// 방학 기간(2027-01-11 ~ 2027-02-27)의 평일 목록 생성
+// 출석부에서 빼는 평일 휴일 (설 연휴 2. 5.(금), 대체공휴일 2. 8.(월))
+const HOLIDAYS = new Set(["2-5", "2-8"]);
+
+// 방학 기간(2027-01-11 ~ 2027-02-27)의 평일 목록 생성 (휴일 제외)
 const DATES = (() => {
   const list = [];
   for (let d = new Date(2027, 0, 11); d <= new Date(2027, 1, 27); d.setDate(d.getDate() + 1)) {
     const dow = d.getDay();
-    if (dow >= 1 && dow <= 5) {
+    if (dow >= 1 && dow <= 5 && !HOLIDAYS.has((d.getMonth() + 1) + "-" + d.getDate())) {
       list.push({
         key: (d.getMonth() + 1) + "-" + d.getDate(),
         month: d.getMonth() + 1,
@@ -662,7 +665,7 @@ function buildWorkbook() {
   const maxNames = Math.max(MIN_NAME_ROWS, ...DATES.map(d => namesOf(d.key).length));
   const s1 = [];
   s1.push(["2026학년도 겨울방학 (다압초등학교)"]);
-  s1.push(["기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (평일 35일)  개학일: 3월 2일(화)"]);
+  s1.push(["기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (출석 33일, 설 연휴 2. 5.·2. 8. 제외)  개학일: 3월 2일(화)"]);
   s1.push(["월일", ...DATES.map(d => d.key)]);
   s1.push(["요일", ...DATES.map(d => d.dow)]);
   for (let r = 0; r < maxNames; r++) {
