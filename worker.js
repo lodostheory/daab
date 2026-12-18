@@ -19,6 +19,7 @@
  */
 
 import { fetchFx, fetchGold, fetchGoldHistory } from './fxgold.js';
+import { normalizeUsCodes, fetchUsQuotes, fetchUsSearch, US_MAX_CODES } from './usstock.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
 const MAX_CODES = 30;
@@ -378,6 +379,47 @@ export default {
         return res;
       } catch (e) {
         return json({ error: '일별 시세 조회 실패', code, detail: String(e.message || e) }, 502);
+      }
+    }
+
+    /*
+     * 미국 주식 현재가·시간외 (usstock.js). 로이터 코드(NVDA.O · KO · BRKb)를 받는다.
+     * 대소문자를 바꾸면 다른 코드라 그대로 넘긴다. 시간외는 한국 낮에도 돌아가므로
+     * 국내처럼 장 시간으로 거르지 않는다.
+     */
+    if (url.pathname === '/api/us') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const codes = normalizeUsCodes(url.searchParams.get('codes'));
+      if (!codes.length) return json({ error: `codes 에 미국 종목 코드를 넣으세요 (예: NVDA.O, KO — 최대 ${US_MAX_CODES}개)` }, 400);
+      const key = new Request(`${url.origin}/api/us?codes=${codes.map(encodeURIComponent).join(',')}`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        const { quotes, missing } = await fetchUsQuotes(codes);
+        const res = json({ asOf: new Date().toISOString(), source: 'naver-worldstock', quotes, missing });
+        if (Object.keys(quotes).length) ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) {
+        return json({ error: '미국 주식 시세 조회 실패', detail: String(e.message || e) }, 502);
+      }
+    }
+
+    if (url.pathname === '/api/us-search') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const q = String(url.searchParams.get('q') || '').trim().slice(0, 40);
+      if (!q) return json({ error: 'q 에 종목 이름이나 티커를 넣으세요 (예: 엔비디아, AAPL)' }, 400);
+      const key = new Request(`${url.origin}/api/us-search?q=${encodeURIComponent(q.toLowerCase())}`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      try {
+        // 종목 목록은 자주 바뀌지 않는다 — 하루 둔다
+        const res = json({ q, items: await fetchUsSearch(q) }, 200, 86400);
+        ctx.waitUntil(cache.put(key, res.clone()));
+        return res;
+      } catch (e) {
+        return json({ error: '종목 검색 실패', detail: String(e.message || e) }, 502);
       }
     }
 

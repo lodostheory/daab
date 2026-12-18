@@ -210,6 +210,11 @@ const state = {
    * [{at, code, name, signal, qty, base, price, ret, gross, cost, net}]
    */
   shortLog: [],
+  /*
+   * 🇺🇸 미국 주식 탭에서 보는 종목. 보기만 한다 — 수량·기준가 없음.
+   * code 는 네이버(로이터) 코드라 대소문자가 뜻을 가진다(NVDA.O · KO · BRKb).
+   */
+  usStocks: [{ code: 'NVDA.O', name: '엔비디아' }],
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
@@ -219,6 +224,10 @@ let stateDirty = false;
 const DEFAULT_STATE = JSON.parse(JSON.stringify(state));
 
 const freshState = () => JSON.parse(JSON.stringify(DEFAULT_STATE));
+/** worker 의 usstock.js 와 같은 규칙 — 로이터 코드(NVDA.O · KO · BRKb), 최대 10개 */
+const US_CODE_RE = /^[A-Za-z0-9]{1,10}(?:\.[A-Z]{1,2})?$/;
+const US_MAX = 10;
+const DEFAULT_US_CODES = DEFAULT_STATE.usStocks.map((x) => x.code).join();
 
 /**
  * 저장한다. 로그인했으면 이 기기 사본과 클라우드에, 아니면 이 기기에만.
@@ -279,7 +288,27 @@ function setCashInterestNote(gain, days) {
 function worthSaving(st = state) {
   return (st.holdings || []).length > 0
     || ((st.short || {}).holdings || []).length > 0
-    || (st.shortLog || []).length > 0;
+    || (st.shortLog || []).length > 0
+    || usStocksChanged(st);
+}
+
+/** 🇺🇸 미국 주식 목록을 처음(엔비디아 하나)에서 바꿨는가 — 지운 것도 바꾼 것이다 */
+function usStocksChanged(st = state) {
+  if (!Array.isArray(st.usStocks)) return false;
+  return st.usStocks.map((x) => x.code).join() !== DEFAULT_US_CODES;
+}
+
+/** 저장본의 미국 종목 목록을 믿을 만한 모양으로. 없으면(예전 저장본) 처음 목록. */
+function cleanUsStocks(list, fallback) {
+  if (!Array.isArray(list)) return fallback;
+  const out = [];
+  for (const x of list) {
+    const code = x && String(x.code || '');
+    if (!US_CODE_RE.test(code) || out.some((y) => y.code === code)) continue;
+    out.push({ code, name: String((x && x.name) || code).slice(0, 80) });
+    if (out.length >= US_MAX) break;
+  }
+  return out;
 }
 
 /**
@@ -364,6 +393,7 @@ function syncPayload() {
     kelly: state.kelly,
     short: state.short,
     shortLog: state.shortLog,
+    usStocks: state.usStocks,
   };
 }
 
@@ -411,6 +441,7 @@ function replaceState(incoming = {}) {
       rule: { ...d.short.rule, ...((incoming.short && incoming.short.rule) || {}) },
     },
     shortLog: Array.isArray(incoming.shortLog) ? incoming.shortLog : [],
+    usStocks: cleanUsStocks(incoming.usStocks, d.usStocks),
   });
   dropUnbackedShortPrices();
   /*
@@ -427,6 +458,7 @@ function replaceState(incoming = {}) {
   renderSignal();
   renderShort();
   renderShortLog();
+  if (usShown()) loadUs(); else renderUs();      // 계정의 미국 종목 목록으로
   updatePeriodBounds();
 
   signalRowsKey = '';        // 계정이 바뀌면 표를 새로 만든다
@@ -701,7 +733,7 @@ async function setupAuth() {
  * 새넌의 도깨비를 누르면 마지막으로 보던 ①~④ 탭(처음에는 ①)을 연다.
  */
 const DEMON_TABS = ['port', 'kelly', 'signal', 'back', 'about'];
-const ALL_TABS = ['short', 'shortlog', 'vol', 'fx', ...DEMON_TABS];
+const ALL_TABS = ['short', 'shortlog', 'vol', 'fx', 'us', ...DEMON_TABS];
 let demonLast = 'port';
 
 /**
@@ -730,6 +762,7 @@ function showTab(tab, byUser = false) {
   if (tab === 'shortlog') renderShortLog();
   if (tab === 'vol') renderVolume();
   if (tab === 'fx') { loadFxGold(); loadGoldHistory(); }
+  if (tab === 'us') { renderUs(); loadUs(); }
 }
 
 function setupTabs() {
@@ -2780,6 +2813,7 @@ function renderFxGold(data) {
   const gold = (data && data.gold) || {};
 
   /* ── 환율 ── */
+  noteUsdKrw(fx);
   const tb = $('fxTable').querySelector('tbody');
   if (!fx.rows || !fx.rows.length) {
     $('fxAsOf').textContent = '';
@@ -2845,6 +2879,198 @@ function renderFxGold(data) {
     ? daily.map((r) => `<tr><td class="l">${r.date}</td><td><b>${usd2(r.close)}</b></td>`
       + `<td>${fxSigned(r.change, usd2)}</td><td>${fxPct(r.ratio)}</td></tr>`).join('')
     : `<tr><td colspan="4" class="dim l">${escapeHtml(gold.dailyError || '최근 종가를 받지 못했습니다')}</td></tr>`;
+}
+
+/* ─────────────────────────── 🇺🇸 미국 주식 ─────────────────────────── */
+/*
+ * 보기만 하는 탭. 워커의 /api/us 가 네이버 해외주식 실시간 시세(정규장 + 시간외)를,
+ * /api/us-search 가 이름·티커 검색을 대신 받아 준다(usstock.js).
+ *
+ * '지금 값' — 정규장이 열려 있으면 정규장, 아니면 열려 있는 시간외, 둘 다 닫혀 있으면
+ * 더 늦게 거래된 쪽. 원화 환산도 그 값으로 한다(환율은 💱 탭과 같은 /api/fxgold).
+ * 탭이 보이는 동안만 30초마다 다시 받는다.
+ */
+const US_REFRESH_MS = 30 * 1000;
+const USD_TTL = 10 * 60 * 1000;
+let usTimer = null;
+let usLoading = false;
+let usAgain = false;          // 받는 동안 목록이 바뀌었다 — 끝나면 한 번 더
+let usQuotes = {};            // code → 시세
+let usMissing = [];           // 원천이 모른다고 한 코드
+let usError = null;
+let usAsOf = null;
+let usdKrw = null;            // { rate, at(고시 시각), got(받은 시각 ms) }
+
+const usShown = () => !$('tab-us').classList.contains('hide') && !document.hidden;
+
+function noteUsdKrw(fx) {
+  const r = fx && Array.isArray(fx.rows) && fx.rows.find((x) => x.pair === 'USD/KRW' && !x.stale && x.base > 0);
+  if (r) usdKrw = { rate: r.base, at: r.at, got: Date.now() };
+}
+
+async function ensureUsdKrw() {
+  if (usdKrw && Date.now() - usdKrw.got < USD_TTL) return;
+  try {
+    const res = await fetch('./api/fxgold', { cache: 'no-cache' });
+    if (res.ok) noteUsdKrw((await res.json()).fx);
+  } catch { /* 환산만 빠진다 */ }
+}
+
+/** 정규장·시간외 가운데 지금 값 — 'reg' · 'over' */
+function usNowSide(q) {
+  if (!q) return null;
+  if (q.marketStatus === 'OPEN' || !q.over) return 'reg';
+  if (q.over.open) return 'over';
+  const t = (iso) => Date.parse(iso || '') || 0;
+  return t(q.over.at) > t(q.at) ? 'over' : 'reg';
+}
+
+/** '2026-12-17T16:00:00-05:00' → '뉴욕 12-17 16:00 · 한국 12-18 06:00' */
+function usTimeText(iso) {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return '';
+  const ny = String(iso).slice(5, 16).replace('T', ' ');
+  const kr = new Date(ms + 9 * 3600e3).toISOString().slice(5, 16).replace('T', ' ');
+  return `<span class="us-ny">뉴욕 ${ny} · </span>한국 ${kr}`;
+}
+
+async function loadUs(force = false) {
+  clearTimeout(usTimer);
+  const codes = state.usStocks.map((x) => x.code);
+  if (!codes.length) { usQuotes = {}; usMissing = []; usError = null; renderUs(); return; }
+  /*
+   * 받는 도중에 목록이 바뀔 수 있다(종목을 담았거나, 화면이 뜬 뒤에 저장된 목록·계정
+   * 목록이 들어왔다). 그냥 지나치면 새 종목은 다음 차례(30초 뒤)까지 '받는 중…' 이다.
+   */
+  if (usLoading) { usAgain = true; return; }
+  usLoading = true;
+  if (force) $('usAsOf').textContent = '받는 중…';
+  try {
+    const [res] = await Promise.all([
+      fetch(`./api/us?codes=${codes.map(encodeURIComponent).join(',')}`, { cache: force ? 'reload' : 'no-cache' }),
+      ensureUsdKrw(),
+    ]);
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    const j = await res.json();
+    usQuotes = j.quotes || {};
+    usMissing = Array.isArray(j.missing) ? j.missing : [];
+    usAsOf = j.asOf || null;
+    usError = null;
+    // 원천의 이름이 더 정확하다 — 저장된 이름을 맞춰 둔다(검색 없이 코드로 넣은 경우)
+    let renamed = false;
+    for (const x of state.usStocks) {
+      const q = usQuotes[x.code];
+      if (q && q.name && q.name !== x.name) { x.name = q.name; renamed = true; }
+    }
+    if (renamed) saveState();
+  } catch (e) {
+    // 워커가 없는 곳(단일 파일·로컬)이면 404 나 네트워크 오류다. 그 밖에는 원천 쪽 문제라 곧 다시 받는다.
+    const local = /404|fetch|network/i.test(e.message);
+    usError = `시세를 받지 못했습니다 (${e.message}) — ${local ? '배포된 주소에서만 됩니다.' : '잠시 뒤 다시 받습니다.'}`;
+  } finally {
+    usLoading = false;
+    if (usAgain) { usAgain = false; loadUs(force); return; }
+    renderUs();
+    if (usShown()) usTimer = setTimeout(() => { if (usShown()) loadUs(); }, US_REFRESH_MS);
+  }
+}
+
+function renderUs() {
+  const tb = $('usTable').querySelector('tbody');
+  $('usAsOf').textContent = usAsOf ? `${kstText(new Date(Date.parse(usAsOf) + 9 * 3600e3).toISOString())} 받음` : '';
+  if (!state.usStocks.length) {
+    tb.innerHTML = '<tr><td colspan="5" class="dim l">종목을 추가하세요. 이름(엔비디아)이나 티커(NVDA)로 찾습니다.</td></tr>';
+    return;
+  }
+  const sub = (t) => `<span class="fx-sub dim">${t}</span>`;
+  tb.innerHTML = (usError ? `<tr><td colspan="5" class="neg l" style="font-weight:500">${escapeHtml(usError)}</td></tr>` : '')
+    + state.usStocks.map((x) => {
+      const q = usQuotes[x.code];
+      const del = `<td><button class="btn ghost sm us-del" data-c="${escapeHtml(x.code)}" type="button" title="목록에서 빼기">✕</button></td>`;
+      const head = (sym, ex, krwM = '') => `<td class="l"><b>${escapeHtml(x.name)}</b>`
+        + `<span class="fx-sub dim">${escapeHtml(sym)}${ex ? `<span class="us-ex"> · ${escapeHtml(ex)}</span>` : ''}</span>${krwM}</td>`;
+      if (!q) {
+        const why = usMissing.includes(x.code) ? '원천에 없는 코드입니다' : (usError ? '-' : '받는 중…');
+        return `<tr>${head(x.code, '')}<td colspan="2" class="dim l">${why}</td><td class="usk"></td>${del}</tr>`;
+      }
+      const side = usNowSide(q);
+      const now = '<span class="us-now">지금</span>';
+      const reg = `<b>${usd2(q.price)}</b>${side === 'reg' ? now : ''}`
+        + sub(`${fxSigned(q.change, usd2)} ${fxPct(q.ratio)}`)
+        + sub(`${q.marketStatus === 'OPEN' ? '장중' : '종가'} · ${usTimeText(q.at)}`);
+      const o = q.over;
+      const over = o
+        ? `<span class="us-ses">${escapeHtml(o.sessionName)}</span><b>${usd2(o.price)}</b>${side === 'over' ? now : ''}`
+          + sub(`${fxSigned(o.change, usd2)} ${fxPct(o.ratio)}`)
+          + sub(`${o.open ? '거래 중' : '마감'} · ${usTimeText(o.at)}`)
+        : '<span class="dim">-</span>';
+      const px = side === 'over' ? o.price : q.price;
+      const hasKrw = usdKrw && q.currency === 'USD';
+      const krwV = hasKrw ? `${won(Math.round(px * usdKrw.rate))}원` : '';
+      const krw = hasKrw ? `<b>${krwV}</b>` + sub(`1달러 ${fxNum(usdKrw.rate)}원`) : '<span class="dim">-</span>';
+      const krwM = hasKrw ? `<span class="fx-sub us-krw-m">≈ <b>${krwV}</b></span>` : '';
+      return `<tr>${head(q.symbol, q.exchangeName, krwM)}<td>${reg}</td><td>${over}</td><td class="usk">${krw}</td>${del}</tr>`;
+    }).join('');
+}
+
+function addUsStock(code, name) {
+  if (!US_CODE_RE.test(code)) return false;
+  if (state.usStocks.some((x) => x.code === code)) { $('usPick').value = ''; return true; }
+  if (state.usStocks.length >= US_MAX) { alert(`미국 주식은 ${US_MAX}종목까지 담을 수 있습니다.`); return true; }
+  state.usStocks.push({ code, name: name || code });
+  saveState();
+  $('usPick').value = '';
+  $('usHits').innerHTML = '';
+  renderUs();
+  loadUs();
+  return true;
+}
+
+/** 검색 결과가 하나면 바로 담고, 여럿이면 고르게 한다 */
+async function searchUs() {
+  const q = $('usPick').value.trim();
+  if (!q) return;
+  const hits = $('usHits');
+  hits.innerHTML = '<span class="dim">찾는 중…</span>';
+  let items = [];
+  try {
+    const res = await fetch(`./api/us-search?q=${encodeURIComponent(q)}`);
+    if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+    items = (await res.json()).items || [];
+  } catch (e) {
+    hits.innerHTML = `<span class="neg">찾지 못했습니다 (${escapeHtml(e.message)})</span>`;
+    return;
+  }
+  // 티커를 그대로 친 경우(대소문자 무시)는 그 종목을 고른다
+  const exact = items.filter((it) => it.symbol.toUpperCase() === q.toUpperCase() || it.name === q);
+  if (exact.length === 1 || items.length === 1) {
+    const it = exact.length === 1 ? exact[0] : items[0];
+    addUsStock(it.code, it.name);
+    return;
+  }
+  if (!items.length) { hits.innerHTML = '<span class="dim">미국 종목에서 찾지 못했습니다.</span>'; return; }
+  hits.innerHTML = '<span class="dim">고르세요:</span>' + items.slice(0, 8).map((it) =>
+    `<button class="btn sm" type="button" data-c="${escapeHtml(it.code)}" data-n="${escapeHtml(it.name)}">`
+    + `${escapeHtml(it.name)} <span class="dim">${escapeHtml(it.symbol)} · ${escapeHtml(it.exchange)}</span></button>`).join('');
+}
+
+function setupUs() {
+  $('usAdd').addEventListener('click', searchUs);
+  $('usPick').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); searchUs(); } });
+  $('usHits').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-c]');
+    if (b) addUsStock(b.dataset.c, b.dataset.n);
+  });
+  $('usTable').addEventListener('click', (e) => {
+    const b = e.target.closest('.us-del');
+    if (!b) return;
+    state.usStocks = state.usStocks.filter((x) => x.code !== b.dataset.c);
+    saveState();
+    renderUs();
+  });
+  $('usRefresh').addEventListener('click', () => loadUs(true));
+  document.addEventListener('visibilitychange', () => { if (usShown()) loadUs(); });
 }
 
 function setupVolume() {
@@ -3361,6 +3587,7 @@ async function init() {
   setupShortLog();
   setupVolume();
   setupFxGold();
+  setupUs();
   setupIndices();
   renderShort();
   renderShortLog();

@@ -18,6 +18,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
+import { parseUsQuotes, parseUsSearch } from '../usstock.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'dokkaebi');
@@ -90,6 +91,7 @@ async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobil
   await page.waitForTimeout(300);
   return { page, ctx, errs, hits };
 }
+const clone = (o) => JSON.parse(JSON.stringify(o));
 const labels = (page, sel) => page.$$eval(sel, (bs) => bs.map((b) => b.textContent.trim()));
 const visibleSections = (page) => page.$$eval('section[id^="tab-"]', (ss) => ss.filter((s) => !s.classList.contains('hide')).map((s) => s.id));
 const onTabs = (page) => page.$$eval('nav.tabs button.on', (bs) => bs.map((b) => b.dataset.tab));
@@ -99,7 +101,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 {
   const { page, ctx, errs } = await open();
   const top = await labels(page, '#mainTabs button');
-  ok(top.join(' | ') === '⭐관심종목 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
+  ok(top.join(' | ') === '⭐관심종목 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 🇺🇸미국 주식 | 👹새넌의 도깨비', top.join(' | '));
   const sub = await labels(page, '#demonTabs button');
   ok(sub.join(' | ') === '① 포트폴리오 | ② 켈리 비중 | ③ 리밸런싱 | ④ 백테스트 | 📖이론 설명', `아랫줄은 ①~④·이론 설명 (${sub.join(' | ')})`);
 
@@ -158,7 +160,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 
   console.log('\n[7] 문서 차례가 눈에 보이는 차례와 같다');
   const order = await page.$$eval('section[id^="tab-"]', (ss) => ss.map((s) => s.id.slice(4)));
-  ok(order.join() === 'short,shortlog,vol,fx,port,kelly,signal,back,about', order.join());
+  ok(order.join() === 'short,shortlog,vol,fx,us,port,kelly,signal,back,about', order.join());
 
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();
@@ -376,6 +378,138 @@ console.log('\n[13] 관심종목 — ETF 담기');
 }
 
 /* ─────────────────────────────────────────────────────────────── */
+console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검색으로 담기');
+{
+  const fix = async (f) => JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8'));
+  const RAW = await fix('naver-worldstock-NVDA.O.json');                 // 2026-12-18 16:17 KST, 데이마켓
+  const fxRows = parseFx([...(await fix('einfomax-requestsubject.json')), ...(await fix('einfomax-requestsubject-vnd-aud.json'))], Date.parse('2026-12-03T16:00:00+09:00'));
+  const USD = fxRows.find((r) => r.pair === 'USD/KRW').base;
+  const KO = { ...parseUsQuotes(RAW)['NVDA.O'], code: 'KO', symbol: 'KO', name: '코카콜라', exchangeName: '뉴욕 거래소', price: 70.12, over: null };
+  const SEARCH = {
+    coca: parseUsSearch({ items: [
+      { code: 'KO', name: '코카콜라', typeCode: 'NYSE', reutersCode: 'KO', nationCode: 'USA', category: 'stock' },
+      { code: 'COKE', name: '코카콜라 콘솔리데이티드', typeCode: 'NASDAQ', reutersCode: 'COKE.O', nationCode: 'USA', category: 'stock' },
+      { code: '2579', name: '코카콜라 보틀러스 재팬', typeCode: 'TOKYO', reutersCode: '2579.T', nationCode: 'JPN', category: 'stock' }] }),
+    nvidia: parseUsSearch(await fix('naver-ac-NVDA.json')),
+  };
+  SEARCH['코카콜라 콘솔리데이티드'] = SEARCH.coca;
+  const usRoutes = (opt = {}) => async (page) => {
+    page.usHits = 0; page.usAsked = [];
+    await page.route(/\/api\/us\?/, (r) => {
+      page.usHits++;
+      const codes = new URL(r.request().url()).searchParams.get('codes').split(',');
+      page.usAsked.push(codes.join());
+      if (opt.fail) return r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' });
+      const all = { 'NVDA.O': parseUsQuotes(opt.raw || RAW)['NVDA.O'], KO };
+      const quotes = Object.fromEntries(codes.filter((c) => all[c]).map((c) => [c, all[c]]));
+      return r.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ asOf: '2026-12-18T07:17:17.000Z', quotes, missing: codes.filter((c) => !all[c]) }) });
+    });
+    await page.route(/\/api\/us-search\?/, (r) => {
+      const q = new URL(r.request().url()).searchParams.get('q');
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ q, items: SEARCH[q] || [] }) });
+    });
+  };
+  const rows = (page) => page.$$eval('#usTable tbody tr', (trs) => trs.map((tr) => [...tr.children].map((td) => td.textContent.replace(/\s+/g, ' ').trim())));
+  const NOW = Date.parse('2026-12-18T16:20:00+09:00');
+
+  {
+    const { page, ctx, errs } = await open({ time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
+    await page.click('[data-tab="us"]');
+    ok((await visibleSections(page)).join() === 'tab-us', '🇺🇸 미국 주식 탭이 열린다');
+    await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    let r = await rows(page);
+    ok(r.length === 1 && /^엔비디아/.test(r[0][0]) && /NVDA · 나스닥/.test(r[0][0]), `처음에는 엔비디아 (${r[0][0]})`);
+    ok(/^137\.77/.test(r[0][1]) && /▲ 14\.49 \+11\.75%/.test(r[0][1]) && /종가 · 뉴욕 12-17 16:00 · 한국 12-18 06:00/.test(r[0][1]), `정규장 종가·등락·시각 (${r[0][1]})`);
+    ok(/^데이마켓\s*134\.05\s*지금/.test(r[0][2]) && /▼ 3\.72 -2\.70%/.test(r[0][2]) && /거래 중 · 뉴욕 12-18 02:17 · 한국 12-18 16:17/.test(r[0][2]), `시간외 — 데이마켓 거래 중, 지금 값 (${r[0][2]})`);
+    ok(!/지금/.test(r[0][1]), '정규장이 닫혀 있으니 정규장에는 지금 표시가 없다');
+    const krw = Math.round(134.05 * USD).toLocaleString('ko-KR');
+    ok(r[0][3].startsWith(krw + '원'), `원화 환산은 지금 값(시간외) × 달러 환율 (${r[0][3]} / ${krw}원)`);
+
+    // 이름으로 찾기 — 딱 맞는 것이 없고 여럿이면 고른다(일본 종목은 빠진다)
+    await page.fill('#usPick', 'coca'); await page.press('#usPick', 'Enter');
+    await page.waitForSelector('#usHits button');
+    const choices = await page.$$eval('#usHits button', (bs) => bs.map((b) => b.dataset.c));
+    ok(choices.join() === 'KO,COKE.O', `여럿이면 고르게 한다 — 미국 종목만 (${choices.join()})`);
+    await page.click('#usHits button[data-c="KO"]');
+    await page.waitForFunction(() => /70\.12/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    r = await rows(page);
+    ok(r.length === 2 && /^코카콜라/.test(r[1][0]) && r[1][2] === '-', `코카콜라를 담는다 · 시간외 값이 없으면 - (${r[1][0]} | ${r[1][2]})`);
+    ok(page.usAsked.includes('NVDA.O,KO'), `두 종목을 한 번에 청한다 (${page.usAsked[page.usAsked.length - 1]})`);
+    ok(await page.$eval('#usHits', (n) => n.textContent.trim() === '') && await page.inputValue('#usPick') === '', '고르고 나면 입력칸·선택지를 비운다');
+
+    // 하나뿐이면 바로 — 이미 있으면 두 번 담지 않는다
+    await page.fill('#usPick', 'nvidia'); await page.click('#usAdd'); await page.waitForTimeout(300);
+    ok((await rows(page)).length === 2, '이미 담긴 종목은 두 번 담지 않는다');
+    // 여럿이 나와도 이름이 딱 맞으면 그것을 바로 담는다
+    await page.fill('#usPick', '코카콜라 콘솔리데이티드'); await page.press('#usPick', 'Enter'); await page.waitForTimeout(400);
+    r = await rows(page);
+    ok(r.length === 3 && /^코카콜라 콘솔리데이티드/.test(r[2][0]) && /원천에 없는 코드/.test(r[2][1]), `이름이 딱 맞으면 바로 · 시세가 없으면 그렇다고 (${r[2] && r[2].slice(0, 2).join(' | ')})`);
+
+    // 30초마다 다시 받는다 (탭이 보이는 동안)
+    const h0 = page.usHits;
+    await page.clock.runFor(31 * 1000); await page.waitForTimeout(200);
+    ok(page.usHits > h0, `탭이 보이면 30초마다 다시 받는다 (${h0} → ${page.usHits})`);
+    await page.click('[data-tab="fx"]');
+    const h1 = page.usHits;
+    await page.clock.runFor(65 * 1000); await page.waitForTimeout(200);
+    ok(page.usHits === h1, '다른 탭에 있으면 받지 않는다');
+    await page.click('[data-tab="us"]');
+
+    // 빼기 — 새로고침해도 그대로 (이 기기에 저장)
+    await page.click('#usTable .us-del[data-c="NVDA.O"]');
+    const names = () => page.$$eval('#usTable tbody tr td:first-child > b', (bs) => bs.map((b) => b.textContent).join());
+    ok(await names() === '코카콜라,코카콜라 콘솔리데이티드', `✕ 로 뺀다 (${await names()})`);
+    await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(300);
+    await page.click('[data-tab="us"]');
+    await page.waitForFunction(() => /70\.12/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    ok(await names() === '코카콜라,코카콜라 콘솔리데이티드', `새로고침해도 목록이 남는다 (${await names()})`);
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+
+  // 정규장이 열려 있으면 정규장이 지금 값
+  {
+    const raw = clone(RAW); raw.datas[0].marketStatus = 'OPEN'; raw.datas[0].overMarketPriceInfo.overMarketStatus = 'CLOSE';
+    const { page, ctx } = await open({ time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes({ raw }) });
+    await page.click('[data-tab="us"]');
+    await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    const r = await rows(page);
+    ok(/지금/.test(r[0][1]) && /장중/.test(r[0][1]) && !/지금/.test(r[0][2]) && /마감/.test(r[0][2]), `장중이면 정규장에 지금 표시 (${r[0][1]} | ${r[0][2]})`);
+    ok(r[0][3].startsWith(Math.round(137.77 * USD).toLocaleString('ko-KR') + '원'), `원화 환산도 정규장 값으로 (${r[0][3]})`);
+    await ctx.close();
+  }
+
+  // 워커가 실패하면 까닭을 말한다 — 지어낸 값은 없다
+  {
+    const { page, ctx, errs } = await open({ time: NOW, routes: usRoutes({ fail: true }) });
+    await page.click('[data-tab="us"]');
+    await page.waitForFunction(() => /받지 못했습니다/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    const r = await rows(page);
+    ok(/시세를 받지 못했습니다 \(서버 응답 502\)/.test(r[0][0]) && /^엔비디아/.test(r[1][0]) && r[1][1] === '-', `실패를 알린다 (${r[0][0].slice(0, 30)} | ${r[1].join(' | ')})`);
+    ok(errs.length === 0, '실패해도 페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+
+  // 폰 폭에서도 페이지가 가로로 밀리지 않는다
+  {
+    const { page, ctx } = await open({ width: 390, height: 844, mobile: true, time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
+    await page.click('[data-tab="us"]');
+    await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
+    await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-phone.png'), fullPage: false });
+    await ctx.close();
+  }
+  {
+    const { page, ctx } = await open({ time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
+    await page.click('[data-tab="us"]');
+    await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
+    await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us.png'), fullPage: false });
+    await ctx.close();
+  }
+}
+
 console.log('\n[11] 폰 폭');
 {
   const { page, ctx, errs } = await open({ width: 390, height: 844, mobile: true });

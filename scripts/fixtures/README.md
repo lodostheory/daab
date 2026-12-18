@@ -31,3 +31,11 @@
 | `naver-sisejson-069500.txt` | KODEX 200 일별 시세 (`api.finance.naver.com/siseJson.naver`, 2026-11-17 ~ 12-03) | 같은 때, 원문 그대로 (JSON 이 아니라 작은따옴표 배열) |
 | `naver-sisejson-0167A0.txt` | SOL AI반도체TOP2플러스 일별 시세, 같은 기간 | 같은 때, 원문 그대로 |
 | `naver-etf-list-top3.json` | ETF 목록 (`finance.naver.com/api/sise/etfItemList.nhn`, EUC-KR) 의 앞 세 줄 | 같은 때. 1,194줄 가운데 세 줄만 남겼고 줄 안의 값은 그대로 |
+
+## 미국 주식
+
+| 파일 | 무엇 | 언제·어디서 |
+|---|---|---|
+| `naver-worldstock-NVDA.O.json` | 엔비디아 실시간 (`polling.finance.naver.com/api/realtime/worldstock/stock/NVDA.O`) — 정규장 종가와 데이마켓(OVERNIGHT) 거래 중인 시간외 값 | 2026-12-18 16:17 KST, 러너의 임시 진단 워크플로(`probe-us.yml`, 받은 뒤 지움) 로그 원문 |
+| `naver-ac-NVDA.json` | 네이버 증권 자동완성 `ac.stock.naver.com/ac?q=NVDA` | 같은 때, 원문 그대로 |
+| `naver-ac-berkshire.json` | 같은 곳 `q=버크셔` — 코드가 `BRKb`·`BRKa`(소문자)·`BHLB.K` 로 온다 | 같은 날 16:21 KST, 원문 그대로 |

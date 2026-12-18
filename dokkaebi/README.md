@@ -51,6 +51,7 @@ node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalo
 | 🧾 관심종목 매매기록 | 관심종목 주문 지시서에서 **✅ 매매기록 반영**한 매매의 손익 원장 (예전 이름 '초단기 결과') |
 | 📊 거래량 정보 | 유니버스 종목의 거래량·거래대금·외국인 순매수 순위 (그날 종가 기준) |
 | 💱 환율·금시세 | 한국무역보험공사 '환율 변동 정보' 표(KEB하나은행 매매기준율·현찰·송금 — 달러·엔·유로·위안·호주 달러·베트남 동) + 네이버 국제 금 시세(COMEX 금 선물)와 **최근 1년 종가 그래프**·최근 종가 5일. 탭을 열어 둔 동안 1분마다 갱신(1년 그래프는 한 시간마다) |
+| 🇺🇸 미국 주식 | 미국 주식의 **정규장 가격과 시간외 거래가**(프리마켓·애프터마켓·데이마켓)를 함께 보여 주고, 지금 거래되는 쪽 값을 원화로 환산합니다. 처음에는 엔비디아, 이름·티커로 찾아 10종목까지. 탭을 열어 둔 동안 30초마다 갱신. 보기만 하는 탭입니다 |
 | 👹 새넌의 도깨비 | 오른쪽 끝. 누르면 아랫줄에 아래 다섯 탭이 펼쳐지고, 마지막으로 보던 탭(처음에는 ①)이 열립니다 |
 
 새넌의 도깨비 안(아랫줄):
@@ -647,6 +648,33 @@ GET /api/history?code=0167A0
 
 종목코드가 아니면 400, 원천이 실패하면 502 와 `detail`.
 
+### 미국 주식 — `/api/us` · `/api/us-search`
+
+🇺🇸 탭이 씁니다(`usstock.js`). 원천은 국내 시세와 같은 네이버 실시간 폴링의 해외 주소
+(`polling.finance.naver.com/api/realtime/worldstock/stock/<코드,…>`)와 네이버 증권 자동완성
+(`ac.stock.naver.com/ac`)입니다. 지연이 없고, 정규장 값과 따로 `overMarketPriceInfo` 에 시간외
+값이 옵니다 — 시간외 등락은 **정규장 종가 대비**입니다.
+
+```
+GET /api/us?codes=NVDA.O,KO
+→ { "quotes": { "NVDA.O": { "name": "엔비디아", "price": 137.77, "change": 14.49, "ratio": 11.75,
+      "marketStatus": "CLOSE", "at": "2026-12-17T16:00:00-05:00",
+      "over": { "session": "OVERNIGHT", "sessionName": "데이마켓", "open": true,
+                "price": 134.05, "change": -3.72, "ratio": -2.7, "at": "…" } } },
+    "missing": [] }
+GET /api/us-search?q=엔비디아   → { "items": [{ "code": "NVDA.O", "symbol": "NVDA", "name": "엔비디아", … }] }
+```
+
+- 코드는 네이버(로이터) 코드입니다: 나스닥 `NVDA.O`, 뉴욕은 접미사 없이 `KO`·`TSM`,
+  버크셔 B 는 `BRKb`. **대소문자가 뜻을 가지므로** 바꾸지 않습니다. 화면에서는 이름·티커로
+  찾으면 되고, 검색 결과의 일본·한국 종목은 뺍니다.
+- 시세는 엣지에 20초, 검색은 하루 둡니다. 한 번에 10종목까지.
+- 원화 환산은 💱 탭과 같은 KEB하나은행 달러 매매기준율(`/api/fxgold`)입니다.
+- 지금 값 — 정규장이 열려 있으면 정규장, 아니면 거래 중인 시간외, 둘 다 닫혀 있으면 더 늦게
+  거래된 쪽입니다. 그 칸에 **지금** 표시가 붙습니다.
+- 담은 종목은 이 기기(로그인했으면 계정)에 저장됩니다(`usStocks`). 관심종목의 매도 신호·
+  텔레그램 알림과는 이어져 있지 않습니다 — 달러·양도세·환율을 따로 다뤄야 해서입니다.
+
 ### 환율·금시세 — `/api/fxgold`
 
 💱 **환율·금시세** 탭이 읽습니다. 두 원천 모두 브라우저에서 바로 부르면 CORS 에
@@ -913,12 +941,14 @@ scripts/
   probe-realtime.mjs    네이버 응답 형태 진단 (네트워크 되는 곳에서 수동 실행)
   probe-fxgold.mjs      환율·금시세 원천 진단 (러너에서 수동 실행)
   test-fxgold.mjs       환율·금시세 파서와 /api/fxgold 검증
-  test-ui.mjs           탭 구성·머리글 지수·관심종목 ETF 를 실제 브라우저로 (Playwright)
+  test-ui.mjs           탭 구성·머리글 지수·관심종목 ETF·미국 주식을 실제 브라우저로 (Playwright)
   test-etf.mjs          영문 섞인 코드·ETF 실시간·일별 시세·/api/history·ETF 목록 검증
+  test-us.mjs           미국 주식 코드·정규장/시간외 파서·/api/us·/api/us-search 검증
   probe-index.mjs       코스피·코스닥 지수 원천 진단 (러너에서 수동 실행)
   fixtures/             실제로 받은 응답 원문 (테스트가 이 파일로 검증한다)
-worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/history + /api/fxgold + /api/gold-history + /api/index
+worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/history + /api/fxgold + /api/gold-history + /api/index + /api/us + /api/us-search
 fxgold.js               환율(무역보험공사 원천)·국제 금(네이버) 받아 읽기
+usstock.js              미국 주식 정규장·시간외 시세와 종목 검색(네이버) 받아 읽기
 ```
 
 배포되는 사이트(`dokkaebi.lodostheory.workers.dev`)의 자산 루트가 이 `dokkaebi/` 폴더라,
