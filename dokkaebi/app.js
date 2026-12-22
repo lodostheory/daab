@@ -8,7 +8,7 @@ import {
   accrueCashInterest,
   normalizeWeights, DEFAULT_COSTS, TRADING_DAYS,
   estimateMoments, kellyWeights, kellyGrowthRatio,
-  computeShortOrders, DEFAULT_SHORT_RULE,
+  computeShortOrders, shortSell, DEFAULT_SHORT_RULE,
 } from './engine.js';
 import { lineChart, stackedArea, barChart, LEVEL_COLOR } from './chart.js';
 import { shouldPoll, marketStatus, kstClock, kstDate, isKrxOpen } from './market.js';
@@ -2380,6 +2380,84 @@ function refreshShortCells() {
   renderShortOrders(res);
 }
 
+/*
+ * 주문 지시서에서 사람이 고친 값. code → { qty?, price? } — 없는 칸은 지시서 값(보유 전량,
+ * 지금 현재가)을 따른다. 저장하지 않는다: 기록하면 원장에 남고, 그 전에는 화면 위의 메모다.
+ */
+const shortDraft = {};
+let shortOrderKey = '';
+
+/** 그 줄에 실제로 기록할 수량·단가 */
+function shortOrderVals(r) {
+  const d = shortDraft[r.code] || {};
+  return { qty: d.qty ?? r.qty, price: d.price ?? r.price };
+}
+
+/** 기록할 수 없는 값이면 까닭, 괜찮으면 '' */
+function shortOrderProblem(r, v) {
+  if (!(v.qty >= 1)) return '수량을 1주 이상 넣으세요';
+  if (v.qty > r.shares) return `보유 ${r.shares.toLocaleString()}주보다 많이 팔 수 없습니다`;
+  if (!(v.price > 0)) return '단가를 넣으세요';
+  return '';
+}
+
+function shortOrderRowHtml(r) {
+  const m = store.meta(r.code);
+  return `<tr data-c="${r.code}">
+      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
+      <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절 매도' : '손절 매도'}</span></td>
+      <td class="num"><input type="text" class="so-qty num-in" data-c="${r.code}" inputmode="numeric" autocomplete="off" style="width:84px" aria-label="${m.name} 매도 수량">
+        <span class="fx-sub dim">보유 ${r.shares.toLocaleString()}주</span></td>
+      <td class="num"><input type="text" class="so-px num-in" data-c="${r.code}" inputmode="numeric" autocomplete="off" style="width:100px" aria-label="${m.name} 매도 단가">
+        <span class="fx-sub dim so-now"></span></td>
+      <td class="num so-amt"></td>
+      <td class="num so-ret"></td>
+      <td style="white-space:nowrap"><button class="btn sm so-apply" type="button" data-c="${r.code}">✅ 매매기록 반영</button>
+        <span class="fx-sub neg so-err" style="white-space:normal"></span></td>
+    </tr>`;
+}
+
+function bindShortOrderInputs(tb) {
+  for (const [cls, field] of [['.so-qty', 'qty'], ['.so-px', 'price']]) {
+    tb.querySelectorAll(cls).forEach((i) => attachMoneyInput(i, (v) => {
+      shortDraft[i.dataset.c] = { ...(shortDraft[i.dataset.c] || {}), [field]: v };
+      renderShortOrders(currentShortOrders());     // 줄 구성은 그대로라 표는 다시 만들지 않는다 — 숫자와 요약만
+    }));
+  }
+}
+
+/** 입력칸(치고 있는 칸은 빼고)과 금액·수익률·버튼을 지금 값으로 */
+function syncShortOrderRows(acts) {
+  const tb = $('shortOrderTable').querySelector('tbody');
+  const focused = document.activeElement;
+  for (const r of acts) {
+    const tr = tb.querySelector(`tr[data-c="${r.code}"]`);
+    if (!tr) continue;
+    const v = shortOrderVals(r);
+    const qi = tr.querySelector('.so-qty');
+    const pi = tr.querySelector('.so-px');
+    if (qi !== focused) qi.value = groupNum(v.qty || 0);
+    if (pi !== focused) pi.value = groupNum(v.price || 0);
+    const edited = shortDraft[r.code] && shortDraft[r.code].price !== undefined && v.price !== r.price;
+    // 단가를 고쳤으면 지금 현재가를 밑에 남겨 둔다 — 얼마나 다르게 팔았는지 보이게
+    tr.querySelector('.so-now').textContent = edited ? `현재가 ${won(r.price)}` : '현재가';
+    const t = shortSell({ base: r.base, price: v.price, qty: v.qty, costs: state.costs });
+    const amt = tr.querySelector('.so-amt');
+    amt.textContent = won(t.amount);
+    amt.title = `예상 비용 ${won(t.cost)}원 · 순손익 ${t.net >= 0 ? '+' : ''}${won(t.net)}원`;
+    const ret = tr.querySelector('.so-ret');
+    ret.textContent = t.ret === null ? '-' : `${t.ret >= 0 ? '+' : ''}${(t.ret * 100).toFixed(2)}%`;
+    ret.className = 'num so-ret ' + (t.ret > 0 ? 'pos' : t.ret < 0 ? 'neg' : 'dim');
+    const why = shortOrderProblem(r, v);
+    const btn = tr.querySelector('.so-apply');
+    btn.disabled = !!why;
+    btn.title = why || (v.qty < r.shares
+      ? `${v.qty.toLocaleString()}주만 기록하고 ${(r.shares - v.qty).toLocaleString()}주는 관심종목에 남깁니다`
+      : '전량 매도로 기록하고 관심종목에서 뺍니다');
+    tr.querySelector('.so-err').textContent = why;
+  }
+}
+
 function renderShortOrders(res) {
   const st = $('shortStatus');
   const acts = res.rows.filter((r) => r.qty > 0);
@@ -2410,21 +2488,29 @@ function renderShortOrders(res) {
           ? ` · ${store.meta(near.r.code).name} 이 ${near.side}까지 ${(near.d * 100).toFixed(1)}%p 남음` : ''}</div></div>`;
   }
 
+  /*
+   * 줄마다 수량·단가를 고쳐 넣고 그 줄만 기록할 수 있다. 이 함수는 시세가 들어올 때마다
+   * (장중 1분, 보유 수량을 칠 때마다) 불리므로, 줄 구성이 같으면 표를 다시 만들지 않고
+   * 숫자 칸만 고친다 — 다시 만들면 치던 값이 날아간다.
+   */
+  for (const c of Object.keys(shortDraft)) if (!acts.some((r) => r.code === c)) delete shortDraft[c];
   const tb = $('shortOrderTable').querySelector('tbody');
-  tb.innerHTML = acts.map((r) => {
-    const m = store.meta(r.code);
-    return `<tr>
-      <td class="l"><b>${m.name}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
-      <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절 매도' : '손절 매도'}</span></td>
-      <td class="num">${r.qty.toLocaleString()}주 <span class="dim" style="font-size:11px">(전량)</span></td>
-      <td class="num">${won(r.price)}</td>
-      <td class="num">${won(r.amount)}</td>
-      <td class="num ${r.ret > 0 ? 'pos' : r.ret < 0 ? 'neg' : 'dim'}">${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%</td>
-    </tr>`;
-  }).join('') || '<tr><td colspan="6" class="dim l">익절선·손절선에 닿은 종목이 없습니다.</td></tr>';
+  const key = acts.map((r) => `${r.code}:${r.shares}:${r.signal}`).join(',');
+  if (key !== shortOrderKey || !tb.children.length) {
+    shortOrderKey = key;
+    tb.innerHTML = acts.map(shortOrderRowHtml).join('')
+      || '<tr><td colspan="7" class="dim l">익절선·손절선에 닿은 종목이 없습니다.</td></tr>';
+    bindShortOrderInputs(tb);
+  }
+  syncShortOrderRows(acts);
 
-  const sellAmt = acts.reduce((a, r) => a + r.amount, 0);
-  const gain = acts.reduce((a, r) => a + (r.price - r.base) * r.qty, 0);
+  // 매도 쪽 요약은 지시서에서 고친 수량·단가를 따른다(표에 보이는 그대로)
+  const sells = acts.map((r) => ({ r, t: shortSell({ base: r.base, ...shortOrderVals(r), costs: state.costs }) }));
+  const sellAmt = sells.reduce((a, x) => a + x.t.amount, 0);
+  const gain = sells.reduce((a, x) => a + x.t.gross, 0);
+  const sellCost = sells.reduce((a, x) => a + x.t.cost, 0);
+  const partial = sells.filter((x) => x.t.qty < x.r.shares).length;
+  const sellNote = partial ? `${partial}종목 일부 · ${acts.length - partial}종목 전량` : `${acts.length}종목 전량`;
   /*
    * 평가금액 밑에 매입금액과 수익률을 붙인다. 평가금액만 있으면 '지금 얼마어치를
    * 들고 있다' 는 것만 알 뿐, 그게 딴 것인지 잃은 것인지가 안 보인다.
@@ -2450,9 +2536,9 @@ function renderShortOrders(res) {
 
   $('shortSummary').innerHTML = [
     { k: '총 평가금액', v: wonShort(res.total), t: won(res.total) + '원', d: `${res.rows.length}종목`, x: buyLine },
-    { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: `${acts.length}종목 전량` },
+    { k: '매도 금액', v: wonShort(sellAmt), t: won(sellAmt) + '원', d: sellNote },
     { k: '기준단가 대비 손익', v: (gain >= 0 ? '+' : '') + wonShort(gain), t: won(gain) + '원', d: '매도 대상만 · 비용 제외' },
-    { k: '예상 거래비용', v: wonShort(res.estCost), t: won(res.estCost) + '원', d: '세금·수수료·슬리피지 포함' },
+    { k: '예상 거래비용', v: wonShort(sellCost), t: won(sellCost) + '원', d: '세금·수수료·슬리피지 포함' },
   ].map((c) => `<div class="metric"><div class="k">${c.k}</div>` +
     `<div class="v"${c.t ? ` title="${c.t}"` : ''}>${c.v}</div><div class="d">${c.d}</div>${c.x || ''}</div>`).join('');
 }
@@ -2463,12 +2549,17 @@ function shortOrderText() {
     `기준 +${state.short.rule.takePct}% 익절 / −${state.short.rule.stopPct}% 손절 · 전량 매도`, ''];
   const acts = res.rows.filter((r) => r.qty > 0);
   if (!acts.length) lines.push('매도 신호 없음');
+  let cost = 0;
   for (const r of acts) {
+    // 지시서에서 고친 수량·단가가 있으면 그 값으로 (화면에 보이는 그대로)
+    const v = shortOrderVals(r);
+    const t = shortSell({ base: r.base, price: v.price, qty: v.qty, costs: state.costs });
+    cost += t.cost;
     lines.push(`매도(${r.signal === 'take' ? '익절' : '손절'})  ${store.meta(r.code).name}(${r.code})  `
-      + `${r.qty.toLocaleString()}주  @${won(r.price)}원  = ${won(r.amount)}원  `
-      + `(기준 ${won(r.base)}원, ${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)`);
+      + `${t.qty.toLocaleString()}주${t.qty === r.shares ? '(전량)' : ` / 보유 ${r.shares.toLocaleString()}주`}  @${won(t.price)}원  = ${won(t.amount)}원  `
+      + `(기준 ${won(r.base)}원, ${t.ret >= 0 ? '+' : ''}${((t.ret || 0) * 100).toFixed(2)}%)`);
   }
-  lines.push('', `예상 거래비용 ${won(res.estCost)}원`);
+  lines.push('', `예상 거래비용 ${won(cost)}원`);
   return lines.join('\n');
 }
 
@@ -3089,35 +3180,74 @@ function setupVolume() {
  */
 
 /** 지시서를 원장에 옮겨 적고, 전량 판 종목은 목록에서 뺀다. */
+/**
+ * 지시서의 한 줄을 매매기록에 적는다 — 고친 수량·단가 그대로. 보유를 다 팔면 관심종목에서
+ * 빼고, 일부만 팔면 남은 주수로 줄인다(기준단가는 그대로 — 남은 것은 같은 값에 산 것이다).
+ * 적었으면 그 결과를, 못 적으면 null 을 돌려준다. 저장·다시 그리기는 부른 쪽이 한다.
+ */
+function recordShortSale(r, at = new Date().toISOString()) {
+  const v = shortOrderVals(r);
+  if (shortOrderProblem(r, v)) return null;
+  const t = shortSell({ base: r.base, price: v.price, qty: v.qty, costs: state.costs });
+  state.shortLog.push({
+    at, code: r.code, name: store.meta(r.code).name,
+    signal: r.signal, qty: t.qty, base: r.base, price: t.price,
+    ret: t.ret, gross: t.gross, cost: t.cost, net: t.net,
+  });
+  const h = state.short.holdings.find((x) => x.code === r.code);
+  const left = Math.max(0, Math.floor(Number(h && h.shares) || 0) - t.qty);
+  if (!h || left <= 0) state.short.holdings = state.short.holdings.filter((x) => x.code !== r.code);
+  else h.shares = left;
+  delete shortDraft[r.code];
+  return { ...t, left };
+}
+
+function afterShortRecord(done, skipped = []) {
+  saveState();
+  shortRowsKey = '';            // 남은 주수가 바뀐 줄이 있다 — 입력칸까지 새로
+  shortOrderKey = '';
+  renderShort();
+  renderShortLog();
+  const net = done.reduce((a, t) => a + t.net, 0);
+  const sold = done.filter((t) => t.left <= 0).length;
+  const part = done.length - sold;
+  $('shortNote').textContent =
+    `${done.length}건을 매매기록에 적었습니다 (순손익 ${net >= 0 ? '+' : ''}${won(net)}원). `
+    + (sold ? `전량 매도 ${sold}종목은 목록에서 뺐습니다. ` : '')
+    + (part ? `일부 매도 ${part}종목은 남은 주수로 줄였습니다. ` : '')
+    + (skipped.length ? `${skipped.join(', ')} 은(는) 값이 맞지 않아 건너뛰었습니다. ` : '')
+    + '🧾 관심종목 매매기록 탭에서 볼 수 있습니다.';
+  setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
+}
+
+/** 한 종목만 */
+function applyShortOrder(code) {
+  const r = currentShortOrders().rows.find((x) => x.code === code && x.qty > 0);
+  if (!r) return;
+  const t = recordShortSale(r);
+  if (t) afterShortRecord([t]);
+}
+
+/** 지시서의 모든 줄 — 줄마다 고친 값 그대로 */
 function applyShortOrders() {
-  const res = currentShortOrders();
-  const acts = res.rows.filter((r) => r.qty > 0);
+  const acts = currentShortOrders().rows.filter((r) => r.qty > 0);
   if (!acts.length) {
     $('shortNote').textContent = '반영할 주문이 없습니다.';
     setTimeout(() => { $('shortNote').textContent = ''; }, 2500);
     return;
   }
   const at = new Date().toISOString();
+  const done = [], skipped = [];
   for (const r of acts) {
-    state.shortLog.push({
-      at, code: r.code, name: store.meta(r.code).name,
-      signal: r.signal, qty: r.qty, base: r.base, price: r.price,
-      ret: r.ret, gross: r.gross, cost: r.cost, net: r.net,
-    });
+    const t = recordShortSale(r, at);
+    if (t) done.push(t); else skipped.push(store.meta(r.code).name);
   }
-  // 전량 매도했으므로 그 종목은 더 이상 들고 있지 않다. 남겨 두면 다음 갱신에
-  // 같은 신호가 또 난다 — 판 것을 판 것으로 처리한다.
-  const sold = new Set(acts.map((r) => r.code));
-  state.short.holdings = state.short.holdings.filter((h) => !sold.has(h.code));
-  saveState();
-  renderShort();
-  renderShortLog();
-
-  const net = acts.reduce((a, r) => a + r.net, 0);
-  $('shortNote').textContent =
-    `${acts.length}건을 원장에 기록했습니다 (순손익 ${net >= 0 ? '+' : ''}${won(net)}원). `
-    + '전량 매도라 목록에서 뺐습니다 — 🧾 관심종목 매매기록 탭에서 볼 수 있습니다.';
-  setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
+  if (!done.length) {
+    $('shortNote').textContent = '기록할 수 있는 줄이 없습니다 — 수량·단가를 확인하세요.';
+    setTimeout(() => { $('shortNote').textContent = ''; }, 4000);
+    return;
+  }
+  afterShortRecord(done, skipped);
 }
 
 function renderShortLog() {
@@ -3227,6 +3357,10 @@ function setupShort() {
   }
 
   $('shortApply').addEventListener('click', applyShortOrders);
+  $('shortOrderTable').addEventListener('click', (e) => {
+    const b = e.target.closest('.so-apply');
+    if (b && !b.disabled) applyShortOrder(b.dataset.c);
+  });
 
   $('shortCopy').addEventListener('click', async () => {
     try {

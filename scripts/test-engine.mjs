@@ -7,7 +7,7 @@
 
 import {
   runBacktest, runComparison, computeOrders, alignSeries, driftSeverity, driftLabel,
-  computeShortOrders, DEFAULT_SHORT_RULE,
+  computeShortOrders, shortSell, DEFAULT_SHORT_RULE,
   normalizeWeights, checkBands, DEFAULT_COSTS,
   estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
   accrueCashInterest,
@@ -619,6 +619,23 @@ console.log('\n[초단기] 기준단가 대비 +20% 익절 · −10% 손절, 둘
   // 음수·문자열 같은 이상한 입력은 0 으로 본다 — 던지지 않는다
   const weird = computeShortOrders({ holdings: [{ code: 'A', shares: '3', base: '10000' }], prices: { A: 13000 }, takePct: '20', stopPct: -5 });
   ok('문자열 숫자도 받는다 · 음수 손절선은 꺼진 것으로', weird.rows[0].qty === 3 && weird.rows[0].signal === 'take');
+}
+
+console.log('\n[초단기 기록] 수량·단가를 고쳐 적어도 지시서와 같은 식');
+{
+  const res = computeShortOrders({ holdings: [{ code: 'A', shares: 10, base: 10000 }], prices: { A: 12500 } });
+  const r = res.rows[0];
+  const same = shortSell({ base: 10000, price: 12500, qty: 10 });
+  ok('고치지 않으면 지시서 줄과 똑같다', same.amount === r.amount && near(same.cost, r.cost) && same.gross === r.gross && near(same.net, r.net) && near(same.ret, r.ret),
+    JSON.stringify({ same, r: { a: r.amount, c: r.cost, g: r.gross, n: r.net } }));
+  // 4주만, 실제 체결가 12,400원에 — 비용은 매도 금액 × (수수료 0.012% + 세금 0.20% + 슬리피지 0.05%)
+  const part = shortSell({ base: 10000, price: 12400, qty: 4 });
+  ok('일부·다른 단가 — 금액 49,600 · 손익 +9,600', part.qty === 4 && part.amount === 49600 && part.gross === 9600, JSON.stringify(part));
+  ok('비용 = 49,600 × 0.2620% · 순손익 = 손익 − 비용', near(part.cost, 49600 * 0.00262) && near(part.net, 9600 - 49600 * 0.00262), `${part.cost} ${part.net}`);
+  ok('수익률은 고친 단가 기준 +24%', near(part.ret, 0.24), String(part.ret));
+  ok('수량 0 이면 비용·손익도 0', shortSell({ base: 10000, price: 12400, qty: 0 }).cost === 0 && shortSell({ base: 10000, price: 12400, qty: 0 }).gross === 0);
+  ok('소수 수량은 내린다 · 문자열도 받는다', shortSell({ base: '10000', price: '11000', qty: '3.9' }).qty === 3);
+  ok('기준단가가 없으면 수익률은 null', shortSell({ base: 0, price: 11000, qty: 1 }).ret === null);
 }
 
 /* ───────────────── 결과 ───────────────── */
