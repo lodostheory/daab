@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 import { parseUsQuotes, parseUsSearch } from '../usstock.js';
+import { shortSell } from '../dokkaebi/engine.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'dokkaebi');
@@ -294,7 +295,7 @@ console.log('\n[13] 관심종목 — ETF 담기');
     // 주문 지시서의 반영 버튼 — 이름은 '✅ 매매기록 반영', 옆 버튼들처럼 흰 바탕(파랑 음영 없음)
     const ap = await page.$eval('#shortApply', (b) => ({ t: b.textContent.trim(), primary: b.classList.contains('primary'),
       bg: getComputedStyle(b).backgroundColor, same: getComputedStyle(b).backgroundColor === getComputedStyle(document.getElementById('shortCopy')).backgroundColor }));
-    ok(ap.t === '✅ 매매기록 반영' && !ap.primary && ap.bg === 'rgb(255, 255, 255)' && ap.same, `반영 버튼 이름·색 (${ap.t} · ${ap.bg})`);
+    ok(ap.t === '✅ 전체 매매기록 반영' && !ap.primary && ap.bg === 'rgb(255, 255, 255)' && ap.same, `반영 버튼 이름·색 (${ap.t} · ${ap.bg})`);
     const portOpts = await page.$$eval('#stockList option', (os) => os.map((o) => o.value));
     ok(!portOpts.includes('TIGER 미국S&P500 (360750)') && !portOpts.includes('SOL AI반도체TOP2플러스 (0167A0)'), `① 포트폴리오 목록에는 ETF 를 넣지 않는다 (${portOpts.length}개)`);
     ok(/ETF/.test(await page.getAttribute('#shortPick', 'placeholder')), '입력칸 안내에 ETF');
@@ -506,6 +507,95 @@ console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검�
     await page.click('[data-tab="us"]');
     await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
     await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us.png'), fullPage: false });
+    await ctx.close();
+  }
+}
+
+console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단가 고쳐 넣기');
+{
+  // 삼성전자 기준 80,000 → 100,000 (+25% 익절) · SK하이닉스 기준 250,000 → 200,000 (−20% 손절)
+  const seed = (page) => page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
+      short: { holdings: [{ code: '005930', shares: 10, base: 80000 }, { code: '000660', shares: 5, base: 250000 }], rule: { takePct: 20, stopPct: 10 } },
+      shortLog: [] }));
+  });
+  const PX = { '005930': { price: 100000, change: 0, ratio: 0 }, '000660': { price: 200000, change: 0, ratio: 0 } };
+  const { page, ctx, errs } = await open({ time: Date.parse('2026-12-22T10:00:00+09:00'), routes: seed,
+    price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])) });
+  const orow = (c) => page.$eval(`#shortOrderTable tr[data-c="${c}"]`, (tr) => ({
+    qty: tr.querySelector('.so-qty').value, px: tr.querySelector('.so-px').value,
+    hold: tr.children[2].textContent.replace(/\s+/g, ' ').trim(), now: tr.querySelector('.so-now').textContent,
+    amt: tr.querySelector('.so-amt').textContent, ret: tr.querySelector('.so-ret').textContent,
+    dis: tr.querySelector('.so-apply').disabled, err: tr.querySelector('.so-err').textContent,
+    btn: tr.querySelector('.so-apply').textContent.trim() })).catch(() => null);
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('dokkaebi.state.v1')));
+  const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
+  await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
+
+  let a = await orow('005930'), b = await orow('000660');
+  ok(a && b && a.qty === '10' && a.px === '100,000' && b.qty === '5' && b.px === '200,000', `처음에는 보유 전량 · 현재가 (${a && a.qty}/${a && a.px} · ${b && b.qty}/${b && b.px})`);
+  ok(a.btn === '✅ 매매기록 반영' && /보유 10주/.test(a.hold) && a.amt === '1,000,000' && a.ret === '+25.00%', `줄마다 반영 버튼 (${a.btn} · ${a.hold} · ${a.amt} · ${a.ret})`);
+
+  // 4주만, 101,000원에 팔았다
+  await typeIn('#shortOrderTable .so-qty[data-c="005930"]', '4');
+  await typeIn('#shortOrderTable .so-px[data-c="005930"]', '101000');
+  a = await orow('005930');
+  ok(a.qty === '4' && a.px === '101,000' && a.amt === '404,000' && a.ret === '+26.25%', `고친 값으로 금액·수익률을 다시 센다 (${a.amt} · ${a.ret})`);
+  ok(a.now === '현재가 100,000', `고친 단가 밑에 지금 현재가 (${a.now})`);
+  const sum = await page.$eval('#shortSummary', (n) => n.textContent.replace(/\s+/g, ' '));
+  ok(/매도 금액\s*140만원/.test(sum) && /1종목 일부 · 1종목 전량/.test(sum), `요약도 고친 값으로 — 404,000 + 1,000,000 (${sum.slice(0, 120)})`);
+  await (await page.$('#shortOrderCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-order.png') });
+
+  // 보유보다 많이는 못 판다
+  await typeIn('#shortOrderTable .so-qty[data-c="005930"]', '11');
+  a = await orow('005930');
+  ok(a.dis && /보유 10주보다 많이/.test(a.err), `보유보다 많으면 버튼이 잠긴다 (${a.err})`);
+  await typeIn('#shortOrderTable .so-qty[data-c="005930"]', '4');
+  ok(!(await orow('005930')).dis, '바로잡으면 다시 풀린다');
+
+  // 1분 뒤 시세가 다시 들어와도(표를 다시 그려도) 고친 값은 남는다
+  await page.locator('#shortTake').focus();
+  PX['005930'].price = 100500;
+  await page.clock.runFor(61 * 1000); await page.waitForTimeout(400);
+  a = await orow('005930');
+  ok(a.qty === '4' && a.px === '101,000' && a.now === '현재가 100,500', `시세가 바뀌어도 고친 값은 그대로 (${a.qty}/${a.px} · ${a.now})`);
+
+  // 삼성전자 줄만 기록 — 4주 · 101,000원. 6주는 남는다
+  await page.click('#shortOrderTable .so-apply[data-c="005930"]');
+  await page.waitForTimeout(300);
+  let st = await saved();
+  const want = shortSell({ base: 80000, price: 101000, qty: 4 });
+  const L = st.shortLog;
+  ok(L.length === 1 && L[0].code === '005930' && L[0].qty === 4 && L[0].price === 101000 && L[0].signal === 'take' && Math.abs(L[0].net - want.net) < 1e-6,
+    `그 줄만 고친 값으로 기록 (${L.length}건 · ${L[0] && L[0].qty}주 @${L[0] && L[0].price} · 순손익 ${L[0] && Math.round(L[0].net)})`);
+  const h = st.short.holdings.find((x) => x.code === '005930');
+  ok(h && h.shares === 6 && h.base === 80000 && st.short.holdings.length === 2, `일부만 팔면 남은 6주로 · 기준단가 그대로 (${h && h.shares}주 · ${h && h.base})`);
+  a = await orow('005930'); b = await orow('000660');
+  ok(a && a.qty === '6' && /보유 6주/.test(a.hold) && a.px === '100,500' && b && b.qty === '5', `남은 6주가 지시서에 · 단가는 다시 현재가 (${a && a.qty} · ${a && a.px})`);
+  ok(/1건을 매매기록에 적었습니다/.test(await page.textContent('#shortNote')) && /일부 매도 1종목/.test(await page.textContent('#shortNote')), '무엇을 했는지 알린다');
+  ok(await page.$eval('#shortList, #shortTable', () => true) && (await page.$$eval('#shortTable tbody tr[data-c]', (t) => t.length)) === 2, '관심종목 목록에는 둘 다 남아 있다');
+
+  // 전체 반영 — 하이닉스 단가만 199,000 으로 고치고
+  await typeIn('#shortOrderTable .so-px[data-c="000660"]', '199000');
+  await page.click('#shortApply'); await page.waitForTimeout(300);
+  st = await saved();
+  ok(st.shortLog.length === 3 && st.short.holdings.length === 0, `전체 반영은 남은 줄을 모두 · 전량이면 목록에서 뺀다 (${st.shortLog.length}건 · 남은 ${st.short.holdings.length}종목)`);
+  const hx = st.shortLog.find((x) => x.code === '000660');
+  ok(hx && hx.qty === 5 && hx.price === 199000 && hx.signal === 'stop', `전체 반영도 줄마다 고친 값 (${hx && hx.qty}주 @${hx && hx.price})`);
+  await page.click('[data-tab="shortlog"]');
+  ok((await page.$$eval('#shortLogTable tbody tr', (t) => t.length)) === 3, '매매기록 탭에 세 줄');
+  ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+  await ctx.close();
+  // 폰 폭 — 표는 제 칸 안에서만 밀리고 페이지는 밀리지 않는다
+  {
+    const { page, ctx } = await open({ width: 390, height: 844, mobile: true, time: Date.parse('2026-12-22T10:00:00+09:00'), routes: seed,
+      price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])) });
+    await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
+    const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
+    await (await page.$('#shortOrderCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-order-phone.png') });
     await ctx.close();
   }
 }

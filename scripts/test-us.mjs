@@ -49,6 +49,22 @@ console.log('\n[2] 실시간 원문 — 엔비디아 (2026-12-18 16:17 KST, 데�
   ok('시간외 갈래 이름', sessionName('PRE_MARKET') === '프리마켓' && sessionName('AFTER_MARKET') === '애프터마켓' && sessionName('OVERNIGHT') === '데이마켓' && sessionName('NEW_THING') === '시간외');
 }
 
+console.log('\n[2-2] 실시간 원문 — 엔비디아 프리마켓 (2026-12-18 18:41 KST)');
+{
+  const q = parseUsQuotes(fixture('naver-worldstock-NVDA.O-premarket.json'))['NVDA.O'];
+  ok('PRE_MARKET → 프리마켓 · 거래 중', q.over && q.over.session === 'PRE_MARKET' && q.over.sessionName === '프리마켓' && q.over.open === true);
+  ok('프리마켓 136.24 · 정규장 종가 대비 −1.53 · −1.11%', q.over.price === 136.24 && q.over.change === -1.53 && q.over.ratio === -1.11, `${q.over.price} ${q.over.change} ${q.over.ratio}`);
+  ok('정규장은 전날 종가 그대로', q.price === 137.77 && q.marketStatus === 'CLOSE');
+}
+
+console.log('\n[2-3] 실시간 원문 — 엔비디아 애프터마켓 (2026-12-19 07:11 KST)');
+{
+  const q = parseUsQuotes(fixture('naver-worldstock-NVDA.O-aftermarket.json'))['NVDA.O'];
+  ok('AFTER_MARKET → 애프터마켓 · 거래 중', q.over && q.over.session === 'AFTER_MARKET' && q.over.sessionName === '애프터마켓' && q.over.open === true);
+  ok('애프터마켓 140.84 · 정규장 종가 대비 −0.38 · −0.27%', q.over.price === 140.84 && q.over.change === -0.38 && q.over.ratio === -0.27, `${q.over.price} ${q.over.change} ${q.over.ratio}`);
+  ok('정규장은 막 끝난 12-18 장의 종가 141.22 · +2.50%', q.price === 141.22 && q.ratio === 2.5 && q.marketStatus === 'CLOSE' && q.at === '2026-12-18T16:00:00-05:00', `${q.price} ${q.ratio} ${q.at}`);
+}
+
 console.log('\n[3] 자동완성 — 미국 종목만');
 {
   const n = parseUsSearch(fixture('naver-ac-NVDA.json'));

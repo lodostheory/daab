@@ -37,5 +37,7 @@
 | 파일 | 무엇 | 언제·어디서 |
 |---|---|---|
 | `naver-worldstock-NVDA.O.json` | 엔비디아 실시간 (`polling.finance.naver.com/api/realtime/worldstock/stock/NVDA.O`) — 정규장 종가와 데이마켓(OVERNIGHT) 거래 중인 시간외 값 | 2026-12-18 16:17 KST, 러너의 임시 진단 워크플로(`probe-us.yml`, 받은 뒤 지움) 로그 원문 |
+| `naver-worldstock-NVDA.O-premarket.json` | 같은 곳, 프리마켓(`PRE_MARKET`) 거래 중 | 2026-12-18 18:41 KST, 배포 뒤 러너 로그 원문 |
+| `naver-worldstock-NVDA.O-aftermarket.json` | 같은 곳, 애프터마켓(`AFTER_MARKET`) 거래 중 · 정규장은 막 끝난 12-18 장 종가 | 2026-12-19 07:11 KST, 배포 뒤 러너 로그 원문 |
 | `naver-ac-NVDA.json` | 네이버 증권 자동완성 `ac.stock.naver.com/ac?q=NVDA` | 같은 때, 원문 그대로 |
 | `naver-ac-berkshire.json` | 같은 곳 `q=버크셔` — 코드가 `BRKb`·`BRKa`(소문자)·`BHLB.K` 로 온다 | 같은 날 16:21 KST, 원문 그대로 |

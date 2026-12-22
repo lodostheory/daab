@@ -533,6 +533,22 @@ export const DEFAULT_SHORT_RULE = { takePct: 20, stopPct: 10 };
  * @param {number} [o.stopPct=10]  손절선. 기준단가 대비 −stopPct% 이하이면 매도
  * @param {Object} [o.costs]       매도 비용(수수료·세금·슬리피지)
  */
+/**
+ * 관심종목 한 건의 매도 결과 — 수량·단가를 사람이 고쳐 넣어도(부분 매도, 실제 체결가)
+ * 같은 식으로 센다. 지시서(computeShortOrders)와 매매기록이 이 한 곳을 쓴다.
+ * gross 는 비용 전, net 은 비용까지 뺀 실현손익.
+ */
+export function shortSell({ base, price, qty, costs = DEFAULT_COSTS }) {
+  const q = Math.max(0, Math.floor(Number(qty) || 0));
+  const p = Number(price) || 0;
+  const b = Number(base) || 0;
+  const amount = q * p;
+  const sellF = (costs.sellBps + costs.taxBps) / 1e4 + costs.slippageBps / 1e4;
+  const cost = q > 0 ? amount * sellF : 0;
+  const gross = q > 0 ? (p - b) * q : 0;
+  return { qty: q, price: p, amount, cost, gross, net: gross - cost, ret: b > 0 && p > 0 ? p / b - 1 : null };
+}
+
 export function computeShortOrders(o) {
   const {
     holdings = [], prices = {},
@@ -541,8 +557,6 @@ export function computeShortOrders(o) {
   } = o;
   const take = Math.max(0, Number(takePct) || 0) / 100;
   const stop = Math.max(0, Number(stopPct) || 0) / 100;
-  const sellF = (costs.sellBps + costs.taxBps) / 1e4 + costs.slippageBps / 1e4;
-
   const rows = [];
   let total = 0, estCost = 0, breached = false;
   /*
@@ -572,14 +586,12 @@ export function computeShortOrders(o) {
     // 신호가 나도 주수가 0 이면 팔 것이 없다 — 판정은 남기고 주문만 비운다.
     const qty = signal && shares > 0 ? shares : 0;
     const side = qty > 0 ? 'sell' : 'hold';
-    const amount = qty * price;
     /*
      * 이 한 건의 매도에 드는 비용과, 그것까지 뺀 실현손익. 원장에 적히는 숫자라
-     * 화면이 따로 계산하지 않고 여기서 한 번만 낸다 — 두 곳에서 세면 언젠가
-     * 갈린다. gross 는 비용 전, net 은 비용까지 뺀 값이다.
+     * 화면이 따로 계산하지 않고 shortSell 한 곳에서 낸다 — 두 곳에서 세면 언젠가
+     * 갈린다. 사람이 수량·단가를 고쳐 기록할 때도 같은 함수를 쓴다.
      */
-    const cost = qty > 0 ? amount * sellF : 0;
-    const gross = qty > 0 ? (price - base) * qty : 0;
+    const { amount, cost, gross } = shortSell({ base, price, qty, costs });
     estCost += cost;
     if (qty > 0) breached = true;
 
