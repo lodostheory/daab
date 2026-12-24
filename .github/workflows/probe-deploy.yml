@@ -1,0 +1,19 @@
+name: 진단 — 배포 확인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-deploy.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - shell: bash {0}
+        run: |
+          B=https://dokkaebi.lodostheory.workers.dev
+          for i in $(seq 1 60); do
+            n=$(curl -s "$B/?t=$i" | grep -c '<th>매도금액</th>')
+            echo "try $i: $n"; [ "$n" -ge 1 ] && break; sleep 5
+          done
+          curl -s "$B/app.js?t=x" > a.js
+          echo "app.js so-again: $(grep -c 'so-again' a.js) · recorded: $(grep -c 'recorded' a.js) · drawShortTables: $(grep -c 'drawShortTables' a.js)"
