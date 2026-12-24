@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>2026학년도 겨울방학 교직원 출석부 - 다압초등학교</title>
+<title>2026학년도 겨울방학 교직원 출석부</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
@@ -32,7 +32,6 @@
     gap: 6px;
   }
   .doc-meta .period { font-weight: 600; }
-  .doc-meta .school { font-weight: 700; font-size: 15px; }
 
   /* ── 입력 영역 ── */
   .input-bar {
@@ -212,7 +211,6 @@
   </div>
   <div class="doc-meta">
     <span class="period">▣ 기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (출석 33일, 설 연휴 2. 8.·대체공휴일 2. 9. 제외) &nbsp;&nbsp;개학일: 3월 2일(화)</span>
-    <span class="school">다압초등학교</span>
   </div>
 
   <div class="cloud-status info" id="cloudStatus">클라우드에 연결하는 중…</div>
@@ -664,7 +662,7 @@ function buildWorkbook() {
   // 시트1: 출석부 (화면 표와 동일한 구조)
   const maxNames = Math.max(MIN_NAME_ROWS, ...DATES.map(d => namesOf(d.key).length));
   const s1 = [];
-  s1.push(["2026학년도 겨울방학 (다압초등학교)"]);
+  s1.push(["2026학년도 겨울방학"]);
   s1.push(["기간: 2027. 1. 11.(월) ~ 2027. 2. 27.(토) (출석 33일, 설 연휴 2. 8.·대체공휴일 2. 9. 제외)  개학일: 3월 2일(화)"]);
   s1.push(["월일", ...DATES.map(d => d.key)]);
   s1.push(["요일", ...DATES.map(d => d.dow)]);
