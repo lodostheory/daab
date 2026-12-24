@@ -1,0 +1,21 @@
+name: 진단 — 배포 확인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-deploy.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - shell: bash {0}
+        run: |
+          B=https://dokkaebi.lodostheory.workers.dev
+          for i in $(seq 1 60); do
+            n=$(curl -s "$B/?t=$i" | grep -c 'id="usHoldTable"')
+            echo "try $i: $n"; [ "$n" -ge 1 ] && break; sleep 4
+          done
+          curl -s "$B/?t=x" > p.html; curl -s "$B/app.js?t=x" > a.js; curl -s "$B/engine.js?t=x" > e.js
+          echo "PAGE KR $(grep -c '<th>전일 대비</th><th>수익률</th><th>당일 외국인(주)</th>' p.html) · US $(grep -c '<th>현재가(\$)</th><th>전일 대비</th><th>수익률</th>' p.html) · applyUsSell $(grep -c 'function applyUsSell' a.js) · usSell $(grep -c 'export function usSell' e.js)"
+          echo "FX $(curl -s "$B/api/fxgold" | python3 -c "import json,sys;r=[x for x in json.load(sys.stdin)['fx']['rows'] if x['pair']=='USD/KRW'][0];print(r['base'],r['at'],r['stale'])")"
+          echo "US $(curl -s "$B/api/us?codes=NVDA.O" | head -c 260)"
