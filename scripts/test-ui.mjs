@@ -16,10 +16,11 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
+import { parseIndices, parseWorldIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 import { parseUsQuotes, parseUsSearch } from '../usstock.js';
 import { shortSell } from '../dokkaebi/engine.js';
+import { parseBrokerTrades, parseInvestorTrend, pickForeign } from '../foreign.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'dokkaebi');
@@ -39,7 +40,8 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const IDX_RAW = JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures/naver-index-KOSPI-KOSDAQ.json'), 'utf8'));
-const IDX = { asOf: '2026-12-03T06:21:40Z', indices: parseIndices(IDX_RAW) };
+const WORLD = parseWorldIndices(JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures/naver-worldindex-IXIC-VNI.json'), 'utf8')));
+const IDX = { asOf: '2026-12-03T06:21:40Z', indices: [...parseIndices(IDX_RAW), ...WORLD] };
 const IDX_DOWN = (() => {
   const j = JSON.parse(JSON.stringify(IDX_RAW));
   j.datas[1].compareToPreviousPrice = { code: '5' };
@@ -173,9 +175,13 @@ console.log('\n[8] 머리글 — 코스피·코스닥이 제목과 로그인 사
   const { page, ctx, errs } = await open({ time: Date.parse('2026-12-03T13:00:00+09:00') });
   await page.waitForSelector('#mktIdx:not([hidden])', { timeout: 3000 });
   const pills = await page.$$eval('#mktIdx .ix', (xs) => xs.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(pills.length === 2, `두 개 (${pills.join(' / ')})`);
+  ok(pills.length === 4, `네 개 (${pills.join(' / ')})`);
   ok(pills[0] === '코스피5,493.76▲144.90 +2.71%', `코스피 (${pills[0]})`);
   ok(pills[1] === '코스닥753.97▲21.77 +2.97%', `코스닥 (${pills[1]})`);
+  ok(pills[2] === '나스닥25,028.96▲282.98 +1.14%마감', `나스닥 (${pills[2]})`);
+  ok(pills[3] === 'VN-Index1,605.590.00 0.00%개장 전', `VN-Index (${pills[3]})`);
+  const wt = await page.$$eval('#mktIdx .ix', (xs) => xs.slice(2).map((x) => x.title));
+  ok(wt[0] === '나스닥 · 한국 2026-12-24 07:15 기준 · 장 마감' && wt[1] === 'VN-Index · 한국 2026-12-24 10:48 기준 · 15분 지연 시세 · 개장 전', `짚으면 한국 시각·지연 (${wt.join(' / ')})`);
   const up = await page.$eval('#mktIdx .ix .c', (e) => e.className);
   ok(/\bup\b/.test(up), '오르면 up(빨강 계열)');
   const tip = await page.getAttribute('#mktIdx .ix', 'title');
@@ -220,6 +226,12 @@ console.log('\n[10] 장중에는 1분마다, 장 밖에서는 10분마다');
   await night.page.clock.runFor(10 * 60_000); await night.page.waitForTimeout(50);
   ok(night.hits.idx === 2, `10분 뒤에는 부른다 (${night.hits.idx})`);
   await night.ctx.close();
+
+  // 나스닥이 열려 있는 한국 밤
+  const us = await open({ time: Date.parse('2026-12-04T00:30:00+09:00'), idx: { indices: IDX.indices.map((x) => (x.code === '.IXIC' ? { ...x, marketStatus: 'OPEN' } : x)) } });
+  await us.page.clock.runFor(61_000); await us.page.waitForTimeout(50);
+  ok(us.hits.idx === 2, `미국 장중이면 밤에도 1분마다 (${us.hits.idx})`);
+  await us.ctx.close();
 }
 
 /* ─────────────────────────────────────────────────────────────── */
@@ -534,6 +546,17 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
 
+  // 보유 현황 — 수익률은 현재가 바로 옆, 전일 대비는 평가금액 뒤. 머리글과 칸이 같은 자리인가
+  const cols = await page.evaluate(() => {
+    const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent);
+    const tr = document.querySelector('#shortTable tbody tr[data-c="005930"]');
+    const at = (c) => [...tr.children].indexOf(tr.querySelector(c));
+    return { th: th.slice(3, 8), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
+  });
+  ok(cols.th.join() === '현재가(원),수익률,당일 외국인(주),평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
+    `보유 현황 칸 순서 (${cols.th.join(' · ')})`);
+  await (await page.$('#shortBody')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-hold.png') });
+
   let a = await orow('005930'), b = await orow('000660');
   ok(a && b && a.qty === '10' && a.px === '100,000' && b.qty === '5' && b.px === '200,000', `처음에는 보유 전량 · 현재가 (${a && a.qty}/${a && a.px} · ${b && b.qty}/${b && b.px})`);
   ok(a.btn === '✅ 매매기록 반영' && /보유 10주/.test(a.hold) && a.amt === '1,000,000' && a.ret === '+25.00%', `줄마다 반영 버튼 (${a.btn} · ${a.hold} · ${a.amt} · ${a.ret})`);
@@ -637,6 +660,72 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
     await (await page.$('#shortOrderCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-order-phone.png') });
+    await ctx.close();
+  }
+}
+
+console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매도');
+{
+  const fix = async (f) => JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8'));
+  const B = await fix('naver-broker-trades.json'), T = await fix('naver-investor-trend.json');
+  const item = (c) => pickForeign(parseBrokerTrades(B[c]), T[c] ? parseInvestorTrend(T[c]) : null, '2026-12-24');
+  const final = { ...parseInvestorTrend(T['005930']), date: '2026-12-24' };
+  let mode = 'open', hits = 0, asked = '';
+  const routes = async (page) => {
+    await page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
+      short: { holdings: [{ code: '005930', shares: 10, base: 170000 }, { code: '293490', shares: 5, base: 12000 }, { code: '069500', shares: 3, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] })));
+    await page.route(/\/api\/foreign\?/, (r) => {
+      hits++; asked = new URL(r.request().url()).searchParams.get('codes');
+      if (mode === 'fail') return r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' });
+      const items = { '005930': mode === 'evening' ? { today: { kind: 'final', ...final }, last: final } : item('005930'), '293490': item('293490'), '069500': item('069500') };
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, errors: {} }) });
+    });
+  };
+  const PX = { '005930': { price: 183700, change: 2900, ratio: 1.6 }, '293490': { price: 12500, change: -100, ratio: -0.8 }, '069500': { price: 81200, change: 415, ratio: 0.5 } };
+  const price = (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]]));
+  const cell = (page, c) => page.$eval(`#shortTable tr[data-c="${c}"] .v-fr`, (td) => ({ t: td.textContent.replace(/\s+/g, ' ').trim(), cls: (td.querySelector('b') || {}).className || '' }));
+  const wait = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#shortTable tr[data-c="005930"] .v-fr').textContent), re, { timeout: 5000 });
+  {
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price });
+    await wait(page, '추정');
+    let a = await cell(page, '005930'), b = await cell(page, '293490'), e = await cell(page, '069500');
+    ok(a.t === '추정−439,144매수 26,215 · 매도 465,359' && a.cls === 'neg', `장중 추정 — 순매도 (${a.t})`);
+    ok(b.t === '추정+3,044매수 12,372 · 매도 9,328' && b.cls === 'pos', `순매수면 + (${b.t})`);
+    ok(e.t === '집계 전12-23 확정 +333,094', `ETF 장중 — 어제 확정을 당일인 척하지 않는다 (${e.t})`);
+    ok(asked === '005930,293490,069500' && hits === 1, `한 번에 묻는다 (${asked} · ${hits}회)`);
+    const at = await page.evaluate(() => { const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent); const td = [...document.querySelector('#shortTable tr[data-c="005930"]').children]; const i = td.findIndex((x) => x.classList.contains('v-fr')); return [th[i - 1], th[i], th.length === td.length]; });
+    ok(at.join() === '수익률,당일 외국인(주),true', `수익률 바로 오른쪽 (${at.join()})`);
+    const wrap = await page.$eval('#shortTable', (t) => [t.scrollWidth, t.parentElement.clientWidth]);
+    ok(wrap[0] <= wrap[1] + 1, `PC 폭에서 표가 옆으로 넘치지 않는다 (${wrap.join('/')})`);
+    await (await page.$('#shortBody .card')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-foreign.png') });
+    await page.clock.runFor(61 * 1000); await page.waitForTimeout(200);
+    ok(hits === 2, `장중에는 1분마다 (${hits}회)`);
+    mode = 'fail'; await page.clock.runFor(61 * 1000); await page.waitForTimeout(200);
+    a = await cell(page, '005930');
+    ok(/−439,144/.test(a.t), '한 번 실패해도 받아 둔 값은 남는다');
+    mode = 'evening'; await page.clock.runFor(61 * 1000); await wait(page, '확정');
+    a = await cell(page, '005930');
+    ok(a.t === '확정+918,557매수 4,197,189 · 매도 3,278,632' && a.cls === 'pos', `확정치가 오면 바뀐다 (${a.t})`);
+    const h = hits; await page.click('[data-tab="vol"]'); await page.clock.runFor(130 * 1000); await page.waitForTimeout(200);
+    ok(hits === h, '다른 탭에 있으면 묻지 않는다');
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  {
+    mode = 'evening';
+    const { page, ctx } = await open({ time: Date.parse('2026-12-25T11:00:00+09:00'), routes, price });
+    await wait(page, '확정');
+    const a = await cell(page, '005930');
+    ok(a.t.startsWith('12-24 확정+918,557'), `휴장일이면 날짜를 단다 (${a.t})`);
+    await ctx.close();
+  }
+  {
+    mode = 'fail';
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price, width: 390, height: 844, mobile: true });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]'); await page.waitForTimeout(300);
+    ok((await cell(page, '005930')).t === '-' && errs.length === 0, '못 받으면 지어내지 않고 -');
+    const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
     await ctx.close();
   }
 }

@@ -2261,9 +2261,10 @@ function shortRowHtml(h) {
       <td><input type="text" class="ss-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:88px"></td>
       <td><input type="text" class="sb-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:108px"></td>
       <td class="num v-px">-</td>
-      <td class="num dim v-day">-</td>
-      <td class="num v-val">-</td>
       <td class="num dim v-ret">-</td>
+      <td class="num v-fr"><span class="dim">-</span></td>
+      <td class="num v-val">-</td>
+      <td class="num dim v-day">-</td>
       <td class="l v-sig"><span class="dim">-</span></td>
       <td style="white-space:nowrap">
         <button class="btn sm reset" data-c="${h.code}" title="기준단가를 지금 현재가로 다시 맞춥니다">기준 재설정</button>
@@ -2326,7 +2327,74 @@ function refreshShortView() {
   if (!tb || !tb.children.length) return;
   syncShortInputs(tb);
   refreshShortCells();
+  loadForeign();
   drawTrendIfVisible('strend');
+}
+
+/* ── 당일 외국인 매수·매도 ── */
+/*
+ * 워커의 /api/foreign (foreign.js). 장중에는 외국계 창구 추정, 저녁에 거래소 확정치다.
+ * 저장하지 않는다 — 날이 바뀌면 뜻을 잃는 값이라, 저장분을 되살리면 어제 것을 오늘인 양
+ * 보이게 된다. 관심종목 탭이 보일 때만, 1분에 한 번까지만 받는다.
+ */
+const FOREIGN_TTL_MS = 55 * 1000;
+const FOREIGN_CHUNK = 20;            // 워커가 한 번에 받는 종목 수
+const foreignBy = {};                // code → { today, last } | { error }
+const foreignAt = {};                // code → 마지막으로 물어본 때(ms). 실패해도 적어 되풀이를 막는다
+
+async function loadForeign() {
+  if (document.hidden || $('tab-short').classList.contains('hide')) return;
+  const now = Date.now();
+  const need = shortCodes().filter((c) => !(now - foreignAt[c] < FOREIGN_TTL_MS));
+  if (!need.length) return;
+  for (const c of need) foreignAt[c] = now;
+  const chunks = [];
+  for (let i = 0; i < need.length; i += FOREIGN_CHUNK) chunks.push(need.slice(i, i + FOREIGN_CHUNK));
+  await Promise.all(chunks.map(async (codes) => {
+    let j = {}, why = '';
+    try {
+      const res = await fetch(`./api/foreign?codes=${codes.join(',')}`, { cache: 'no-cache' });
+      if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
+      j = await res.json();
+    } catch (e) { why = e.message; }
+    for (const c of codes) {
+      const it = j.items && j.items[c];
+      if (it) foreignBy[c] = it;
+      // 한 번 못 받았다고 받아 둔 값을 지우지는 않는다. 날짜가 함께 있어 묵으면 드러난다.
+      else if (!foreignBy[c]) foreignBy[c] = { error: why || (j.errors && j.errors[c]) || '자료 없음' };
+    }
+  }));
+  for (const tr of $('shortTable').querySelectorAll('tbody tr[data-c]')) {
+    fillForeignCell(tr.querySelector('.v-fr'), tr.dataset.c);
+  }
+}
+
+function fillForeignCell(td, code) {
+  if (!td) return;
+  const it = foreignBy[code];
+  const n = (v) => v.toLocaleString('ko-KR');
+  const md = (d) => d.slice(5);
+  const line = (r) => `매수 ${n(r.buy)} · 매도 ${n(r.sell)}`;
+  const net = (r) => `${r.net > 0 ? '+' : r.net < 0 ? '−' : ''}${n(Math.abs(r.net))}`;
+  if (!it || it.error || (!it.today && !it.last)) {
+    td.innerHTML = '<span class="dim">-</span>';
+    td.title = it && it.error ? `외국인 매매를 받지 못했습니다 (${it.error})` : '';
+    return;
+  }
+  const r = it.today;
+  if (!r) {
+    // 당일 집계가 아직 없다(ETF 장중 등). 직전 확정치는 날짜를 달아 작게만.
+    td.innerHTML = `<span class="dim">집계 전</span><span class="fx-sub dim">${md(it.last.date)} 확정 ${net(it.last)}</span>`;
+    td.title = `당일 집계가 아직 없습니다. ${it.last.date} 확정: ${line(it.last)}`;
+    return;
+  }
+  const est = r.kind === 'estimate';
+  const old = r.date !== kstDate();     // 휴장일·개장 전이면 지난 거래일 값이다
+  td.innerHTML = `<span class="fr-tag">${old ? md(r.date) + ' ' : ''}${est ? '추정' : '확정'}</span>`
+    + `<b class="${r.net > 0 ? 'pos' : r.net < 0 ? 'neg' : 'dim'}">${net(r)}</b><span class="fx-sub dim">${line(r)}</span>`;
+  td.title = est
+    ? `${r.date} 거래원 상위의 외국계 증권사 창구를 더한 추정치`
+    : `${r.date} 거래소 집계 확정치`;
 }
 
 async function renderShort() {
@@ -2369,6 +2437,7 @@ async function renderShort() {
   if (filled) saveState();
 
   drawShortTables();
+  loadForeign();
   renderTrendCard('strend');
 }
 
@@ -2394,6 +2463,7 @@ function refreshShortCells() {
     const row = res.rows.find((r) => r.code === tr.dataset.c);
     if (!row) continue;
     fillDayCell(tr.querySelector('.v-day'), tr.dataset.c);
+    fillForeignCell(tr.querySelector('.v-fr'), tr.dataset.c);
     tr.querySelector('.v-val').textContent = won(row.value);
 
     const ret = tr.querySelector('.v-ret');
@@ -2791,10 +2861,14 @@ function renderIndices(list) {
     const chg = x.change === null ? '' : `${arrow}${f2(Math.abs(x.change))}`;
     const pctTxt = x.ratio === null ? '' : ` ${x.ratio > 0 ? '+' : ''}${x.ratio.toFixed(2)}%`;
     const closed = x.marketStatus && x.marketStatus !== 'OPEN';
-    const at = x.at ? String(x.at).slice(0, 16).replace('T', ' ') : '';
-    return `<span class="ix" title="${x.name} · ${at} 기준${closed ? ' · 장 마감' : ''}">`
+    const pre = x.marketStatus === 'PREOPEN';
+    // 나라마다 현지 시각으로 온다 — 모두 한국 시각으로 바꿔 적는다
+    const ms = Date.parse(x.at || '');
+    const at = Number.isFinite(ms) ? `한국 ${new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} 기준` : '';
+    const tip = [x.name, at, x.delay ? `${x.delay}분 지연 시세` : '', pre ? '개장 전' : closed ? '장 마감' : ''].filter(Boolean).join(' · ');
+    return `<span class="ix" title="${tip}">`
       + `<span class="r1"><span class="n">${x.name}</span><span class="p">${f2(x.price)}</span></span>`
-      + `<span class="c ${cls}">${chg}${pctTxt}${closed ? '<span class="s">마감</span>' : ''}</span></span>`;
+      + `<span class="c ${cls}">${chg}${pctTxt}${closed ? `<span class="s">${pre ? '개장 전' : '마감'}</span>` : ''}</span></span>`;
   }).join('');
   box.hidden = false;
 }
@@ -2802,14 +2876,17 @@ function renderIndices(list) {
 async function loadIndices() {
   clearTimeout(idxTimer);
   if (document.hidden) return;   // 다시 보일 때 visibilitychange 가 부른다
+  let worldOpen = false;         // 나스닥은 한국 밤에 열린다 — 그때도 1분마다
   try {
     const res = await fetch('./api/index', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
-    renderIndices((await res.json()).indices);
+    const list = (await res.json()).indices || [];
+    worldOpen = list.some((x) => x.world && x.marketStatus === 'OPEN');
+    renderIndices(list);
   } catch (e) {
     renderIndices(null);
   } finally {
-    idxTimer = setTimeout(loadIndices, shouldPoll() ? 60 * 1000 : 10 * 60 * 1000);
+    idxTimer = setTimeout(loadIndices, shouldPoll() || worldOpen ? 60 * 1000 : 10 * 60 * 1000);
   }
 }
 
@@ -3385,6 +3462,9 @@ function setupShortLog() {
 
 /** 초단기 탭의 입력·버튼을 잇는다. init 에서 한 번 부른다. */
 function setupShort() {
+  // 장 밖에는 시세 갱신이 멈춘다. 저녁에 확정치로 바뀌는 것을 보려면 따로 물어야 한다.
+  setInterval(loadForeign, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', () => { loadForeign(); });
   $('shortAdd').addEventListener('click', () => {
     const code = resolveInput($('shortPick').value, { etf: true });
     if (!code) { alert('종목·ETF 를 찾을 수 없습니다. 목록에서 고르거나 6자리 코드를 입력하세요.'); return; }

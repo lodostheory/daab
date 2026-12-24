@@ -19,6 +19,7 @@
  */
 
 import { fetchFx, fetchGold, fetchGoldHistory } from './fxgold.js';
+import { fetchForeign, FOREIGN_MAX_CODES } from './foreign.js';
 import { normalizeUsCodes, fetchUsQuotes, fetchUsSearch, US_MAX_CODES } from './usstock.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
@@ -164,13 +165,61 @@ export function parseIndices(json) {
   return out;
 }
 
+/**
+ * 해외 지수 — 나스닥 종합과 VN-Index(호치민). 같은 폴링 서비스의 해외 주소다.
+ *
+ *   GET https://polling.finance.naver.com/api/realtime/worldstock/index/.IXIC,.VNI
+ *
+ * 실제 응답: scripts/fixtures/naver-worldindex-IXIC-VNI.json (2026-12-24 11:03 KST).
+ * 국내와 달리 itemCode 가 없고 reutersCode·indexName 으로 온다. 등락에 부호가 없고 방향을
+ * code 로만 아는 것은 같다. VN-Index 는 15분 지연이고, 개장 전(PREOPEN)에는 등락이 0 이다.
+ */
+export const WORLD_INDICES = [
+  { code: '.IXIC', name: '나스닥' },
+  { code: '.VNI', name: 'VN-Index' },
+];
+
+export function parseWorldIndices(json) {
+  const out = [];
+  const list = json && Array.isArray(json.datas) ? json.datas : [];
+  for (const { code, name } of WORLD_INDICES) {
+    const r = list.find((x) => x && x.reutersCode === code);
+    if (!r) continue;
+    const price = numOf(r.closePriceRaw, r.closePrice);
+    if (!(price > 0)) continue;
+    const sign = FALLING.has(String(r.compareToPreviousPrice && r.compareToPreviousPrice.code)) ? -1 : 1;
+    const change = numOf(r.compareToPreviousClosePriceRaw, r.compareToPreviousClosePrice);
+    const ratio = numOf(r.fluctuationsRatioRaw, r.fluctuationsRatio);
+    out.push({
+      code, name, price, world: true,
+      change: Number.isFinite(change) ? sign * Math.abs(change) : null,
+      ratio: Number.isFinite(ratio) ? sign * Math.abs(ratio) : null,
+      marketStatus: r.marketStatus || null,          // OPEN · CLOSE · PREOPEN …
+      delay: Number(r.stockExchangeType && r.stockExchangeType.delayTime) || 0,   // 분
+      at: r.localTradedAt || null,                   // 현지 시각(오프셋 붙음)
+    });
+  }
+  return out;
+}
+
+/** 국내와 해외를 따로 받는다. 한쪽이 막혀도 다른 쪽은 보여 준다. */
 export async function fetchIndices(f = fetch) {
-  const res = await f(`https://polling.finance.naver.com/api/realtime/domestic/index/${INDEX_CODES.join(',')}`, {
-    headers: { 'User-Agent': UA, Referer: 'https://finance.naver.com/' },
-  });
-  if (!res.ok) throw new Error('지수 HTTP ' + res.status);
-  const indices = parseIndices(await res.json());
-  if (!indices.length) throw new Error('지수 응답에서 코스피·코스닥을 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)');
+  const get = async (path, parse) => {
+    const res = await f(`https://polling.finance.naver.com/api/realtime/${path}`, {
+      headers: { 'User-Agent': UA, Referer: 'https://finance.naver.com/' },
+    });
+    if (!res.ok) throw new Error('지수 HTTP ' + res.status);
+    return parse(await res.json());
+  };
+  const [home, world] = await Promise.allSettled([
+    get(`domestic/index/${INDEX_CODES.join(',')}`, parseIndices),
+    get(`worldstock/index/${WORLD_INDICES.map((x) => x.code).join(',')}`, parseWorldIndices),
+  ]);
+  const indices = [home, world].flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  if (!indices.length) {
+    const bad = [home, world].find((r) => r.status === 'rejected');
+    throw bad ? bad.reason : new Error('지수 응답에서 값을 찾지 못했습니다 (형태가 바뀌었을 수 있습니다)');
+  }
   return indices;
 }
 
@@ -421,6 +470,22 @@ export default {
       } catch (e) {
         return json({ error: '종목 검색 실패', detail: String(e.message || e) }, 502);
       }
+    }
+
+    // 당일 외국인 매수·매도·순매수 — 장중 추정, 저녁에 확정 (foreign.js)
+    if (url.pathname === '/api/foreign') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const codes = normalizeCodes(url.searchParams.get('codes')).slice(0, FOREIGN_MAX_CODES);
+      if (!codes.length) return json({ error: 'codes 파라미터에 6자리 종목코드를 넣으세요' }, 400);
+      const key = new Request(`${url.origin}/api/foreign?codes=${codes.join(',')}`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      const { items, errors } = await fetchForeign(codes, withTimeout(fetch, FXGOLD_TIMEOUT_MS));
+      if (!Object.keys(items).length) return json({ error: '외국인 매매 조회 실패', errors }, 502);
+      const res = json({ asOf: new Date().toISOString(), source: 'naver-stock', items, errors }, 200, 60);
+      ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
     }
 
     if (url.pathname === '/api/gold-history') {
