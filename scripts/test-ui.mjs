@@ -572,22 +572,69 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     `그 줄만 고친 값으로 기록 (${L.length}건 · ${L[0] && L[0].qty}주 @${L[0] && L[0].price} · 순손익 ${L[0] && Math.round(L[0].net)})`);
   const h = st.short.holdings.find((x) => x.code === '005930');
   ok(h && h.shares === 6 && h.base === 80000 && st.short.holdings.length === 2, `일부만 팔면 남은 6주로 · 기준단가 그대로 (${h && h.shares}주 · ${h && h.base})`);
-  a = await orow('005930'); b = await orow('000660');
-  ok(a && a.qty === '6' && /보유 6주/.test(a.hold) && a.px === '100,500' && b && b.qty === '5', `남은 6주가 지시서에 · 단가는 다시 현재가 (${a && a.qty} · ${a && a.px})`);
-  ok(/1건을 매매기록에 적었습니다/.test(await page.textContent('#shortNote')) && /일부 매도 1종목/.test(await page.textContent('#shortNote')), '무엇을 했는지 알린다');
+  // 기록한 줄은 일부 매도라도 지시서에서 사라진다 (남은 6주가 여전히 익절선 위여도)
+  const sheet = () => page.$$eval('#shortOrderTable tbody tr[data-c]', (t) => t.map((x) => x.dataset.c).join());
+  const status = async () => (await page.textContent('#shortStatus')).replace(/\s+/g, ' ');
+  ok(await sheet() === '000660' && /매도 신호 1종목/.test(await status()), `기록한 종목은 지시서·신호에서 빠진다 (${await sheet()})`);
+  ok(/일부 매도 기록함/.test(await page.textContent('#shortTable tr[data-c="005930"] .v-sig')), '관심종목 표에는 기록했다고 남는다');
+  await page.clock.runFor(61 * 1000); await page.waitForTimeout(400);
+  ok(await sheet() === '000660', '1분 뒤 시세가 다시 들어와도 안 보인다');
+  await page.reload({ waitUntil: 'load' }); await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
+  ok(await sheet() === '000660', '새로고침해도 안 보인다');
+  // 선 안으로 돌아왔다가 다시 닿으면 새 신호다
+  PX['005930'].price = 90000; await page.clock.runFor(61 * 1000); await page.waitForTimeout(400);
+  ok(await sheet() === '000660' && !/기록함/.test(await page.textContent('#shortTable tr[data-c="005930"] .v-sig')), '익절선 안으로 돌아오면 기록 표시가 풀린다');
+  PX['005930'].price = 100500; await page.clock.runFor(61 * 1000); await page.waitForTimeout(400);
+  a = await orow('005930');
+  ok(a && a.qty === '6' && /보유 6주/.test(a.hold) && a.px === '100,500', `다시 닿으면 새 신호로 나온다 — 남은 6주 (${a && a.qty} · ${a && a.px})`);
+  // 또 일부(1주)를 기록하고, 남은 것도 팔았다면 '지시서에 다시'
+  await typeIn('#shortOrderTable .so-qty[data-c="005930"]', '1');
+  await page.click('#shortOrderTable .so-apply[data-c="005930"]'); await page.waitForTimeout(300);
+  ok(await sheet() === '000660', '다시 일부를 기록해도 사라진다');
+  ok(/1건을 매매기록에 적었습니다/.test(await page.textContent('#shortNote')) && /지시서에서 뺐습니다/.test(await page.textContent('#shortNote')) && /일부 매도 1종목/.test(await page.textContent('#shortNote')), '무엇을 했는지 알린다');
   ok(await page.$eval('#shortList, #shortTable', () => true) && (await page.$$eval('#shortTable tbody tr[data-c]', (t) => t.length)) === 2, '관심종목 목록에는 둘 다 남아 있다');
+
+  await page.click('#shortTable .so-again[data-c="005930"]');
+  a = await orow('005930');
+  ok(a && a.qty === '5', `'지시서에 다시' 로 남은 5주를 올린다 (${a && a.qty})`);
 
   // 전체 반영 — 하이닉스 단가만 199,000 으로 고치고
   await typeIn('#shortOrderTable .so-px[data-c="000660"]', '199000');
   await page.click('#shortApply'); await page.waitForTimeout(300);
   st = await saved();
-  ok(st.shortLog.length === 3 && st.short.holdings.length === 0, `전체 반영은 남은 줄을 모두 · 전량이면 목록에서 뺀다 (${st.shortLog.length}건 · 남은 ${st.short.holdings.length}종목)`);
+  ok(st.shortLog.length === 4 && st.short.holdings.length === 0, `전체 반영은 남은 줄을 모두 · 전량이면 목록에서 뺀다 (${st.shortLog.length}건 · 남은 ${st.short.holdings.length}종목)`);
   const hx = st.shortLog.find((x) => x.code === '000660');
   ok(hx && hx.qty === 5 && hx.price === 199000 && hx.signal === 'stop', `전체 반영도 줄마다 고친 값 (${hx && hx.qty}주 @${hx && hx.price})`);
   await page.click('[data-tab="shortlog"]');
-  ok((await page.$$eval('#shortLogTable tbody tr', (t) => t.length)) === 3, '매매기록 탭에 세 줄');
+  ok((await page.$$eval('#shortLogTable tbody tr', (t) => t.length)) === 4, '매매기록 탭에 네 줄');
+  // 매매 후 평가금액 = 남은 주수 × 기록한 순간의 현재가(고친 체결가가 아니라). 위가 최근
+  const after = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => x.children[10].textContent.replace(/\s+/g, ' ').trim()));
+  ok(after[3] === '603,000남은 6주' && after[2] === '502,500남은 5주' && after[1] === '0전량 매도' && after[0] === '0전량 매도', `매매 후 평가금액 (${after.join(' | ')})`);
+  ok((await page.$$eval('#shortLogTable thead th', (t) => t.map((x) => x.textContent)))[10] === '매매 후 평가금액', '머리글과 칸이 맞는다');
+  await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-shortlog.png') });
+  // 예전 기록(남은 주수 없음)은 지어내지 않는다
+  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('dokkaebi.state.v1')); for (const r of s.shortLog) { delete r.left; delete r.leftValue; } localStorage.setItem('dokkaebi.state.v1', JSON.stringify(s)); });
+  await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(500);
+  await page.click('[data-tab="shortlog"]');
+  const old = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => x.children[10].textContent.trim()));
+  ok(old.length === 4 && old.every((x) => x === '-'), `예전 기록은 '-' (${old.join()})`);
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();
+  // 시세 파일이 없는 종목(ETF)의 일별 시세가 끝내 안 와도 기록한 줄은 곧바로 사라진다
+  {
+    PX['360750'] = { price: 24000, change: 0, ratio: 0 };
+    const { page, ctx } = await open({ time: Date.parse('2026-12-22T10:00:00+09:00'),
+      price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])),
+      routes: async (page) => page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
+        short: { holdings: [{ code: '360750', shares: 3, base: 10000 }, { code: '005930', shares: 10, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] }))) });
+    await page.waitForSelector('#shortOrderTable tr[data-c="005930"]', { timeout: 8000 });
+    await page.clock.runFor(61 * 1000); await page.waitForTimeout(300);
+    await page.route('**/api/history*', () => { /* 답하지 않는다 */ });
+    await page.click('#shortOrderTable .so-apply[data-c="005930"]');
+    const left = await page.$$eval('#shortOrderTable tbody tr[data-c]', (t) => t.map((x) => x.dataset.c).join());
+    ok(left === '360750', `시세를 기다리지 않고 바로 지운다 (${left})`);
+    await ctx.close();
+  }
   // 폰 폭 — 표는 제 칸 안에서만 밀리고 페이지는 밀리지 않는다
   {
     const { page, ctx } = await open({ width: 390, height: 844, mobile: true, time: Date.parse('2026-12-22T10:00:00+09:00'), routes: seed,
