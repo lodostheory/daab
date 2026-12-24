@@ -6,21 +6,16 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    timeout-minutes: 3
     steps:
       - shell: bash {0}
         run: |
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
           TZ=Asia/Seoul date
           S=https://stock.naver.com
-          g() { echo "=== $1"; curl -s -m 10 -A "$UA" -e "$S/" -w ' [HTTP %{http_code} %{size_download}B]' "$1" > o; head -c "${2:-900}" o; echo; tail -c 30 o; echo; }
-          g "$S/api/domestic/detail/005930/detail?codeType=KRX" 3000
-          echo "=== RAW"; for c in 005930 069500 0167A0; do echo "RAW $c $(curl -s -A "$UA" -e $S/ "$S/api/stockSecurity/investor-trend/v2/domestic/$c?exchangeType=krx&size=2")"; done
-          g "$S/api/stockSecurity/investor-trend/v2/domestic/005930?size=1" 1500
-          g "$S/api/stockSecurity/investor-trend/v2/domestic/005930?exchangeType=nxt&size=1" 900
+          for c in 005930 069500 0167A0 293490; do echo "RAW $c $(curl -s -A "$UA" -e $S/ -w ' [%{http_code}]' "$S/api/stockSecurity/items/v2/domestic/$c/broker-trades")"; done
+          for q in 'exchangeType=krx' 'exchangeType=all' 'size=5'; do echo "Q $q $(curl -s -A "$UA" -e $S/ -w ' [%{http_code}]' "$S/api/stockSecurity/items/v2/domestic/005930/broker-trades?$q" | head -c 1500)"; done
           mkdir -p /tmp/j && cd /tmp/j
-          for p in price investmentinfo; do curl -s -A "$UA" "$S/domestic/stock/005930/$p" | grep -oE '/_next/static/[^"\\ ]+\.js|https?://[^"\\ ]+/_next/static/[^"\\ ]+\.js' ; done | sort -u > l.txt; wc -l l.txt
-          sed "s#^/_next#$S/_next#" l.txt | xargs -P 12 -I{} sh -c 'curl -s -m 15 -A Mozilla/5.0 "{}" -o "$(echo {} | md5sum | cut -c1-12).js"'
-          ls | wc -l
-          echo "=== 문구"; grep -ohE '.{60}(외국계|거래원|잠정).{80}' *.js | sort -u | head -20
-          echo "=== 주소"; grep -ohE '["`/][A-Za-z0-9_/${}.-]*(rader|roker|nvestor|oreign|rovisional|ecuritiesFirm)[A-Za-z0-9_/${}.-]*' *.js | grep / | sort -u | head -80
+          curl -s -A "$UA" "$S/domestic/stock/005930/investmentinfo" | grep -oE '/_next/static/[^"\\ ]+\.js' | sort -u | sed "s#^#$S#" | xargs -P 12 -I{} sh -c 'curl -s -m 15 -A Mozilla/5.0 "{}" -o "$(echo {} | md5sum | cut -c1-12).js"'
+          echo "=== 코드"; grep -ohE '.{500}broker-trades.{700}' *.js | head -2
+          grep -ohE '.{160}(foreignEstimat|isForeign|foreignBroker|foreignSum).{160}' *.js | sort -u | head -6
