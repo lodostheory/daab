@@ -549,6 +549,23 @@ export function shortSell({ base, price, qty, costs = DEFAULT_COSTS }) {
   return { qty: q, price: p, amount, cost, gross, net: gross - cost, ret: b > 0 && p > 0 ? p / b - 1 : null };
 }
 
+/**
+ * 미국 주식 한 건의 매도 결과. 단가는 달러, 결과는 원화다 — 매매기록이 국내 종목과 한 원장이라
+ * 같은 돈으로 적어야 합계가 맞는다. 환율은 기록하는 순간의 것 하나를 매수·매도에 함께 쓴다
+ * (산 때의 환율은 묻지 않는다. 그래서 환차손익은 들어 있지 않다). 비용은 매도 수수료뿐이다 —
+ * 국내 증권거래세가 없고, 양도소득세는 1년치를 합쳐 따로 내는 세금이라 한 건에 매길 수 없다.
+ * 소수점 매매가 있으므로 수량을 내림하지 않는다.
+ */
+export function usSell({ base, price, qty, feePct = 0, fx }) {
+  const q = Math.max(0, Number(qty) || 0);
+  const p = Number(price) || 0, b = Number(base) || 0, r = Number(fx) || 0;
+  const usd = q * p;
+  const amount = usd * r;
+  const cost = amount * (Math.max(0, Number(feePct) || 0) / 100);
+  const gross = (p - b) * q * r;
+  return { qty: q, price: p, usd, amount, cost, gross, net: gross - cost, ret: b > 0 && p > 0 ? p / b - 1 : null };
+}
+
 export function computeShortOrders(o) {
   const {
     holdings = [], prices = {},

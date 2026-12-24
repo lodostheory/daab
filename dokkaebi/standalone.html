@@ -200,6 +200,34 @@
   }
   #shortTable .fr-tag{display:inline-block;font-size:10.5px;font-weight:650;color:var(--muted);
     background:#f2f4f7;border-radius:4px;padding:0 4px;margin-right:4px;vertical-align:1px}
+  /* 미국 주식 매도 기록 칸 — 표 밖에 두어 폰에서도 옆으로 밀지 않고 쓴다 */
+  .us-sell{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fafbfc}
+  .us-sell[hidden]{display:none}
+  .us-sell label{font-size:12px;font-weight:600;color:var(--muted);margin:0}
+  .us-sell label input{display:block;width:130px;margin-top:3px}
+  .us-sell .us-sell-btns{margin-top:19px;display:inline-flex;gap:6px}
+  .us-sell .us-sell-sum{font-size:13px;line-height:1.6;margin:8px 0 0}
+  #usFee{padding:5px 8px}
+  /* 폰 — 보유 현황도 줄을 카드처럼. 표 그대로면 수익률과 '매도 기록' 이 오른쪽 밖으로 밀린다 */
+  @media (max-width:520px){
+    #usHoldTable thead{display:none}
+    #usHoldTable tr[data-c]{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;padding:10px 2px;border-bottom:1px solid var(--line2)}
+    #usHoldTable tr[data-c] td{display:block;border:0;padding:0;text-align:left;white-space:normal}
+    #usHoldTable tr[data-c] td:nth-child(1){order:1;grid-column:1 / 3}
+    #usHoldTable tr[data-c] td:nth-child(8){order:2;text-align:right}
+    #usHoldTable tr[data-c] td:nth-child(n+2):nth-child(-n+7){order:3}
+    #usHoldTable tr[data-c] td:nth-child(9){order:4;grid-column:1 / -1;display:flex;gap:6px}
+    #usHoldTable tr[data-c] td:nth-child(9) .btn{flex:1}
+    #usHoldTable tr[data-c] td:nth-child(n+2):nth-child(-n+7)::before{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:2px}
+    #usHoldTable tr[data-c] td:nth-child(2)::before{content:'보유 주수'}
+    #usHoldTable tr[data-c] td:nth-child(3)::before{content:'기준단가($)'}
+    #usHoldTable tr[data-c] td:nth-child(4)::before{content:'현재가($)'}
+    #usHoldTable tr[data-c] td:nth-child(5)::before{content:'전일 대비'}
+    #usHoldTable tr[data-c] td:nth-child(6)::before{content:'수익률'}
+    #usHoldTable tr[data-c] td:nth-child(7)::before{content:'평가금액'}
+    #usHoldTable tr[data-c] td input{width:100% !important;box-sizing:border-box}
+    .us-sell .us-sell-btns{margin-top:4px}
+  }
   /* 미국 주식 — 지금 값(정규장이 열려 있으면 정규장, 아니면 시간외)에 '지금' 표시 */
   #usTable td{vertical-align:top}
   #usTable .us-now{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent);
@@ -502,7 +530,7 @@
         <div class="tbl-wrap">
           <table id="shortTable">
             <thead>
-              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>수익률</th><th>당일 외국인(주)</th><th>평가금액</th><th>전일 대비</th><th class="l">판정</th><th></th></tr>
+              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>전일 대비</th><th>수익률</th><th>당일 외국인(주)</th><th>평가금액</th><th class="l">판정</th><th></th></tr>
             </thead>
             <tbody></tbody>
           </table>
@@ -626,6 +654,8 @@
           증권거래세·농어촌특별세·수수료·슬리피지입니다. <b>순손익</b>은 비용까지 뺀 값으로,
           위의 누적 숫자는 모두 순손익 기준입니다.</p>
           <p><b>매도금액</b>은 <b>판 수량 × 매도단가</b>입니다(비용을 빼기 전).</p>
+          <p>🇺🇸 <b>미국 주식</b> 탭에서 남긴 기록도 여기 쌓입니다. 단가는 달러, 매도금액·손익·비용은 <b>기록한 순간의
+          환율</b>로 바꾼 원화입니다. 그 환율은 매도금액 아래에 적혀 있고, 나중에 환율이 변해도 바뀌지 않습니다.</p>
           <p class="pos">실제 체결가·수수료는 증권사마다 다릅니다. 여기 적히는 것은 <b>지시서의
           값으로 계산한 추정치</b>이지 계좌의 실현손익이 아닙니다.</p>
           <p><b>초기화</b>를 누르면 기록이 전부 지워집니다 — 되돌릴 수 없습니다.</p>
@@ -833,8 +863,51 @@
           </div>
           <p>미국 서머타임에 맞춰 한 시간씩 바뀝니다. 시간외 거래는 거래량이 적어 가격이 크게
           튈 수 있습니다. 이 탭을 열어 두면 30초마다 다시 받습니다.</p>
-          <p>종목은 이 기기(로그인했으면 계정)에 저장됩니다. 보기만 하는 탭이라 ⭐ 관심종목의
-          매도 신호·텔레그램 알림과는 이어져 있지 않습니다.</p>
+          <p>종목은 이 기기(로그인했으면 계정)에 저장됩니다. 텔레그램 알림과는 이어져
+          있지 않습니다.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="card hide" id="usHoldCard">
+      <h2>현재 보유 현황 <span class="dim" style="font-weight:400;font-size:12px">미국 주식 · 단가는 달러</span></h2>
+      <div class="tbl-wrap">
+        <table id="usHoldTable">
+          <thead>
+            <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가($)</th><th>현재가($)</th><th>전일 대비</th><th>수익률</th><th>평가금액</th><th class="l">판정</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="us-sell" id="usSellBox" hidden>
+        <b id="usSellName"></b>
+        <div class="row" style="margin-top:8px;align-items:flex-start;gap:12px">
+          <label>매도 수량<input type="text" id="usSellQty" class="num-in" inputmode="decimal" autocomplete="off"><span class="fx-sub dim" id="usSellHold"></span></label>
+          <label>매도 단가($)<input type="text" id="usSellPx" class="num-in" inputmode="decimal" autocomplete="off"><span class="fx-sub dim" id="usSellRef"></span></label>
+          <span class="us-sell-btns"><button class="btn sm" id="usSellApply" type="button">✅ 매매기록 반영</button>
+          <button class="btn ghost sm" id="usSellCancel" type="button">취소</button></span>
+        </div>
+        <p class="us-sell-sum" id="usSellSum"></p>
+        <p class="neg" style="font-size:12.5px;margin:4px 0 0" id="usSellErr"></p>
+      </div>
+      <p class="dim" style="font-size:12.5px;margin:8px 0 0" id="usSellNote" aria-live="polite"></p>
+      <div class="metrics" id="usHoldSummary" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:12px">
+        <label class="dim" style="font-size:12.5px;display:inline-flex;align-items:center;gap:6px;margin:0">매도 수수료
+          <input type="text" id="usFee" class="num-in" inputmode="decimal" autocomplete="off" style="width:64px"> %</label>
+      </div>
+      <details class="help" style="margin-top:10px">
+        <summary>이 표와 매도 기록을 읽는 법</summary>
+        <div class="body">
+          <p><b>현재가</b>는 지금 거래되는 쪽(정규장 또는 시간외)의 값입니다. <b>판정</b>은 ⭐ 관심종목에 적어 둔
+          익절선·손절선을 같이 씁니다. 소수점 주식도 넣을 수 있습니다.</p>
+          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 관심종목 매매기록</b>에
+          남길 수 있습니다. 매도 신호가 없어도 언제든 됩니다. 일부만 팔면 남은 주수로 줄고, 다 팔면 주수와
+          기준단가가 비워집니다. 시세를 계속 볼 수 있게 종목은 목록에 남습니다.</p>
+          <p><b>환율은 반영을 누르는 순간의 KEB하나은행 매매기준율</b>을 새로 받아 씁니다. 산 금액과 판 금액에 같은
+          환율을 쓰므로 <b>환율이 변해서 생긴 손익(환차손익)은 들어 있지 않습니다</b>. 환전 수수료도 빠져 있습니다.</p>
+          <p><b>비용</b>은 매도 수수료만입니다. 증권사마다 다르니 위에서 고치세요. 해외주식 <b>양도소득세</b>는 1년 손익을
+          합쳐 따로 신고하는 세금이라 넣지 않았습니다.</p>
         </div>
       </details>
     </div>
@@ -2620,6 +2693,23 @@ function shortSell({ base, price, qty, costs = DEFAULT_COSTS }) {
   const gross = q > 0 ? (p - b) * q : 0;
   return { qty: q, price: p, amount, cost, gross, net: gross - cost, ret: b > 0 && p > 0 ? p / b - 1 : null };
 }
+
+/**
+ * 미국 주식 한 건의 매도 결과. 단가는 달러, 결과는 원화다 — 매매기록이 국내 종목과 한 원장이라
+ * 같은 돈으로 적어야 합계가 맞는다. 환율은 기록하는 순간의 것 하나를 매수·매도에 함께 쓴다
+ * (산 때의 환율은 묻지 않는다. 그래서 환차손익은 들어 있지 않다). 비용은 매도 수수료뿐이다 —
+ * 국내 증권거래세가 없고, 양도소득세는 1년치를 합쳐 따로 내는 세금이라 한 건에 매길 수 없다.
+ * 소수점 매매가 있으므로 수량을 내림하지 않는다.
+ */
+function usSell({ base, price, qty, feePct = 0, fx }) {
+  const q = Math.max(0, Number(qty) || 0);
+  const p = Number(price) || 0, b = Number(base) || 0, r = Number(fx) || 0;
+  const usd = q * p;
+  const amount = usd * r;
+  const cost = amount * (Math.max(0, Number(feePct) || 0) / 100);
+  const gross = (p - b) * q * r;
+  return { qty: q, price: p, usd, amount, cost, gross, net: gross - cost, ret: b > 0 && p > 0 ? p / b - 1 : null };
+}
 function computeShortOrders(o) {
   const {
     holdings = [], prices = {},
@@ -4272,10 +4362,11 @@ const state = {
    */
   shortLog: [],
   /*
-   * 🇺🇸 미국 주식 탭에서 보는 종목. 보기만 한다 — 수량·기준가 없음.
+   * 🇺🇸 미국 주식 탭의 종목. shares(소수점 가능)·base(달러)는 보유할 때만 있다.
    * code 는 네이버(로이터) 코드라 대소문자가 뜻을 가진다(NVDA.O · KO · BRKb).
    */
   usStocks: [{ code: 'NVDA.O', name: '엔비디아' }],
+  usFeePct: 0.25,             // 미국 주식 매도 수수료(%) — 국내 증권사 온라인 기본 수수료가 대개 이 값
 };
 
 /** 마지막으로 주입된 상태 이후 사용자가 실제로 입력했는가 */
@@ -4356,7 +4447,8 @@ function worthSaving(st = state) {
 /** 🇺🇸 미국 주식 목록을 처음(엔비디아 하나)에서 바꿨는가 — 지운 것도 바꾼 것이다 */
 function usStocksChanged(st = state) {
   if (!Array.isArray(st.usStocks)) return false;
-  return st.usStocks.map((x) => x.code).join() !== DEFAULT_US_CODES;
+  return st.usStocks.map((x) => x.code).join() !== DEFAULT_US_CODES
+    || st.usStocks.some((x) => x.shares > 0 || x.base > 0);
 }
 
 /** 저장본의 미국 종목 목록을 믿을 만한 모양으로. 없으면(예전 저장본) 처음 목록. */
@@ -4366,7 +4458,8 @@ function cleanUsStocks(list, fallback) {
   for (const x of list) {
     const code = x && String(x.code || '');
     if (!US_CODE_RE.test(code) || out.some((y) => y.code === code)) continue;
-    out.push({ code, name: String((x && x.name) || code).slice(0, 80) });
+    const pos = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
+    out.push({ code, name: String((x && x.name) || code).slice(0, 80), shares: pos(x.shares), base: pos(x.base) });
     if (out.length >= US_MAX) break;
   }
   return out;
@@ -4455,6 +4548,7 @@ function syncPayload() {
     short: state.short,
     shortLog: state.shortLog,
     usStocks: state.usStocks,
+    usFeePct: state.usFeePct,
   };
 }
 
@@ -4503,6 +4597,7 @@ function replaceState(incoming = {}) {
     },
     shortLog: Array.isArray(incoming.shortLog) ? incoming.shortLog : [],
     usStocks: cleanUsStocks(incoming.usStocks, d.usStocks),
+    usFeePct: Number.isFinite(incoming.usFeePct) && incoming.usFeePct >= 0 ? incoming.usFeePct : d.usFeePct,
   });
   dropUnbackedShortPrices();
   /*
@@ -4554,6 +4649,8 @@ function describeState(st) {
   if (sn) parts.push(`관심종목 ${sn}종목`);
   const ln = (st.shortLog || []).length;
   if (ln) parts.push(`관심종목 매매기록 ${ln}줄`);
+  const un = (st.usStocks || []).filter((x) => x.shares > 0).length;
+  if (un) parts.push(`미국 주식 보유 ${un}종목`);
   return parts.join(' · ') || '내용 없음';
 }
 
@@ -4614,6 +4711,7 @@ async function reconcileOnSignIn() {
   const same = JSON.stringify(remote.state.holdings) === JSON.stringify(state.holdings)
     && JSON.stringify((remote.state.short || {}).holdings || []) === JSON.stringify(state.short.holdings)
     && JSON.stringify(remote.state.shortLog || []) === JSON.stringify(state.shortLog)
+    && JSON.stringify(cleanUsStocks(remote.state.usStocks, freshState().usStocks)) === JSON.stringify(cleanUsStocks(state.usStocks, []))
     && remote.state.cashWeight === state.cashWeight;
   if (same) {
     setSync('동기화됨');
@@ -6322,10 +6420,10 @@ function shortRowHtml(h) {
       <td><input type="text" class="ss-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:88px"></td>
       <td><input type="text" class="sb-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:108px"></td>
       <td class="num v-px">-</td>
+      <td class="num dim v-day">-</td>
       <td class="num dim v-ret">-</td>
       <td class="num v-fr"><span class="dim">-</span></td>
       <td class="num v-val">-</td>
-      <td class="num dim v-day">-</td>
       <td class="l v-sig"><span class="dim">-</span></td>
       <td style="white-space:nowrap">
         <button class="btn sm reset" data-c="${h.code}" title="기준단가를 지금 현재가로 다시 맞춥니다">기준 재설정</button>
@@ -7180,10 +7278,11 @@ function noteUsdKrw(fx) {
   if (r) usdKrw = { rate: r.base, at: r.at, got: Date.now() };
 }
 
-async function ensureUsdKrw() {
-  if (usdKrw && Date.now() - usdKrw.got < USD_TTL) return;
+/** ttl 0 이면 반드시 새로 받는다(매도를 기록할 때). 못 받으면 있던 값이 그대로 남는다 */
+async function ensureUsdKrw(ttl = USD_TTL) {
+  if (ttl > 0 && usdKrw && Date.now() - usdKrw.got < ttl) return;
   try {
-    const res = await fetch('./api/fxgold', { cache: 'no-cache' });
+    const res = await fetch('./api/fxgold', { cache: ttl > 0 ? 'no-cache' : 'reload' });
     if (res.ok) noteUsdKrw((await res.json()).fx);
   } catch { /* 환산만 빠진다 */ }
 }
@@ -7249,6 +7348,7 @@ async function loadUs(force = false) {
 }
 
 function renderUs() {
+  renderUsHold();
   const tb = $('usTable').querySelector('tbody');
   $('usAsOf').textContent = usAsOf ? `${kstText(new Date(Date.parse(usAsOf) + 9 * 3600e3).toISOString())} 받음` : '';
   if (!state.usStocks.length) {
@@ -7286,11 +7386,229 @@ function renderUs() {
     }).join('');
 }
 
+/* ── 미국 주식 보유 현황 · 매도 기록 ── */
+/*
+ * 관심종목의 '현재 보유 현황' 과 같은 셈이다. 다른 점은 셋 — 값이 달러이고, 소수점 주식이
+ * 있고, 파는 신호를 기다리지 않고 아무 때나 기록할 수 있다. 기록은 🧾 관심종목 매매기록에
+ * 원화로 들어간다. 환율은 **기록하는 순간** 다시 받아 그 값을 원장에 함께 적는다.
+ */
+const usd4 = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const qtyText = (v) => (Number(v) || 0).toLocaleString('ko-KR', { maximumFractionDigits: 6 });
+const signWon = (v) => `${v >= 0 ? '+' : '−'}${won(Math.abs(v))}`;
+const upDown = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
+let usHoldKey = '';
+let usSellForm = null;           // 열려 있는 매도 기록 칸 { code, qty, price|null } — price null 이면 지금 값
+let usRecording = false;
+
+/** 지금 값과 그 바로 앞 종가 — { px, prev, tag } */
+function usNow(code) {
+  const q = usQuotes[code];
+  const side = usNowSide(q);
+  if (!side) return null;
+  if (side === 'reg') return { px: q.price, prev: q.price - (q.change || 0), tag: q.marketStatus === 'OPEN' ? '정규장' : '정규장 종가' };
+  // 애프터마켓은 오늘 장이 끝난 뒤라 '전일' 은 어제 종가고, 프리·데이마켓은 마지막 종가가 전일이다
+  const after = /AFTER/.test(String(q.over.session || ''));
+  return { px: q.over.price, prev: after ? q.price - (q.change || 0) : q.price, tag: q.over.sessionName };
+}
+
+/** 소수점까지 받는 입력칸. 치는 동안 쉼표를 넣지 않는다 */
+function attachDecimalInput(el, decimals, onChange) {
+  el.addEventListener('input', () => {
+    let v = el.value.replace(/[^\d.]/g, '');
+    const dot = v.indexOf('.');
+    if (dot >= 0) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, '').slice(0, decimals);
+    v = v.replace(/^0+(?=\d)/, '');
+    if (v !== el.value) el.value = v;
+    onChange(Number(v) || 0);
+  });
+}
+
+function usHoldRowHtml(x) {
+  const c = escapeHtml(x.code);
+  return `<tr data-c="${c}">
+      <td class="l"><b>${escapeHtml(x.name)}</b> <span class="dim num" style="font-size:11.5px">${escapeHtml(x.code.split('.')[0])}</span></td>
+      <td><input type="text" class="uh-qty num-in" inputmode="decimal" autocomplete="off" placeholder="0" style="width:88px" aria-label="${escapeHtml(x.name)} 보유 주수"></td>
+      <td><input type="text" class="uh-base num-in" inputmode="decimal" autocomplete="off" placeholder="0" style="width:100px" aria-label="${escapeHtml(x.name)} 기준단가 달러"></td>
+      <td class="num u-px">-</td>
+      <td class="num u-day">-</td>
+      <td class="num u-ret">-</td>
+      <td class="num u-val">-</td>
+      <td class="l u-sig">-</td>
+      <td style="white-space:nowrap">
+        <button class="btn sm uh-reset" type="button" title="기준단가를 지금 가격으로 맞춥니다">기준 재설정</button>
+        <button class="btn sm uh-sell" type="button">매도 기록</button>
+      </td>
+    </tr>`;
+}
+
+function bindUsHold(tb) {
+  tb.querySelectorAll('tr[data-c]').forEach((tr) => {
+    const find = () => state.usStocks.find((x) => x.code === tr.dataset.c);
+    const set = (field) => (v) => { const h = find(); if (h) { h[field] = v; saveState(); renderUsHold(); } };
+    attachDecimalInput(tr.querySelector('.uh-qty'), 6, set('shares'));
+    attachDecimalInput(tr.querySelector('.uh-base'), 4, set('base'));
+    tr.querySelector('.uh-reset').addEventListener('click', () => {
+      const now = usNow(tr.dataset.c);
+      if (now) set('base')(now.px);
+    });
+    tr.querySelector('.uh-sell').addEventListener('click', () => {
+      const h = find();
+      if (!h) return;
+      usSellForm = usSellForm && usSellForm.code === h.code ? null : { code: h.code, qty: h.shares, price: null };
+      renderUsHold();
+      if (usSellForm) { $('usSellQty').focus(); $('usSellBox').scrollIntoView({ block: 'nearest' }); }
+    });
+  });
+}
+
+/** 보유 현황을 지금 상태로. 종목 구성이 같으면 표를 다시 만들지 않는다 — 치던 값이 날아간다 */
+function renderUsHold() {
+  const list = state.usStocks;
+  $('usHoldCard').classList.toggle('hide', !list.length);
+  if (usSellForm && !list.some((x) => x.code === usSellForm.code)) usSellForm = null;
+  const tb = $('usHoldTable').querySelector('tbody');
+  const key = list.map((x) => `${x.code}:${x.name}`).join('|');
+  if (key !== usHoldKey) {
+    usHoldKey = key;
+    tb.innerHTML = list.map(usHoldRowHtml).join('');
+    bindUsHold(tb);
+  }
+  const focused = document.activeElement;
+  const fee = $('usFee');
+  if (fee !== focused) fee.value = String(state.usFeePct);
+  const rate = usdKrw ? usdKrw.rate : 0;
+  const take = (Number(state.short.rule.takePct) || 0) / 100, stop = (Number(state.short.rule.stopPct) || 0) / 100;
+  let val = 0, bought = 0, valued = 0, pairs = 0, held = 0;
+  for (const h of list) {
+    const tr = tb.querySelector(`tr[data-c="${h.code}"]`);
+    if (!tr) continue;
+    const shares = h.shares || 0, base = h.base || 0;
+    const qi = tr.querySelector('.uh-qty'), bi = tr.querySelector('.uh-base');
+    if (qi !== focused) qi.value = shares ? String(shares) : '';
+    if (bi !== focused) bi.value = base ? String(base) : '';
+    const now = usNow(h.code);
+    const px = now ? now.px : 0;
+    const ret = base > 0 && px > 0 ? px / base - 1 : null;
+    if (shares > 0) held++;
+    val += shares * px;
+    if (shares > 0 && ret !== null) { bought += shares * base; valued += shares * px; pairs++; }
+    const cell = (c, html, title = '') => { const td = tr.querySelector(c); td.innerHTML = html; td.title = title; };
+    const pctHtml = (r) => (r === null ? '<span class="dim">-</span>' : `<span class="${upDown(r)}">${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%</span>`);
+    cell('.u-px', px ? `${usd4(px)}<span class="fx-sub dim">${escapeHtml(now.tag)}</span>` : '<span class="dim">-</span>');
+    cell('.u-ret', pctHtml(ret), ret === null ? '기준단가나 현재가가 없어 계산할 수 없습니다' : `기준단가 ${usd4(base)} → 현재가 ${usd4(px)}`);
+    cell('.u-val', !px ? '<span class="dim">-</span>'
+      : `${rate ? won(shares * px * rate) + '원' : '-'}<span class="fx-sub dim">${usd2(shares * px)}</span>`);
+    const day = now && now.prev > 0 ? px / now.prev - 1 : null;
+    cell('.u-day', pctHtml(day), day === null ? '' : `전일 종가 ${usd4(now.prev)} 대비`);
+    // 관심종목에 적어 둔 익절·손절선을 같이 쓴다
+    const sig = ret === null ? null : take > 0 && ret >= take - 1e-12 ? 'take' : stop > 0 && ret <= -stop + 1e-12 ? 'stop' : null;
+    cell('.u-sig', sig === 'take' ? '<span class="pill up">익절 매도</span>' : sig === 'stop' ? '<span class="pill down">손절 매도</span>'
+      : `<span class="dim">${ret === null ? '-' : '보유'}</span>`, `기준 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}% (⭐ 관심종목의 규칙)`);
+    const sell = tr.querySelector('.uh-sell');
+    sell.disabled = !(shares > 0);
+    sell.title = shares > 0 ? '판 수량·단가를 넣어 관심종목 매매기록에 남깁니다' : '보유 주수를 먼저 넣으세요';
+  }
+  const pl = valued - bought;
+  $('usHoldSummary').innerHTML = !held ? '' : [
+    { k: '총 평가금액', v: rate ? wonShort(val * rate) : '-', d: `${usd2(val)} · ${held}종목` },
+    { k: '기준단가 대비 손익', v: pairs && rate ? `<span class="${upDown(pl)}">${pl >= 0 ? '+' : ''}${wonShort(pl * rate)}</span>` : '-',
+      d: pairs ? `${pl >= 0 ? '+' : '−'}${usd2(Math.abs(pl))} · ${signPct(valued / bought - 1)}${pairs < held ? ` (${pairs}종목 기준)` : ''}` : '기준단가를 적으면 나옵니다' },
+    { k: '적용 환율', v: rate ? `${fxNum(rate)}원` : '-', d: rate ? `1달러 · ${kstText(usdKrw.at)} 고시` : '환율을 받지 못했습니다' },
+  ].map((c) => `<div class="metric"><div class="k">${c.k}</div><div class="v">${c.v}</div><div class="d">${c.d}</div></div>`).join('');
+  renderUsSell();
+}
+
+/** 매도 기록 칸의 지금 값과, 기록할 수 없으면 그 까닭 */
+function usSellNow() {
+  const h = usSellForm && state.usStocks.find((x) => x.code === usSellForm.code);
+  if (!h) return null;
+  const now = usNow(h.code);
+  const price = usSellForm.price === null ? (now ? now.px : 0) : usSellForm.price;
+  const qty = usSellForm.qty;
+  const why = !(qty > 0) ? '매도 수량을 넣으세요'
+    : qty > (h.shares || 0) + 1e-9 ? `보유 ${qtyText(h.shares)}주보다 많이 팔 수 없습니다`
+      : !(price > 0) ? '매도 단가를 넣으세요'
+        : !(h.base > 0) ? '위 표에 기준단가를 먼저 넣으세요 — 손익을 계산할 수 없습니다'
+          : !usdKrw ? '환율을 받지 못해 원화로 적을 수 없습니다' : '';
+  return { h, now, price, qty, why };
+}
+
+function renderUsSell() {
+  const box = $('usSellBox');
+  const s = usSellNow();
+  box.hidden = !s;
+  if (!s) return;
+  const { h, now, price, qty, why } = s;
+  const focused = document.activeElement;
+  $('usSellName').textContent = `${h.name} 매도 기록`;
+  if ($('usSellQty') !== focused) $('usSellQty').value = qty ? String(qty) : '';
+  if ($('usSellPx') !== focused) $('usSellPx').value = price ? String(price) : '';
+  $('usSellHold').textContent = `보유 ${qtyText(h.shares)}주`;
+  $('usSellRef').textContent = now ? `현재가 ${usd4(now.px)} (${now.tag})` : '현재가를 받지 못했습니다';
+  const rate = usdKrw ? usdKrw.rate : 0;
+  const t = usSell({ base: h.base, price, qty, feePct: state.usFeePct, fx: rate });
+  $('usSellSum').innerHTML = why && !(qty > 0 && price > 0 && rate && h.base > 0) ? ''
+    : `매도금액 <b>${won(t.amount)}원</b> (${usd2(t.usd)}) · 수익률 <b class="${upDown(t.ret)}">${signPct(t.ret)}</b>`
+      + ` · 손익 ${signWon(t.gross)}원 − 비용 ${won(t.cost)}원 = 순손익 <b class="${upDown(t.net)}">${signWon(t.net)}원</b>`
+      + `<br>지금 환율 1달러 ${fxNum(rate)}원 — 반영을 누르는 순간의 환율로 다시 계산합니다.`;
+  $('usSellErr').textContent = why;
+  $('usSellApply').disabled = !!why || usRecording;
+}
+
+/**
+ * 매매기록에 적는다. 단가는 달러 그대로, 손익·비용은 원화로. 남은 것이 있으면 주수만 줄이고
+ * (기준단가 그대로), 다 팔았으면 주수·기준단가를 비운다 — 시세는 계속 볼 수 있게 종목은 남긴다.
+ */
+async function applyUsSell() {
+  if (usRecording) return;
+  const first = usSellNow();
+  if (!first || first.why) return;
+  usRecording = true;
+  renderUsSell();
+  // 누른 순간 화면에 있던 수량·단가를 적는다. 환율을 받는 사이 시세가 바뀌어도 따라가지 않는다.
+  const { qty, price } = first;
+  const code = first.h.code;
+  const note = (t, ms = 9000) => { $('usSellNote').textContent = t; setTimeout(() => { if ($('usSellNote').textContent === t) $('usSellNote').textContent = ''; }, ms); };
+  try {
+    await ensureUsdKrw(0);
+    if (!usdKrw || Date.now() - usdKrw.got > USD_TTL) { note('지금 환율을 받지 못해 기록하지 않았습니다. 잠시 뒤 다시 눌러 주세요.'); return; }
+    const h = state.usStocks.find((x) => x.code === code);
+    if (!h || qty > (h.shares || 0) + 1e-9 || !(h.base > 0)) return;    // 그사이 표가 바뀌었다
+    const fx = usdKrw.rate;
+    const t = usSell({ base: h.base, price, qty, feePct: state.usFeePct, fx });
+    state.shortLog.push({
+      at: new Date().toISOString(), code: h.code, name: h.name,
+      signal: t.ret >= 0 ? 'take' : 'stop', qty, base: h.base, price,
+      ret: t.ret, gross: t.gross, cost: t.cost, net: t.net,
+      cur: 'USD', fx, fxAt: usdKrw.at || null,
+    });
+    const left = Math.round(((h.shares || 0) - qty) * 1e6) / 1e6;
+    h.shares = Math.max(0, left);
+    if (!(h.shares > 0)) { h.shares = 0; h.base = 0; }
+    usSellForm = null;
+    saveState();
+    renderShortLog();
+    note(`${h.name} ${qtyText(qty)}주를 관심종목 매매기록에 적었습니다 — 환율 ${fxNum(fx)}원, 순손익 ${signWon(t.net)}원.`
+      + (h.shares > 0 ? ` 남은 ${qtyText(h.shares)}주는 그대로 둡니다.` : ' 전량 매도라 보유 주수를 비웠습니다.'));
+  } finally {
+    usRecording = false;
+    renderUsHold();
+  }
+}
+
+function setupUsHold() {
+  attachDecimalInput($('usSellQty'), 6, (v) => { if (usSellForm) { usSellForm.qty = v; renderUsSell(); } });
+  attachDecimalInput($('usSellPx'), 4, (v) => { if (usSellForm) { usSellForm.price = v; renderUsSell(); } });
+  $('usSellApply').addEventListener('click', applyUsSell);
+  $('usSellCancel').addEventListener('click', () => { usSellForm = null; renderUsHold(); });
+  attachDecimalInput($('usFee'), 4, (v) => { state.usFeePct = Math.min(100, v); saveState(); renderUsSell(); });
+}
+
 function addUsStock(code, name) {
   if (!US_CODE_RE.test(code)) return false;
   if (state.usStocks.some((x) => x.code === code)) { $('usPick').value = ''; return true; }
   if (state.usStocks.length >= US_MAX) { alert(`미국 주식은 ${US_MAX}종목까지 담을 수 있습니다.`); return true; }
-  state.usStocks.push({ code, name: name || code });
+  state.usStocks.push({ code, name: name || code, shares: 0, base: 0 });
   saveState();
   $('usPick').value = '';
   $('usHits').innerHTML = '';
@@ -7328,6 +7646,7 @@ async function searchUs() {
 }
 
 function setupUs() {
+  setupUsHold();
   $('usAdd').addEventListener('click', searchUs);
   $('usPick').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); searchUs(); } });
   $('usHits').addEventListener('click', (e) => {
@@ -7337,7 +7656,9 @@ function setupUs() {
   $('usTable').addEventListener('click', (e) => {
     const b = e.target.closest('.us-del');
     if (!b) return;
-    state.usStocks = state.usStocks.filter((x) => x.code !== b.dataset.c);
+    const x = state.usStocks.find((y) => y.code === b.dataset.c);
+    if (x && x.shares > 0 && !confirm(`${x.name} 보유 ${qtyText(x.shares)}주가 적혀 있습니다. 목록에서 빼면 함께 지워집니다. 뺄까요?`)) return;
+    state.usStocks = state.usStocks.filter((y) => y.code !== b.dataset.c);
     saveState();
     renderUs();
   });
@@ -7434,6 +7755,13 @@ function applyShortOrders() {
   afterShortRecord(done, skipped);
 }
 
+/** 원장 한 줄의 단가를 원화로 바꾸는 배율. 국내는 1, 미국 주식은 기록할 때의 환율 */
+const logFx = (r) => (r.cur === 'USD' ? Number(r.fx) || 0 : 1);
+const logPx = (r, v) => (r.cur === 'USD' ? '
+</body>
+</html>
+ + usd4(v || 0) : won(v || 0));
+
 function renderShortLog() {
   const log = state.shortLog;
   const card = $('shortLogCard');
@@ -7447,7 +7775,7 @@ function renderShortLog() {
   const wins = log.filter((r) => (r.net || 0) > 0).length;
   const takes = log.filter((r) => r.signal === 'take').length;
   // 투입 원금(기준단가 × 수량)의 합 대비 순손익 — '얼마를 넣어 얼마를 벌었나'
-  const cap = log.reduce((a, r) => a + (r.base || 0) * (r.qty || 0), 0);
+  const cap = log.reduce((a, r) => a + (r.base || 0) * (r.qty || 0) * logFx(r), 0);
 
   $('shortLogSummary').innerHTML = [
     { k: '누적 순손익', v: (net >= 0 ? '+' : '') + wonShort(net), t: won(net) + '원',
@@ -7470,12 +7798,13 @@ function renderShortLog() {
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
     return `<tr data-i="${i}">
       <td class="l dim num" style="font-size:12px">${when}</td>
-      <td class="l"><b>${r.name || r.code}</b> <span class="dim num" style="font-size:11.5px">${r.code}</span></td>
+      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? '🇺🇸 ' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
       <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절' : '손절'}</span></td>
-      <td class="num">${(r.qty || 0).toLocaleString()}주</td>
-      <td class="num">${won(r.base || 0)}</td>
-      <td class="num">${won(r.price || 0)}</td>
-      <td class="num">${won((r.qty || 0) * (r.price || 0))}</td>
+      <td class="num">${qtyText(r.qty)}주</td>
+      <td class="num">${logPx(r, r.base)}</td>
+      <td class="num">${logPx(r, r.price)}</td>
+      <td class="num"${r.cur === 'USD' ? ` title="${usd2(r.qty * r.price)} × ${fxNum(r.fx)}원 (${kstText(r.fxAt)} 고시)"` : ''}>${won((r.qty || 0) * (r.price || 0) * logFx(r))}${
+        r.cur === 'USD' ? `<span class="fx-sub dim">환율 ${fxNum(r.fx)}</span>` : ''}</td>
       <td class="num ${cls(r.ret)}">${r.ret >= 0 ? '+' : ''}${((r.ret || 0) * 100).toFixed(2)}%</td>
       <td class="num ${cls(r.gross)}">${r.gross >= 0 ? '+' : ''}${won(r.gross || 0)}</td>
       <td class="num dim">${won(r.cost || 0)}</td>
@@ -7495,9 +7824,9 @@ function shortLogText() {
   const lines = [`[도깨비 관심종목 매매기록] ${new Date().toLocaleString('ko-KR')}`, ''];
   for (const r of state.shortLog) {
     lines.push(`${String(r.at).slice(0, 16).replace('T', ' ')}  ${r.name || r.code}(${r.code})  `
-      + `${r.signal === 'take' ? '익절' : '손절'} ${r.qty.toLocaleString()}주  `
-      + `${won(r.base)} → ${won(r.price)} (${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)  `
-      + `매도금액 ${won(r.qty * r.price)}원  순손익 ${r.net >= 0 ? '+' : ''}${won(r.net)}원`);
+      + `${r.signal === 'take' ? '익절' : '손절'} ${qtyText(r.qty)}주  `
+      + `${logPx(r, r.base)} → ${logPx(r, r.price)} (${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)  `
+      + `매도금액 ${won(r.qty * r.price * logFx(r))}원${r.cur === 'USD' ? ` (환율 ${fxNum(r.fx)})` : ''}  순손익 ${r.net >= 0 ? '+' : ''}${won(r.net)}원`);
   }
   const net = state.shortLog.reduce((a, r) => a + (r.net || 0), 0);
   lines.push('', `${state.shortLog.length}건 · 누적 순손익 ${net >= 0 ? '+' : ''}${won(net)}원`);

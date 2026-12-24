@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseIndices, parseWorldIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 import { parseUsQuotes, parseUsSearch } from '../usstock.js';
-import { shortSell } from '../dokkaebi/engine.js';
+import { shortSell, usSell } from '../dokkaebi/engine.js';
 import { parseBrokerTrades, parseInvestorTrend, pickForeign } from '../foreign.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -546,14 +546,14 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
 
-  // 보유 현황 — 수익률은 현재가 바로 옆, 전일 대비는 평가금액 뒤. 머리글과 칸이 같은 자리인가
+  // 보유 현황 — 현재가 옆에 전일 대비, 그 오른쪽에 수익률. 머리글과 칸이 같은 자리인가
   const cols = await page.evaluate(() => {
     const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent);
     const tr = document.querySelector('#shortTable tbody tr[data-c="005930"]');
     const at = (c) => [...tr.children].indexOf(tr.querySelector(c));
     return { th: th.slice(3, 8), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
   });
-  ok(cols.th.join() === '현재가(원),수익률,당일 외국인(주),평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
+  ok(cols.th.join() === '현재가(원),전일 대비,수익률,당일 외국인(주),평가금액' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
     `보유 현황 칸 순서 (${cols.th.join(' · ')})`);
   await (await page.$('#shortBody')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-hold.png') });
 
@@ -728,6 +728,99 @@ console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매�
     ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
     await ctx.close();
   }
+}
+
+console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 매매기록에');
+{
+  const fix = async (f) => JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8'));
+  const Q = parseUsQuotes(await fix('naver-worldstock-NVDA.O.json'))['NVDA.O'];      // 정규장 137.77 · 데이마켓 134.05
+  const AFTER = parseUsQuotes(await fix('naver-worldstock-NVDA.O-aftermarket.json'))['NVDA.O']; // 정규장 141.22(+3.45) · 애프터 140.84
+  let rate = 1400, fxOk = true, fxHits = 0, quote = Q;
+  const routes = async (page) => {
+    await page.route(/\/api\/us\?/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ asOf: '2026-12-18T07:17:17.000Z', quotes: { 'NVDA.O': quote }, missing: [] }) }));
+    await page.route('**/api/fxgold', (r) => { fxHits++; return fxOk ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fx: { rows: [{ pair: 'USD/KRW', base: rate, at: '2026-12-18T16:19:00+09:00', stale: false }] }, gold: {} }) }) : r.fulfill({ status: 500, body: 'x' }); });
+  };
+  const { page, ctx, errs } = await open({ time: Date.parse('2026-12-18T16:20:00+09:00'), routes });
+  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('dokkaebi.state.v1') || 'null'));
+  const row = () => page.$eval('#usHoldTable tbody tr[data-c="NVDA.O"]', (tr) => Object.fromEntries(['px', 'ret', 'val', 'day', 'sig'].map((k) => [k, tr.querySelector('.u-' + k).textContent.replace(/\s+/g, ' ').trim()])));
+  const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
+  const W = (v) => Math.round(v).toLocaleString('ko-KR');
+  await page.click('[data-tab="us"]');
+  await page.waitForFunction(() => /134\.05/.test(document.querySelector('#usHoldTable tbody').textContent), null, { timeout: 5000 });
+  ok(await page.$eval('#usHoldTable .uh-sell', (b) => b.disabled), '보유 주수가 없으면 매도 기록 버튼이 잠긴다');
+  await typeIn('#usHoldTable .uh-qty', '2.5'); await typeIn('#usHoldTable .uh-base', '100');
+  let r = await row();
+  const uc = await page.evaluate(() => { const th = [...document.querySelectorAll('#usHoldTable thead th')].map((x) => x.textContent); const td = [...document.querySelector('#usHoldTable tbody tr').children]; return [th.slice(3, 7).join(), ...['.u-day', '.u-ret', '.u-val'].map((c) => th[td.findIndex((x) => x.matches(c))])]; });
+  ok(uc[0] === '현재가($),전일 대비,수익률,평가금액' && uc.slice(1).join() === '전일 대비,수익률,평가금액', `미국 보유 현황 칸 순서 (${uc[0]})`);
+  ok(await page.inputValue('#usHoldTable .uh-qty') === '2.5' && r.px === '$134.05데이마켓', `소수점 주수 · 지금 값 (${r.px})`);
+  ok(r.ret === '+34.05%' && r.val === `${W(2.5 * 134.05 * 1400)}원$335.13` && r.day === '-2.70%' && r.sig === '익절 매도', `수익률·평가금액·전일 대비·판정 (${Object.values(r).join(' | ')})`);
+  let st = await saved();
+  ok(st && st.usStocks[0].shares === 2.5 && st.usStocks[0].base === 100, '이 기기에 저장된다');
+  const sum = await page.$eval('#usHoldSummary', (n) => n.textContent.replace(/\s+/g, ' '));
+  ok(/총 평가금액/.test(sum) && /\+34\.05%/.test(sum) && /1,400\.00원/.test(sum), `요약 (${sum})`);
+
+  // 매도 기록 — 1.5주를 140.5달러에. 치는 동안 시세가 다시 들어와도 남는다
+  await page.click('#usHoldTable .uh-sell');
+  ok(await page.inputValue('#usSellQty') === '2.5' && await page.inputValue('#usSellPx') === '134.05', '처음엔 보유 전량 · 지금 값');
+  await typeIn('#usSellQty', '9');
+  ok(await page.isDisabled('#usSellApply') && /보유 2\.5주보다 많이/.test(await page.textContent('#usSellErr')), '보유보다 많으면 잠긴다');
+  await typeIn('#usSellQty', '1.5'); await typeIn('#usSellPx', '140.5');
+  await page.clock.runFor(31 * 1000); await page.waitForTimeout(200);
+  ok(await page.inputValue('#usSellQty') === '1.5' && await page.inputValue('#usSellPx') === '140.5', '30초 갱신에도 고친 값은 그대로');
+  await (await page.$('#usHoldCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-hold.png') });
+
+  // 환율을 못 받으면 기록하지 않는다 (10분 넘게 묵은 환율로 적지 않는다)
+  fxOk = false; await page.clock.runFor(11 * 60 * 1000); await page.waitForTimeout(200);
+  await page.click('#usSellApply'); await page.waitForTimeout(300);
+  st = await saved();
+  ok((st.shortLog || []).length === 0 && /기록하지 않았습니다/.test(await page.textContent('#usSellNote')), '지금 환율을 못 받으면 적지 않고 알린다');
+
+  // 반영 순간의 환율 — 화면에 있던 1,400 이 아니라 새로 받은 1,412.3
+  fxOk = true; rate = 1412.3; const f0 = fxHits;
+  await page.click('#usSellApply'); await page.waitForFunction(() => document.querySelector('#usSellBox').hidden, null, { timeout: 5000 });
+  st = await saved();
+  const L = st.shortLog[0], want = usSell({ base: 100, price: 140.5, qty: 1.5, feePct: 0.25, fx: 1412.3 });
+  ok(fxHits > f0 && L && L.fx === 1412.3 && L.cur === 'USD' && L.qty === 1.5 && L.price === 140.5 && L.base === 100, `반영 순간의 환율로 (${L && L.fx})`);
+  ok(Math.abs(L.net - want.net) < 1e-6 && Math.abs(L.cost - want.cost) < 1e-6 && L.signal === 'take', `순손익은 원화 (${Math.round(L.net)})`);
+  ok(st.usStocks[0].shares === 1 && st.usStocks[0].base === 100, '남은 1주 · 기준단가 그대로');
+
+  // 남은 것도 전량 — 손절로. 종목은 남고 주수만 비워진다
+  await typeIn('#usHoldTable .uh-base', '200');
+  ok((await row()).sig === '손절 매도', '손절선 아래면 손절 매도');
+  await page.click('#usHoldTable .uh-sell'); await page.click('#usSellApply'); await page.waitForFunction(() => document.querySelector('#usSellBox').hidden, null, { timeout: 5000 });
+  st = await saved();
+  ok(st.shortLog.length === 2 && st.shortLog[1].signal === 'stop' && st.shortLog[1].price === 134.05 && st.usStocks.length === 1 && st.usStocks[0].shares === 0 && st.usStocks[0].base === 0, '전량이면 주수·기준단가를 비우고 종목은 남긴다');
+
+  await page.click('[data-tab="shortlog"]');
+  const log = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => [...x.children].map((d) => d.textContent.replace(/\s+/g, ' ').trim())));
+  ok(log.length === 2 && /엔비디아 🇺🇸 NVDA/.test(log[1][1]) && log[1][3] === '1.5주' && log[1][4] === '$100.00' && log[1][5] === '$140.50' && log[1][6] === `${W(1.5 * 140.5 * 1412.3)}환율 1,412.30`, `매매기록 한 줄 (${log[1].slice(1, 7).join(' | ')})`);
+  ok(log[1][10] === '+' + W(want.net), `순손익 칸 (${log[1][10]})`);
+  const cap = (1.5 * 100 + 1 * 200) * 1412.3, net = st.shortLog.reduce((a, x) => a + x.net, 0);
+  ok((await page.textContent('#shortLogSummary')).includes(`${net >= 0 ? '+' : ''}${((net / cap) * 100).toFixed(2)}%`), '투입 대비도 원화로 바꿔 센다');
+  await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-log.png') });
+
+  // 애프터마켓 — 전일 대비는 어제 종가 기준
+  quote = AFTER; await page.click('[data-tab="us"]');
+  await page.waitForFunction(() => /140\.84/.test(document.querySelector('#usHoldTable tbody').textContent), null, { timeout: 5000 });
+  const d = ((140.84 / (141.22 - 3.45) - 1) * 100).toFixed(2);
+  ok((await row()).day === `+${d}%`, `애프터마켓의 전일 대비는 어제 종가부터 (${(await row()).day})`);
+  // 매매기록만 있어도 새로고침 뒤 남는다
+  await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(400);
+  ok((await saved()).shortLog.length === 2, '새로고침해도 기록이 남는다');
+  ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+  await ctx.close();
+
+  const ph = await open({ width: 390, height: 844, mobile: true, time: Date.parse('2026-12-18T16:20:00+09:00'),
+    routes: async (p) => { quote = Q; await routes(p); await p.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [], usStocks: [{ code: 'NVDA.O', name: '엔비디아', shares: 10, base: 120.5 }] }))); } });
+  await ph.page.click('[data-tab="us"]');
+  await ph.page.waitForFunction(() => /134\.05/.test(document.querySelector('#usHoldTable tbody').textContent), null, { timeout: 5000 });
+  const inView = await ph.page.$$eval('#usHoldTable tr[data-c] td', (t) => t.every((x) => { const b = x.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width > 0; }));
+  ok(inView, '폰에서 보유 현황의 모든 칸이 옆으로 밀지 않고 보인다');
+  await ph.page.click('#usHoldTable .uh-sell');
+  const fit = await ph.page.evaluate(() => { const b = document.querySelector('#usSellApply').getBoundingClientRect(); return [document.documentElement.scrollWidth, innerWidth, Math.round(b.right)]; });
+  ok(fit[0] <= fit[1] && fit[2] <= fit[1], `폰에서 매도 기록 칸이 화면 안에 든다 (${fit.join('/')})`);
+  await (await ph.page.$('#usHoldCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-hold-phone.png') });
+  await ph.ctx.close();
 }
 
 console.log('\n[11] 폰 폭');
