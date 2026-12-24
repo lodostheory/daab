@@ -2269,10 +2269,10 @@ function shortRowHtml(h) {
       <td><input type="text" class="ss-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:88px"></td>
       <td><input type="text" class="sb-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:108px"></td>
       <td class="num v-px">-</td>
+      <td class="num dim v-day">-</td>
       <td class="num dim v-ret">-</td>
       <td class="num v-fr"><span class="dim">-</span></td>
       <td class="num v-val">-</td>
-      <td class="num dim v-day">-</td>
       <td class="l v-sig"><span class="dim">-</span></td>
       <td style="white-space:nowrap">
         <button class="btn sm reset" data-c="${h.code}" title="기준단가를 지금 현재가로 다시 맞춥니다">기준 재설정</button>
@@ -3279,9 +3279,9 @@ function usHoldRowHtml(x) {
       <td><input type="text" class="uh-qty num-in" inputmode="decimal" autocomplete="off" placeholder="0" style="width:88px" aria-label="${escapeHtml(x.name)} 보유 주수"></td>
       <td><input type="text" class="uh-base num-in" inputmode="decimal" autocomplete="off" placeholder="0" style="width:100px" aria-label="${escapeHtml(x.name)} 기준단가 달러"></td>
       <td class="num u-px">-</td>
+      <td class="num u-day">-</td>
       <td class="num u-ret">-</td>
       <td class="num u-val">-</td>
-      <td class="num u-day">-</td>
       <td class="l u-sig">-</td>
       <td style="white-space:nowrap">
         <button class="btn sm uh-reset" type="button" title="기준단가를 지금 가격으로 맞춥니다">기준 재설정</button>

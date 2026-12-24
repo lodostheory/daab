@@ -546,14 +546,14 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
 
-  // 보유 현황 — 수익률은 현재가 바로 옆, 전일 대비는 평가금액 뒤. 머리글과 칸이 같은 자리인가
+  // 보유 현황 — 현재가 옆에 전일 대비, 그 오른쪽에 수익률. 머리글과 칸이 같은 자리인가
   const cols = await page.evaluate(() => {
     const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent);
     const tr = document.querySelector('#shortTable tbody tr[data-c="005930"]');
     const at = (c) => [...tr.children].indexOf(tr.querySelector(c));
     return { th: th.slice(3, 8), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
   });
-  ok(cols.th.join() === '현재가(원),수익률,당일 외국인(주),평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
+  ok(cols.th.join() === '현재가(원),전일 대비,수익률,당일 외국인(주),평가금액' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
     `보유 현황 칸 순서 (${cols.th.join(' · ')})`);
   await (await page.$('#shortBody')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-hold.png') });
 
@@ -750,6 +750,8 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
   ok(await page.$eval('#usHoldTable .uh-sell', (b) => b.disabled), '보유 주수가 없으면 매도 기록 버튼이 잠긴다');
   await typeIn('#usHoldTable .uh-qty', '2.5'); await typeIn('#usHoldTable .uh-base', '100');
   let r = await row();
+  const uc = await page.evaluate(() => { const th = [...document.querySelectorAll('#usHoldTable thead th')].map((x) => x.textContent); const td = [...document.querySelector('#usHoldTable tbody tr').children]; return [th.slice(3, 7).join(), ...['.u-day', '.u-ret', '.u-val'].map((c) => th[td.findIndex((x) => x.matches(c))])]; });
+  ok(uc[0] === '현재가($),전일 대비,수익률,평가금액' && uc.slice(1).join() === '전일 대비,수익률,평가금액', `미국 보유 현황 칸 순서 (${uc[0]})`);
   ok(await page.inputValue('#usHoldTable .uh-qty') === '2.5' && r.px === '$134.05데이마켓', `소수점 주수 · 지금 값 (${r.px})`);
   ok(r.ret === '+34.05%' && r.val === `${W(2.5 * 134.05 * 1400)}원$335.13` && r.day === '-2.70%' && r.sig === '익절 매도', `수익률·평가금액·전일 대비·판정 (${Object.values(r).join(' | ')})`);
   let st = await saved();
