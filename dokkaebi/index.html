@@ -128,8 +128,13 @@
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
   /* 윗줄 탭의 그림문자 간격 */
   #mainTabs button .bk{margin-right:4px;font-size:13px}
-  /* 국기 그림은 윈도우에서 작은 글자로 나온다 — 처음부터 글자로 적는다 */
-  #mainTabs button .bk.us-mark{font-size:12px;font-weight:800;letter-spacing:.3px}
+  /* 국기 — 국기 이모지는 윈도우에서 글자로 나오므로 그림 파일을 쓴다. 높이를 글자에 맞춘다 */
+  .us-flag,.kr-flag{display:inline-block;width:19px;height:13px;background:center/100% 100% no-repeat;
+    border-radius:2px;vertical-align:-2px}
+  .us-flag{background-image:url(./us-flag.png)}
+  /* 태극기는 바탕이 희어 테두리가 없으면 어디까지가 국기인지 안 보인다 */
+  .kr-flag{background-image:url(./kr-flag.png);box-shadow:0 0 0 1px rgba(20,30,50,.22)}
+  .us-flag.s{width:16px;height:11px;vertical-align:-1px;margin-right:3px}
   /*
    * 새넌의 도깨비(①~④·이론 설명)는 한 갈래라 윗줄 오른쪽 끝에 한 칸으로 모아 두고,
    * 누르면 아랫줄이 펼쳐진다. 갈래가 바뀌는 그 칸만 오른쪽 끝으로 민다 — 남는
@@ -179,7 +184,7 @@
   #fxTable tr.stale .pos,#fxTable tr.stale .neg{color:#9aa3ac;font-weight:500}
   .fx-note{font-size:11px;color:var(--warn);font-weight:600;white-space:nowrap}
   /*
-   * 관심종목 주문 지시서 — 폰에서는 줄을 카드처럼 쌓는다. 표 그대로 두면 단가 칸과
+   * 한국 주식 주문 지시서 — 폰에서는 줄을 카드처럼 쌓는다. 표 그대로 두면 단가 칸과
    * 줄마다의 '매매기록 반영' 버튼이 오른쪽 밖으로 밀려 옆으로 끌어야 보인다.
    */
   @media (max-width:520px){
@@ -343,7 +348,7 @@
     overflow:auto;padding:14px 16px;box-shadow:none;
   }
   body.no-scroll{overflow:hidden}
-  /* 추세 차트는 ① 과 ⭐ 관심종목 두 곳에 있다. 규칙은 하나로 둔다 —
+  /* 추세 차트는 ① 과 한국 주식 두 곳에 있다. 규칙은 하나로 둔다 —
      한쪽에만 걸어 두면 다른 쪽에서 닫기 단추가 그냥 떠 있게 된다. */
   #trendChart,#strendChart{cursor:zoom-in}
   .chart-full #trendChart,.chart-full #strendChart{cursor:zoom-out}
@@ -456,9 +461,9 @@
     이 이름을 쓰므로 화면 이름만 바꾸고 속은 건드리지 않는다.
   -->
   <nav class="tabs" id="mainTabs">
-    <button data-tab="short" class="on"><span class="bk" aria-hidden="true">⭐</span>관심종목</button>
-    <button data-tab="us"><span class="bk us-mark" aria-hidden="true">US</span>미국 주식</button>
-    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>관심종목 매매기록</button>
+    <button data-tab="short" class="on"><span class="bk kr-flag" aria-hidden="true"></span>한국 주식</button>
+    <button data-tab="us"><span class="bk us-flag" aria-hidden="true"></span>미국 주식</button>
+    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>매매기록</button>
     <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
     <button data-tab="fx"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
     <button data-tab="demon" class="push"><span class="bk" aria-hidden="true">👹</span>새넌의 도깨비</button>
@@ -471,10 +476,10 @@
     <button data-tab="about" class="ref"><span class="bk" aria-hidden="true">📖</span>이론 설명</button>
   </nav>
 
-  <!-- ═══════════ 관심종목 (예전 이름 '초단기') ═══════════ -->
+  <!-- ═══════════ 한국 주식 (예전 이름 '관심종목'·'초단기') ═══════════ -->
   <section id="tab-short">
     <div class="card">
-      <h2>관심종목과 매도 규칙</h2>
+      <h2>한국 주식과 매도 규칙</h2>
       <details class="help">
         <summary>이 탭은 무엇이 다른가</summary>
         <div class="body">
@@ -554,8 +559,8 @@
             <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
             따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
             <p>줄 끝의 <b>✅ 매매기록 반영</b>은 '이 종목을 이대로 실제로 팔았다'는 뜻입니다. 누르면 그 줄이
-            <b>🧾 관심종목 매매기록</b> 탭에 손익까지 계산되어 기록됩니다. 보유를 <b>다 팔았으면</b> 그 종목은
-            관심종목 목록에서 빠지고, <b>일부만 팔았으면</b> 남은 주수로 줄어듭니다(기준단가는 그대로).
+            <b>🧾 매매기록</b> 탭에 손익까지 계산되어 기록됩니다. 보유를 <b>다 팔았으면</b> 그 종목은
+            한국 주식 목록에서 빠지고, <b>일부만 팔았으면</b> 남은 주수로 줄어듭니다(기준단가는 그대로).
             어느 쪽이든 기록한 줄은 이 표에서 사라집니다. 남은 주수도 팔았다면 위 표의
             <b>지시서에 다시</b>를 누르세요. 가격이 익절선·손절선 안으로 돌아왔다가 다시 닿으면
             새 신호로 다시 나옵니다.
@@ -582,7 +587,7 @@
           <summary>탭을 닫아 놓고도 텔레그램으로 알림 받기</summary>
           <div class="body">
             <p>③ 리밸런싱과 <b>같은 봇, 같은 워크플로</b>를 씁니다. 다만 설정은 <b>따로</b> 내보내고
-            <b>따로</b> 넣습니다 — 관심종목과 도깨비 포트폴리오는 섞이지 않기 때문입니다.</p>
+            <b>따로</b> 넣습니다 — 한국 주식과 도깨비 포트폴리오는 섞이지 않기 때문입니다.</p>
             <p><b>1)</b> 위 <b>🔔 알림 설정 내보내기</b> 를 누르면 지금의 종목·보유 주수·기준단가·매도
             규칙이 JSON 으로 복사됩니다.</p>
             <p><b>2)</b> GitHub 저장소 → <b>Settings → Secrets and variables → Actions</b> 에서
@@ -608,7 +613,7 @@
             <b>회색 실선이 기준단가</b>, <b>빨간 점선이 익절선</b>(+%), <b>파란 점선이 손절선</b>(−%)입니다.
             지금 가격이 어느 줄에 얼마나 가까운지 눈으로 볼 수 있습니다.</p>
             <p>기준단가나 규칙(+%/−%)을 고치면 줄도 곧바로 따라 움직입니다. 종목 칸에는
-            <b>관심종목 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
+            <b>한국 주식 탭에 담은 종목만</b> 나옵니다 — ① 포트폴리오와 섞이지 않습니다.</p>
             <p><b>그림을 누르면 화면 가득 펼쳐집니다.</b> 한 번 더 누르면 닫힙니다(Esc 로도 닫힙니다).</p>
           </div>
         </details>
@@ -689,6 +694,9 @@
 
     <div class="card hide" id="usHoldCard">
       <h2>현재 보유 현황 <span class="dim" style="font-weight:400;font-size:12px">미국 주식 · 단가는 달러</span></h2>
+      <!-- 보유 내용은 개인 재무정보라 로그인했을 때만 보여 준다 -->
+      <p class="empty" id="usHoldLogin" style="margin:10px 0 0">로그인하면 보유 종목이 나타납니다. 오른쪽 위 <b>Google로 로그인</b>을 눌러 주세요.</p>
+      <div id="usHoldBody" hidden>
       <div class="tbl-wrap">
         <table id="usHoldTable">
           <thead>
@@ -717,9 +725,9 @@
       <details class="help" style="margin-top:10px">
         <summary>이 표와 매도 기록을 읽는 법</summary>
         <div class="body">
-          <p><b>현재가</b>는 지금 거래되는 쪽(정규장 또는 시간외)의 값입니다. <b>판정</b>은 ⭐ 관심종목에 적어 둔
+          <p><b>현재가</b>는 지금 거래되는 쪽(정규장 또는 시간외)의 값입니다. <b>판정</b>은 한국 주식 탭에 적어 둔
           익절선·손절선을 같이 씁니다. 소수점 주식도 넣을 수 있습니다.</p>
-          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 관심종목 매매기록</b>에
+          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 매매기록</b>에
           남길 수 있습니다. 매도 신호가 없어도 언제든 됩니다. 일부만 팔면 남은 주수로 줄고, 다 팔면 주수와
           기준단가가 비워집니다. 시세를 계속 볼 수 있게 종목은 목록에 남습니다.</p>
           <p><b>환율은 반영을 누르는 순간의 KEB하나은행 매매기준율</b>을 새로 받아 씁니다. 산 금액과 판 금액에 같은
@@ -728,17 +736,18 @@
           합쳐 따로 신고하는 세금이라 넣지 않았습니다.</p>
         </div>
       </details>
+      </div>
     </div>
   </section>
 
-  <!-- ═══════════ 관심종목 매매기록 (예전 이름 '초단기 결과') ═══════════ -->
+  <!-- ═══════════ 매매기록 (예전 이름 '관심종목 매매기록'·'초단기 결과') ═══════════ -->
   <section id="tab-shortlog" class="hide">
     <div class="card">
-      <h2>관심종목 매매기록</h2>
+      <h2>매매기록</h2>
       <details class="help">
         <summary>이 표는 무엇인가</summary>
         <div class="body">
-          <p>⭐ 관심종목 탭의 주문 지시서에서 <b>✅ 매매기록 반영</b>을 누른 것들이 한 줄씩 쌓입니다.
+          <p>한국 주식 탭의 주문 지시서에서 <b>✅ 매매기록 반영</b>을 누른 것들이 한 줄씩 쌓입니다.
           누른 시점의 <b>기준단가·매도단가·수량</b>을 그대로 적어 두므로, 나중에 종목을 지우거나
           기준을 다시 잡아도 이 기록은 바뀌지 않습니다.</p>
           <p><b>손익</b>은 <code>(매도단가 − 기준단가) × 수량</code> 이고, <b>비용</b>은 그 매도에 드는
@@ -761,7 +770,7 @@
     </div>
 
     <div id="shortLogEmpty" class="empty">
-      아직 기록이 없습니다. ⭐ 관심종목 탭에서 매도 신호가 나면 주문 지시서의 <b>✅ 매매기록 반영</b>을 누르세요.
+      아직 기록이 없습니다. 한국 주식 탭에서 매도 신호가 나면 주문 지시서의 <b>✅ 매매기록 반영</b>을 누르세요.
     </div>
 
     <div class="card hide" id="shortLogCard">
