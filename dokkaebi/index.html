@@ -689,6 +689,9 @@
 
     <div class="card hide" id="usHoldCard">
       <h2>현재 보유 현황 <span class="dim" style="font-weight:400;font-size:12px">미국 주식 · 단가는 달러</span></h2>
+      <!-- 보유 내용은 개인 재무정보라 로그인했을 때만 보여 준다 -->
+      <p class="empty" id="usHoldLogin" style="margin:10px 0 0">로그인하면 보유 종목이 나타납니다. 오른쪽 위 <b>Google로 로그인</b>을 눌러 주세요.</p>
+      <div id="usHoldBody" hidden>
       <div class="tbl-wrap">
         <table id="usHoldTable">
           <thead>
@@ -728,6 +731,7 @@
           합쳐 따로 신고하는 세금이라 넣지 않았습니다.</p>
         </div>
       </details>
+      </div>
     </div>
   </section>
 

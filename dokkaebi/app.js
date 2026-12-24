@@ -631,7 +631,12 @@ async function onSignedIn(user) {
    */
   const guest = loadGuest();
   const cached = loadLocal(user.uid);
-  if (cached && !stateDirty && !worthSaving()) replaceState(cached);
+  /*
+   * stateDirty 는 보지 않는다. 화면을 열면 현금 이자를 붙이는 일이 저절로 돌아 '건드렸다' 가
+   * 되는데, 그걸 보고 이 사본을 건너뛰면 아래 cacheLocal 이 빈 상태로 덮어쓴다 — 클라우드를
+   * 못 불러온 날에는 자료가 이 기기에서 사라진다. 화면에 쓸 내용이 없으면 사본이 늘 낫다.
+   */
+  if (cached && !worthSaving()) replaceState(cached);
 
   const how = await reconcileOnSignIn();
 
@@ -663,6 +668,7 @@ function onSignedOut() {
 
 function renderAuth(user) {
   renderGuestBar(user);
+  renderUsHold();             // 미국 주식 보유 현황은 로그인했을 때만 보인다
   const inBtn = $('signInBtn');
   const box = $('authUser');
   if (!inBtn || !box) return;
@@ -3314,6 +3320,21 @@ function bindUsHold(tb) {
 function renderUsHold() {
   const list = state.usStocks;
   $('usHoldCard').classList.toggle('hide', !list.length);
+  /*
+   * 보유 종목은 로그인했을 때만 보여 준다. 로그인하지 않았으면 줄을 만들지도 않는다 —
+   * 숨기기만 하면 로그아웃한 뒤에도 문서에 주수·기준단가가 남는다. 적어 둔 것은 지우지 않는다.
+   */
+  const signedIn = !!cloud.user;
+  $('usHoldLogin').hidden = signedIn;
+  $('usHoldBody').hidden = !signedIn;
+  if (!signedIn) {
+    usSellForm = null; usHoldKey = '';
+    $('usHoldTable').querySelector('tbody').innerHTML = '';
+    $('usHoldSummary').innerHTML = '';
+    $('usSellNote').textContent = '';
+    renderUsSell();
+    return;
+  }
   if (usSellForm && !list.some((x) => x.code === usSellForm.code)) usSellForm = null;
   const tb = $('usHoldTable').querySelector('tbody');
   const key = list.map((x) => `${x.code}:${x.name}`).join('|');
