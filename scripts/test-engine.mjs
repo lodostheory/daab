@@ -7,7 +7,7 @@
 
 import {
   runBacktest, runComparison, computeOrders, alignSeries, driftSeverity, driftLabel,
-  computeShortOrders, shortSell, DEFAULT_SHORT_RULE,
+  computeShortOrders, shortSell, usSell, DEFAULT_SHORT_RULE,
   normalizeWeights, checkBands, DEFAULT_COSTS,
   estimateMoments, shrinkCov, kellyWeights, kellyGrowthRatio,
   accrueCashInterest,
@@ -636,6 +636,18 @@ console.log('\n[초단기 기록] 수량·단가를 고쳐 적어도 지시서�
   ok('수량 0 이면 비용·손익도 0', shortSell({ base: 10000, price: 12400, qty: 0 }).cost === 0 && shortSell({ base: 10000, price: 12400, qty: 0 }).gross === 0);
   ok('소수 수량은 내린다 · 문자열도 받는다', shortSell({ base: '10000', price: '11000', qty: '3.9' }).qty === 3);
   ok('기준단가가 없으면 수익률은 null', shortSell({ base: 0, price: 11000, qty: 1 }).ret === null);
+}
+
+console.log('\n[미국 주식 매도] 단가는 달러, 결과는 원화 — 환율 하나로');
+{
+  // 100달러에 산 2.5주를 134.05달러에 — 환율 1,321.50 · 수수료 0.25%
+  const t = usSell({ base: 100, price: 134.05, qty: 2.5, feePct: 0.25, fx: 1321.5 });
+  ok('소수점 주식도 그대로 · 매도금액 = 수량 × 단가 × 환율', t.qty === 2.5 && near(t.usd, 335.125) && near(t.amount, 335.125 * 1321.5), JSON.stringify(t));
+  ok('손익 = (매도 − 기준) × 수량 × 환율', near(t.gross, 34.05 * 2.5 * 1321.5));
+  ok('비용은 수수료만 · 순손익 = 손익 − 비용', near(t.cost, 335.125 * 1321.5 * 0.0025) && near(t.net, t.gross - t.cost));
+  ok('수익률은 달러 기준 +34.05%', near(t.ret, 0.3405));
+  ok('손실이면 음수', usSell({ base: 150, price: 120, qty: 1, fx: 1300 }).gross === -39000);
+  ok('환율·기준단가가 없으면 지어내지 않는다', usSell({ base: 100, price: 120, qty: 1 }).amount === 0 && usSell({ base: 0, price: 120, qty: 1, fx: 1300 }).ret === null);
 }
 
 /* ───────────────── 결과 ───────────────── */

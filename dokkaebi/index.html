@@ -198,6 +198,34 @@
   }
   #shortTable .fr-tag{display:inline-block;font-size:10.5px;font-weight:650;color:var(--muted);
     background:#f2f4f7;border-radius:4px;padding:0 4px;margin-right:4px;vertical-align:1px}
+  /* 미국 주식 매도 기록 칸 — 표 밖에 두어 폰에서도 옆으로 밀지 않고 쓴다 */
+  .us-sell{margin-top:12px;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:#fafbfc}
+  .us-sell[hidden]{display:none}
+  .us-sell label{font-size:12px;font-weight:600;color:var(--muted);margin:0}
+  .us-sell label input{display:block;width:130px;margin-top:3px}
+  .us-sell .us-sell-btns{margin-top:19px;display:inline-flex;gap:6px}
+  .us-sell .us-sell-sum{font-size:13px;line-height:1.6;margin:8px 0 0}
+  #usFee{padding:5px 8px}
+  /* 폰 — 보유 현황도 줄을 카드처럼. 표 그대로면 수익률과 '매도 기록' 이 오른쪽 밖으로 밀린다 */
+  @media (max-width:520px){
+    #usHoldTable thead{display:none}
+    #usHoldTable tr[data-c]{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;padding:10px 2px;border-bottom:1px solid var(--line2)}
+    #usHoldTable tr[data-c] td{display:block;border:0;padding:0;text-align:left;white-space:normal}
+    #usHoldTable tr[data-c] td:nth-child(1){order:1;grid-column:1 / 3}
+    #usHoldTable tr[data-c] td:nth-child(8){order:2;text-align:right}
+    #usHoldTable tr[data-c] td:nth-child(n+2):nth-child(-n+7){order:3}
+    #usHoldTable tr[data-c] td:nth-child(9){order:4;grid-column:1 / -1;display:flex;gap:6px}
+    #usHoldTable tr[data-c] td:nth-child(9) .btn{flex:1}
+    #usHoldTable tr[data-c] td:nth-child(n+2):nth-child(-n+7)::before{display:block;font-size:11px;color:var(--muted);font-weight:600;margin-bottom:2px}
+    #usHoldTable tr[data-c] td:nth-child(2)::before{content:'보유 주수'}
+    #usHoldTable tr[data-c] td:nth-child(3)::before{content:'기준단가($)'}
+    #usHoldTable tr[data-c] td:nth-child(4)::before{content:'현재가($)'}
+    #usHoldTable tr[data-c] td:nth-child(5)::before{content:'수익률'}
+    #usHoldTable tr[data-c] td:nth-child(6)::before{content:'평가금액'}
+    #usHoldTable tr[data-c] td:nth-child(7)::before{content:'전일 대비'}
+    #usHoldTable tr[data-c] td input{width:100% !important;box-sizing:border-box}
+    .us-sell .us-sell-btns{margin-top:4px}
+  }
   /* 미국 주식 — 지금 값(정규장이 열려 있으면 정규장, 아니면 시간외)에 '지금' 표시 */
   #usTable td{vertical-align:top}
   #usTable .us-now{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent);
@@ -624,6 +652,8 @@
           증권거래세·농어촌특별세·수수료·슬리피지입니다. <b>순손익</b>은 비용까지 뺀 값으로,
           위의 누적 숫자는 모두 순손익 기준입니다.</p>
           <p><b>매도금액</b>은 <b>판 수량 × 매도단가</b>입니다(비용을 빼기 전).</p>
+          <p>🇺🇸 <b>미국 주식</b> 탭에서 남긴 기록도 여기 쌓입니다. 단가는 달러, 매도금액·손익·비용은 <b>기록한 순간의
+          환율</b>로 바꾼 원화입니다. 그 환율은 매도금액 아래에 적혀 있고, 나중에 환율이 변해도 바뀌지 않습니다.</p>
           <p class="pos">실제 체결가·수수료는 증권사마다 다릅니다. 여기 적히는 것은 <b>지시서의
           값으로 계산한 추정치</b>이지 계좌의 실현손익이 아닙니다.</p>
           <p><b>초기화</b>를 누르면 기록이 전부 지워집니다 — 되돌릴 수 없습니다.</p>
@@ -831,8 +861,51 @@
           </div>
           <p>미국 서머타임에 맞춰 한 시간씩 바뀝니다. 시간외 거래는 거래량이 적어 가격이 크게
           튈 수 있습니다. 이 탭을 열어 두면 30초마다 다시 받습니다.</p>
-          <p>종목은 이 기기(로그인했으면 계정)에 저장됩니다. 보기만 하는 탭이라 ⭐ 관심종목의
-          매도 신호·텔레그램 알림과는 이어져 있지 않습니다.</p>
+          <p>종목은 이 기기(로그인했으면 계정)에 저장됩니다. 텔레그램 알림과는 이어져
+          있지 않습니다.</p>
+        </div>
+      </details>
+    </div>
+
+    <div class="card hide" id="usHoldCard">
+      <h2>현재 보유 현황 <span class="dim" style="font-weight:400;font-size:12px">미국 주식 · 단가는 달러</span></h2>
+      <div class="tbl-wrap">
+        <table id="usHoldTable">
+          <thead>
+            <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가($)</th><th>현재가($)</th><th>수익률</th><th>평가금액</th><th>전일 대비</th><th class="l">판정</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="us-sell" id="usSellBox" hidden>
+        <b id="usSellName"></b>
+        <div class="row" style="margin-top:8px;align-items:flex-start;gap:12px">
+          <label>매도 수량<input type="text" id="usSellQty" class="num-in" inputmode="decimal" autocomplete="off"><span class="fx-sub dim" id="usSellHold"></span></label>
+          <label>매도 단가($)<input type="text" id="usSellPx" class="num-in" inputmode="decimal" autocomplete="off"><span class="fx-sub dim" id="usSellRef"></span></label>
+          <span class="us-sell-btns"><button class="btn sm" id="usSellApply" type="button">✅ 매매기록 반영</button>
+          <button class="btn ghost sm" id="usSellCancel" type="button">취소</button></span>
+        </div>
+        <p class="us-sell-sum" id="usSellSum"></p>
+        <p class="neg" style="font-size:12.5px;margin:4px 0 0" id="usSellErr"></p>
+      </div>
+      <p class="dim" style="font-size:12.5px;margin:8px 0 0" id="usSellNote" aria-live="polite"></p>
+      <div class="metrics" id="usHoldSummary" style="margin-top:12px"></div>
+      <div class="row" style="margin-top:12px">
+        <label class="dim" style="font-size:12.5px;display:inline-flex;align-items:center;gap:6px;margin:0">매도 수수료
+          <input type="text" id="usFee" class="num-in" inputmode="decimal" autocomplete="off" style="width:64px"> %</label>
+      </div>
+      <details class="help" style="margin-top:10px">
+        <summary>이 표와 매도 기록을 읽는 법</summary>
+        <div class="body">
+          <p><b>현재가</b>는 지금 거래되는 쪽(정규장 또는 시간외)의 값입니다. <b>판정</b>은 ⭐ 관심종목에 적어 둔
+          익절선·손절선을 같이 씁니다. 소수점 주식도 넣을 수 있습니다.</p>
+          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 관심종목 매매기록</b>에
+          남길 수 있습니다. 매도 신호가 없어도 언제든 됩니다. 일부만 팔면 남은 주수로 줄고, 다 팔면 주수와
+          기준단가가 비워집니다. 시세를 계속 볼 수 있게 종목은 목록에 남습니다.</p>
+          <p><b>환율은 반영을 누르는 순간의 KEB하나은행 매매기준율</b>을 새로 받아 씁니다. 산 금액과 판 금액에 같은
+          환율을 쓰므로 <b>환율이 변해서 생긴 손익(환차손익)은 들어 있지 않습니다</b>. 환전 수수료도 빠져 있습니다.</p>
+          <p><b>비용</b>은 매도 수수료만입니다. 증권사마다 다르니 위에서 고치세요. 해외주식 <b>양도소득세</b>는 1년 손익을
+          합쳐 따로 신고하는 세금이라 넣지 않았습니다.</p>
         </div>
       </details>
     </div>
