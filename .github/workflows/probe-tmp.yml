@@ -1,0 +1,18 @@
+name: 진단 — 해외 지수 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-tmp.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - shell: bash {0}
+        run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'
+          TZ=Asia/Seoul date
+          P=https://polling.finance.naver.com/api/realtime/worldstock/index
+          echo "RAW $(curl -s -m 10 -A "$UA" "$P/.IXIC,.VNI")"
+          for q in VNI 베트남 호치민 VN-Index; do echo "AC $q $(curl -s -m 10 -G -A "$UA" https://ac.stock.naver.com/ac --data-urlencode "q=$q" --data-urlencode target=stock,index,marketindicator | head -c 700)"; done
+          for c in .VNI .VNINDEX .VNI30; do echo "BASIC $c $(curl -s -m 10 -A "$UA" -w ' [%{http_code}]' "https://api.stock.naver.com/index/$c/basic" | head -c 900)"; done
