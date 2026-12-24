@@ -112,7 +112,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 {
   const { page, ctx, errs } = await open();
   const top = await labels(page, '#mainTabs button');
-  ok(top.join(' | ') === '⭐관심종목 | US미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
+  ok(top.join(' | ') === '⭐관심종목 | 미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
   const sub = await labels(page, '#demonTabs button');
   ok(sub.join(' | ') === '① 포트폴리오 | ② 켈리 비중 | ③ 리밸런싱 | ④ 백테스트 | 📖이론 설명', `아랫줄은 ①~④·이론 설명 (${sub.join(' | ')})`);
 
@@ -801,7 +801,14 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
 
   await page.click('[data-tab="shortlog"]');
   const log = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => [...x.children].map((d) => d.textContent.replace(/\s+/g, ' ').trim())));
-  ok(log.length === 2 && /엔비디아 US NVDA/.test(log[1][1]) && log[1][3] === '1.5주' && log[1][4] === '$100.00' && log[1][5] === '$140.50' && log[1][6] === `${W(1.5 * 140.5 * 1412.3)}환율 1,412.30`, `매매기록 한 줄 (${log[1].slice(1, 7).join(' | ')})`);
+  ok(log.length === 2 && /엔비디아 NVDA/.test(log[1][1]) && log[1][3] === '1.5주' && log[1][4] === '$100.00' && log[1][5] === '$140.50' && log[1][6] === `${W(1.5 * 140.5 * 1412.3)}환율 1,412.30`, `매매기록 한 줄 (${log[1].slice(1, 7).join(' | ')})`);
+  const flag = await page.evaluate(async () => {
+    const at = (s) => { const e = document.querySelector(s); const b = e.getBoundingClientRect(); return [Math.round(b.width), Math.round(b.height), getComputedStyle(e).backgroundImage]; };
+    const a = at('#mainTabs .us-flag'), b = at('#shortLogTable .us-flag');
+    const img = new Image(); img.src = /url\("(.+)"\)/.exec(a[2])[1]; await img.decode();
+    return { a: a.slice(0, 2).join('x'), b: b.slice(0, 2).join('x'), same: a[2] === b[2], w: img.naturalWidth };
+  });
+  ok(flag.a === '19x13' && flag.b === '16x11' && flag.same && flag.w > 30, `탭과 매매기록에 미국 국기 그림 (${JSON.stringify(flag)})`);
   ok(log[1][10] === '+' + W(want.net), `순손익 칸 (${log[1][10]})`);
   const cap = (1.5 * 100 + 1 * 200) * 1412.3, net = st.shortLog.reduce((a, x) => a + x.net, 0);
   ok((await page.textContent('#shortLogSummary')).includes(`${net >= 0 ? '+' : ''}${((net / cap) * 100).toFixed(2)}%`), '투입 대비도 원화로 바꿔 센다');
@@ -856,6 +863,22 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
   ok(fit[0] <= fit[1] && fit[2] <= fit[1], `폰에서 매도 기록 칸이 화면 안에 든다 (${fit.join('/')})`);
   await (await ph.page.$('#usHoldCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-hold-phone.png') });
   await ph.ctx.close();
+}
+
+console.log('\n[18] 단일 파일 버전(standalone.html) — 열리고 탭이 바뀐다');
+{
+  const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 });
+  const page = await ctx.newPage();
+  const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
+  await page.route(/^https?:/, (r) => r.abort());
+  await page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [], shortLog: [{ at: '2026-12-24T02:00:00Z', code: 'NVDA.O', name: '엔비디아', signal: 'take', qty: 1, base: 120, price: 139.7, ret: 0.1642, gross: 26292, cost: 466, net: 25826, cur: 'USD', fx: 1334.6 }] })));
+  await page.goto('file://' + path.join(ROOT, 'dokkaebi/standalone.html')); await page.waitForTimeout(1500);
+  await page.click('[data-tab="shortlog"]');
+  ok((await visibleSections(page)).join() === 'tab-shortlog' && errs.length === 0, '코드가 돌고 탭이 바뀐다', errs.join(' | '));
+  ok(/엔비디아/.test(await page.textContent('#shortLogTable tbody')), '저장된 매매기록이 보인다');
+  ok(await page.$eval('#mainTabs .us-flag', (e) => /^url\("data:image\/png/.test(getComputedStyle(e).backgroundImage)), '국기 그림이 파일 안에 들어 있다');
+  await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-standalone.png') });
+  await ctx.close();
 }
 
 console.log('\n[11] 폰 폭');

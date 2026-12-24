@@ -97,6 +97,7 @@ async function main() {
    * 자연스럽게 넘어가지만, 그림은 깨진 아이콘이 그대로 보인다.)
    */
   const logo = await readFile(path.join(APP, 'logo.png'));
+  const flag = await readFile(path.join(APP, 'us-flag.png'));
   const logoUri = 'data:image/png;base64,' + logo.toString('base64');
 
   const tag = '<script type="module" src="./app.js"></script>';
@@ -109,6 +110,7 @@ async function main() {
    * (아이콘까지 script 로 미루면 깨진 아이콘이 잠깐 보이는 일은 없다).
    */
   const withLogo = html
+    .replace('url(./us-flag.png)', `url(data:image/png;base64,${flag.toString('base64')})`)
     .replace('<img src="./logo.png"', `<img src="${logoUri}"`)
     .replace('<link rel="icon" type="image/png" href="./logo.png">', '<link rel="icon" type="image/png">')
     .replace('<link rel="apple-touch-icon" href="./logo.png">',
@@ -117,11 +119,13 @@ async function main() {
       + 'document.querySelectorAll(\'link[rel="icon"],link[rel="apple-touch-icon"]\')'
       + '.forEach(function(l){l.href=i.src;});});</script>');
 
+  /*
+   * 바꿔 넣을 것은 **함수로** 준다. 문자열로 주면 그 안의 $' · $& 같은 두 글자가 '일치한
+   * 곳의 뒤쪽' 같은 뜻으로 풀린다 — 코드에 '$' + 값 이 생기자 그 자리에 HTML 이 통째로
+   * 끼어들어 이 파일만 문법 오류로 멈춰 있었다.
+   */
   const out = withLogo
-    .replace(
-    tag,
-    `<script type="module">\n${bundle}\n</script>`
-  ).replace(
+    .replace(tag, () => `<script type="module">\n${bundle}\n</script>`).replace(
     '<title>',
     '<!-- 이 파일은 scripts/build-standalone.mjs 로 생성됩니다. 직접 수정하지 마세요. -->\n<title>'
   );

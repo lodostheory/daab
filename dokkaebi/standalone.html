@@ -130,8 +130,10 @@
   nav.tabs button.ref:hover .bk,nav.tabs button.ref.on .bk{opacity:.8}
   /* 윗줄 탭의 그림문자 간격 */
   #mainTabs button .bk{margin-right:4px;font-size:13px}
-  /* 국기 그림은 윈도우에서 작은 글자로 나온다 — 처음부터 글자로 적는다 */
-  #mainTabs button .bk.us-mark{font-size:12px;font-weight:800;letter-spacing:.3px}
+  /* 미국 국기 — 국기 이모지는 윈도우에서 글자로 나오므로 그림 파일을 쓴다. 높이를 글자에 맞춘다 */
+  .us-flag{display:inline-block;width:19px;height:13px;background:url(data:image/png;base64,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) center/100% 100% no-repeat;
+    border-radius:2px;vertical-align:-2px}
+  .us-flag.s{width:16px;height:11px;vertical-align:-1px;margin-right:3px}
   /*
    * 새넌의 도깨비(①~④·이론 설명)는 한 갈래라 윗줄 오른쪽 끝에 한 칸으로 모아 두고,
    * 누르면 아랫줄이 펼쳐진다. 갈래가 바뀌는 그 칸만 오른쪽 끝으로 민다 — 남는
@@ -459,7 +461,7 @@
   -->
   <nav class="tabs" id="mainTabs">
     <button data-tab="short" class="on"><span class="bk" aria-hidden="true">⭐</span>관심종목</button>
-    <button data-tab="us"><span class="bk us-mark" aria-hidden="true">US</span>미국 주식</button>
+    <button data-tab="us"><span class="bk us-flag" aria-hidden="true"></span>미국 주식</button>
     <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>관심종목 매매기록</button>
     <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
     <button data-tab="fx"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
@@ -7521,12 +7523,12 @@ function renderUsHold() {
     if (shares > 0 && ret !== null) { bought += shares * base; valued += shares * px; pairs++; }
     const cell = (c, html, title = '') => { const td = tr.querySelector(c); td.innerHTML = html; td.title = title; };
     const pctHtml = (r) => (r === null ? '<span class="dim">-</span>' : `<span class="${upDown(r)}">${r >= 0 ? '+' : ''}${(r * 100).toFixed(2)}%</span>`);
-    cell('.u-px', px ? `${usd4(px)}<span class="fx-sub dim">${escapeHtml(now.tag)}</span>` : '<span class="dim">-</span>');
-    cell('.u-ret', pctHtml(ret), ret === null ? '기준단가나 현재가가 없어 계산할 수 없습니다' : `기준단가 ${usd4(base)} → 현재가 ${usd4(px)}`);
+    cell('.u-px', px ? `$${usd4(px)}<span class="fx-sub dim">${escapeHtml(now.tag)}</span>` : '<span class="dim">-</span>');
+    cell('.u-ret', pctHtml(ret), ret === null ? '기준단가나 현재가가 없어 계산할 수 없습니다' : `기준단가 $${usd4(base)} → 현재가 $${usd4(px)}`);
     cell('.u-val', !px ? '<span class="dim">-</span>'
-      : `${rate ? won(shares * px * rate) + '원' : '-'}<span class="fx-sub dim">${usd2(shares * px)}</span>`);
+      : `${rate ? won(shares * px * rate) + '원' : '-'}<span class="fx-sub dim">$${usd2(shares * px)}</span>`);
     const day = now && now.prev > 0 ? px / now.prev - 1 : null;
-    cell('.u-day', pctHtml(day), day === null ? '' : `전일 종가 ${usd4(now.prev)} 대비`);
+    cell('.u-day', pctHtml(day), day === null ? '' : `전일 종가 $${usd4(now.prev)} 대비`);
     // 관심종목에 적어 둔 익절·손절선을 같이 쓴다
     const sig = ret === null ? null : take > 0 && ret >= take - 1e-12 ? 'take' : stop > 0 && ret <= -stop + 1e-12 ? 'stop' : null;
     cell('.u-sig', sig === 'take' ? '<span class="pill up">익절 매도</span>' : sig === 'stop' ? '<span class="pill down">손절 매도</span>'
@@ -7537,9 +7539,9 @@ function renderUsHold() {
   }
   const pl = valued - bought;
   $('usHoldSummary').innerHTML = !held ? '' : [
-    { k: '총 평가금액', v: rate ? wonShort(val * rate) : '-', d: `${usd2(val)} · ${held}종목` },
+    { k: '총 평가금액', v: rate ? wonShort(val * rate) : '-', d: `$${usd2(val)} · ${held}종목` },
     { k: '기준단가 대비 손익', v: pairs && rate ? `<span class="${upDown(pl)}">${pl >= 0 ? '+' : ''}${wonShort(pl * rate)}</span>` : '-',
-      d: pairs ? `${pl >= 0 ? '+' : '−'}${usd2(Math.abs(pl))} · ${signPct(valued / bought - 1)}${pairs < held ? ` (${pairs}종목 기준)` : ''}` : '기준단가를 적으면 나옵니다' },
+      d: pairs ? `${pl >= 0 ? '+' : '−'}$${usd2(Math.abs(pl))} · ${signPct(valued / bought - 1)}${pairs < held ? ` (${pairs}종목 기준)` : ''}` : '기준단가를 적으면 나옵니다' },
     { k: '적용 환율', v: rate ? `${fxNum(rate)}원` : '-', d: rate ? `1달러 · ${kstText(usdKrw.at)} 고시` : '환율을 받지 못했습니다' },
   ].map((c) => `<div class="metric"><div class="k">${c.k}</div><div class="v">${c.v}</div><div class="d">${c.d}</div></div>`).join('');
   renderUsSell();
@@ -7571,11 +7573,11 @@ function renderUsSell() {
   if ($('usSellQty') !== focused) $('usSellQty').value = qty ? String(qty) : '';
   if ($('usSellPx') !== focused) $('usSellPx').value = price ? String(price) : '';
   $('usSellHold').textContent = `보유 ${qtyText(h.shares)}주`;
-  $('usSellRef').textContent = now ? `현재가 ${usd4(now.px)} (${now.tag})` : '현재가를 받지 못했습니다';
+  $('usSellRef').textContent = now ? `현재가 $${usd4(now.px)} (${now.tag})` : '현재가를 받지 못했습니다';
   const rate = usdKrw ? usdKrw.rate : 0;
   const t = usSell({ base: h.base, price, qty, feePct: state.usFeePct, fx: rate });
   $('usSellSum').innerHTML = why && !(qty > 0 && price > 0 && rate && h.base > 0) ? ''
-    : `매도금액 <b>${won(t.amount)}원</b> (${usd2(t.usd)}) · 수익률 <b class="${upDown(t.ret)}">${signPct(t.ret)}</b>`
+    : `매도금액 <b>${won(t.amount)}원</b> ($${usd2(t.usd)}) · 수익률 <b class="${upDown(t.ret)}">${signPct(t.ret)}</b>`
       + ` · 손익 ${signWon(t.gross)}원 − 비용 ${won(t.cost)}원 = 순손익 <b class="${upDown(t.net)}">${signWon(t.net)}원</b>`
       + `<br>지금 환율 1달러 ${fxNum(rate)}원 — 반영을 누르는 순간의 환율로 다시 계산합니다.`;
   $('usSellErr').textContent = why;
@@ -7784,10 +7786,7 @@ function applyShortOrders() {
 
 /** 원장 한 줄의 단가를 원화로 바꾸는 배율. 국내는 1, 미국 주식은 기록할 때의 환율 */
 const logFx = (r) => (r.cur === 'USD' ? Number(r.fx) || 0 : 1);
-const logPx = (r, v) => (r.cur === 'USD' ? '
-</body>
-</html>
- + usd4(v || 0) : won(v || 0));
+const logPx = (r, v) => (r.cur === 'USD' ? '$' + usd4(v || 0) : won(v || 0));
 
 function renderShortLog() {
   const log = state.shortLog;
@@ -7825,12 +7824,12 @@ function renderShortLog() {
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
     return `<tr data-i="${i}">
       <td class="l dim num" style="font-size:12px">${when}</td>
-      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? 'US ' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
+      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? '<span class="us-flag s" title="미국 주식"></span>' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
       <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절' : '손절'}</span></td>
       <td class="num">${qtyText(r.qty)}주</td>
       <td class="num">${logPx(r, r.base)}</td>
       <td class="num">${logPx(r, r.price)}</td>
-      <td class="num"${r.cur === 'USD' ? ` title="${usd2(r.qty * r.price)} × ${fxNum(r.fx)}원 (${kstText(r.fxAt)} 고시)"` : ''}>${won((r.qty || 0) * (r.price || 0) * logFx(r))}${
+      <td class="num"${r.cur === 'USD' ? ` title="$${usd2(r.qty * r.price)} × ${fxNum(r.fx)}원 (${kstText(r.fxAt)} 고시)"` : ''}>${won((r.qty || 0) * (r.price || 0) * logFx(r))}${
         r.cur === 'USD' ? `<span class="fx-sub dim">환율 ${fxNum(r.fx)}</span>` : ''}</td>
       <td class="num ${cls(r.ret)}">${r.ret >= 0 ? '+' : ''}${((r.ret || 0) * 100).toFixed(2)}%</td>
       <td class="num ${cls(r.gross)}">${r.gross >= 0 ? '+' : ''}${won(r.gross || 0)}</td>

@@ -3665,7 +3665,7 @@ function renderShortLog() {
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
     return `<tr data-i="${i}">
       <td class="l dim num" style="font-size:12px">${when}</td>
-      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? 'US ' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
+      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? '<span class="us-flag s" title="미국 주식"></span>' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
       <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절' : '손절'}</span></td>
       <td class="num">${qtyText(r.qty)}주</td>
       <td class="num">${logPx(r, r.base)}</td>
