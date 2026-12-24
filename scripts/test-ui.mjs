@@ -55,13 +55,13 @@ const ok = (c, m, d = '') => { if (c) { pass++; console.log('  ✅ ' + m); } els
 const browser = await chromium.launch();
 
 /** 새 창 하나. idx: /api/index 가 줄 것(숫자면 그 상태 코드로 실패) */
-async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500, price = null, history = null, routes = null, login = false, cloudFail = false } = {}) {
+async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobile = false, fxgold = null, hist = 500, price = null, history = null, routes = null, login = false, doc = null } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile });
   const page = await ctx.newPage();
   const errs = [];
   page.on('pageerror', (e) => errs.push(String(e)));
   const hits = { idx: 0, hist: 0 };
-  // 구글 로그인 SDK 는 받지 않는다 — 로그인 없이(이 기기 저장) 뜨는 화면을 본다
+  // 구글 로그인 SDK 는 받지 않는다 — 로그인 없이 뜨는 화면을 본다
   await page.route(/^https:\/\/[^/]*(gstatic\.com|googleapis\.com|firebaseapp\.com)\//, (r) => r.abort());
   hits.price = 0; hits.history = 0;
   // price: (codes) => {prices} 또는 null(500). history: (code) => series 또는 null(502)
@@ -88,14 +88,23 @@ async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobil
     return typeof v === 'number' ? r.fulfill({ status: v, body: 'x' })
       : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
   });
-  // login: 구글 로그인 대신 가짜 계정(u1). 클라우드 문서는 비어 있는 것으로 시작한다
-  if (login) await page.route('**/auth.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: `
-    const U = { uid: 'u1', email: 't@example.com', displayName: '시험', photoURL: null }; let doc = null, cb0 = null;
+  /*
+   * login: 구글 로그인 대신 가짜 계정(u1). 클라우드 문서는 sessionStorage 의 doc 이 대신한다
+   * (새로고침해도 남는다). doc 을 주면 그 내용이 이미 저장된 계정이다.
+   * sessionStorage 의 fail 에 'load'·'save' 를 적어 두면 그 일이 실패한다.
+   */
+  if (login || doc) {
+    if (doc) await page.addInitScript((d) => { if (!sessionStorage.getItem('doc')) sessionStorage.setItem('doc', JSON.stringify({ state: d })); }, doc);
+    await page.route('**/auth.js', (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: `
+    const U = { uid: 'u1', email: 't@example.com', displayName: '시험', photoURL: null }; let cb0 = null; const S = sessionStorage;
+    const bad = (k) => { if ((S.getItem('fail') || '').includes(k)) throw new Error('offline ' + k); };
     export const cloud = { user: null, error: null, ready: true,
-      async watch(cb) { cb0 = cb; if (!sessionStorage.getItem('out')) this.user = U; cb(this.user); },
-      async signIn() { sessionStorage.removeItem('out'); this.user = U; cb0(U); },
-      async signOut() { sessionStorage.setItem('out', '1'); this.user = null; cb0(null); },
-      async load() { if (${cloudFail}) throw new Error('offline'); return doc; }, async save(s) { doc = { state: JSON.parse(JSON.stringify(s)) }; return true; } };` }));
+      async watch(cb) { cb0 = cb; if (!S.getItem('out')) this.user = U; cb(this.user); },
+      async signIn() { S.removeItem('out'); this.user = U; cb0(U); },
+      async signOut() { S.setItem('out', '1'); this.user = null; cb0(null); },
+      async load() { bad('load'); return JSON.parse(S.getItem('doc') || 'null'); },
+      async save(s) { bad('save'); S.setItem('doc', JSON.stringify({ state: s })); S.setItem('saves', String(Number(S.getItem('saves') || 0) + 1)); return true; } };` }));
+  }
   if (routes) await routes(page);
   if (time) await page.clock.install({ time });
   await page.goto(base, { waitUntil: 'load' });
@@ -103,6 +112,9 @@ async function open({ width = 1400, height = 1000, idx = IDX, time = null, mobil
   return { page, ctx, errs, hits };
 }
 const clone = (o) => JSON.parse(JSON.stringify(o));
+/** 계정에 저장된 것. 묶어서 올리므로(1.2초) 그만큼 시계를 돌린 뒤에 본다 */
+const cloudDoc = async (page) => { await page.clock.runFor(1300); await page.waitForTimeout(60); return page.evaluate(() => { const d = JSON.parse(sessionStorage.getItem('doc') || 'null'); return d && d.state; }); };
+const deviceKeys = (page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('dokkaebi')).join());
 const labels = (page, sel) => page.$$eval(sel, (bs) => bs.map((b) => b.textContent.trim()));
 const visibleSections = (page) => page.$$eval('section[id^="tab-"]', (ss) => ss.filter((s) => !s.classList.contains('hide')).map((s) => s.id));
 const onTabs = (page) => page.$$eval('nav.tabs button.on', (bs) => bs.map((b) => b.dataset.tab));
@@ -299,15 +311,15 @@ console.log('\n[13] 관심종목 — ETF 담기');
     px: tr.querySelector('.v-px').textContent.trim(),
     base: tr.querySelector('.sb-in').value,
   })).catch(() => null);
-  const saved = (page, code) => page.evaluate((c) => {
-    const raw = localStorage.getItem('dokkaebi.state.v1'); if (!raw) return null;
-    const st = JSON.parse(raw); const h = (st.short && st.short.holdings || []).find((x) => x.code === c);
-    return h ? { base: h.base, price: st.live && st.live.prices ? st.live.prices[c] : undefined } : null;
-  }, code);
+  const saved = async (page, code) => {
+    const st = await cloudDoc(page); if (!st) return null;
+    const h = (st.short && st.short.holdings || []).find((x) => x.code === code);
+    return h ? { base: h.base, price: st.live && st.live.prices ? st.live.prices[code] : undefined } : null;
+  };
 
   // ① 장중 — 네이버 현재가가 오는 경우
   {
-    const { page, ctx, errs, hits } = await open({ time: Date.parse('2026-12-03T10:00:00+09:00'),
+    const { page, ctx, errs, hits } = await open({ time: Date.parse('2026-12-03T10:00:00+09:00'), login: true,
       price: (codes) => Object.fromEntries(codes.filter((c) => RT[c]).map((c) => [c, RT[c]])),
       history: (c) => HIST[c] || null });
     const opts = await page.$$eval('#shortList option', (os) => os.map((o) => o.value));
@@ -435,7 +447,7 @@ console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검�
   const NOW = Date.parse('2026-12-18T16:20:00+09:00');
 
   {
-    const { page, ctx, errs } = await open({ time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
+    const { page, ctx, errs } = await open({ time: NOW, login: true, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
     await page.click('[data-tab="us"]');
     ok((await visibleSections(page)).join() === 'tab-us', '미국 주식 탭이 열린다');
     await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
@@ -477,10 +489,11 @@ console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검�
     ok(page.usHits === h1, '다른 탭에 있으면 받지 않는다');
     await page.click('[data-tab="us"]');
 
-    // 빼기 — 새로고침해도 그대로 (이 기기에 저장)
+    // 빼기 — 새로고침해도 그대로 (계정에 저장)
     await page.click('#usTable .us-del[data-c="NVDA.O"]');
     const names = () => page.$$eval('#usTable tbody tr td:first-child > b', (bs) => bs.map((b) => b.textContent).join());
     ok(await names() === '코카콜라,코카콜라 콘솔리데이티드', `✕ 로 뺀다 (${await names()})`);
+    await cloudDoc(page);
     await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(300);
     await page.click('[data-tab="us"]');
     await page.waitForFunction(() => /70\.12/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
@@ -534,15 +547,11 @@ console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검�
 console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단가 고쳐 넣기');
 {
   // 삼성전자 기준 80,000 → 100,000 (+25% 익절) · SK하이닉스 기준 250,000 → 200,000 (−20% 손절)
-  const seed = (page) => page.addInitScript(() => {
-    if (sessionStorage.getItem('seeded')) return;
-    sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
-      short: { holdings: [{ code: '005930', shares: 10, base: 80000 }, { code: '000660', shares: 5, base: 250000 }], rule: { takePct: 20, stopPct: 10 } },
-      shortLog: [] }));
-  });
+  const SEED = { holdings: [],
+    short: { holdings: [{ code: '005930', shares: 10, base: 80000 }, { code: '000660', shares: 5, base: 250000 }], rule: { takePct: 20, stopPct: 10 } },
+    shortLog: [] };
   const PX = { '005930': { price: 100000, change: 0, ratio: 0 }, '000660': { price: 200000, change: 0, ratio: 0 } };
-  const { page, ctx, errs } = await open({ time: Date.parse('2026-12-22T10:00:00+09:00'), routes: seed,
+  const { page, ctx, errs } = await open({ time: Date.parse('2026-12-22T10:00:00+09:00'), doc: SEED,
     price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])) });
   const orow = (c) => page.$eval(`#shortOrderTable tr[data-c="${c}"]`, (tr) => ({
     qty: tr.querySelector('.so-qty').value, px: tr.querySelector('.so-px').value,
@@ -550,7 +559,7 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     amt: tr.querySelector('.so-amt').textContent, ret: tr.querySelector('.so-ret').textContent,
     dis: tr.querySelector('.so-apply').disabled, err: tr.querySelector('.so-err').textContent,
     btn: tr.querySelector('.so-apply').textContent.trim() })).catch(() => null);
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('dokkaebi.state.v1')));
+  const saved = () => cloudDoc(page);
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
 
@@ -650,8 +659,7 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     PX['360750'] = { price: 24000, change: 0, ratio: 0 };
     const { page, ctx } = await open({ time: Date.parse('2026-12-22T10:00:00+09:00'),
       price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])),
-      routes: async (page) => page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
-        short: { holdings: [{ code: '360750', shares: 3, base: 10000 }, { code: '005930', shares: 10, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] }))) });
+      doc: { holdings: [], short: { holdings: [{ code: '360750', shares: 3, base: 10000 }, { code: '005930', shares: 10, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] } });
     await page.waitForSelector('#shortOrderTable tr[data-c="005930"]', { timeout: 8000 });
     await page.clock.runFor(61 * 1000); await page.waitForTimeout(300);
     await page.route('**/api/history*', () => { /* 답하지 않는다 */ });
@@ -662,7 +670,7 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   }
   // 폰 폭 — 표는 제 칸 안에서만 밀리고 페이지는 밀리지 않는다
   {
-    const { page, ctx } = await open({ width: 390, height: 844, mobile: true, time: Date.parse('2026-12-22T10:00:00+09:00'), routes: seed,
+    const { page, ctx } = await open({ width: 390, height: 844, mobile: true, time: Date.parse('2026-12-22T10:00:00+09:00'), doc: SEED,
       price: (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]])) });
     await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
     const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
@@ -679,9 +687,9 @@ console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매�
   const item = (c) => pickForeign(parseBrokerTrades(B[c]), T[c] ? parseInvestorTrend(T[c]) : null, '2026-12-24');
   const final = { ...parseInvestorTrend(T['005930']), date: '2026-12-24' };
   let mode = 'open', hits = 0, asked = '';
+  const HOLD = { holdings: [], shortLog: [], short: { rule: { takePct: 20, stopPct: 10 },
+    holdings: [{ code: '005930', shares: 10, base: 170000 }, { code: '293490', shares: 5, base: 12000 }, { code: '069500', shares: 3, base: 80000 }] } };
   const routes = async (page) => {
-    await page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
-      short: { holdings: [{ code: '005930', shares: 10, base: 170000 }, { code: '293490', shares: 5, base: 12000 }, { code: '069500', shares: 3, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] })));
     await page.route(/\/api\/foreign\?/, (r) => {
       hits++; asked = new URL(r.request().url()).searchParams.get('codes');
       if (mode === 'fail') return r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' });
@@ -694,7 +702,7 @@ console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매�
   const cell = (page, c) => page.$eval(`#shortTable tr[data-c="${c}"] .v-fr`, (td) => ({ t: td.textContent.replace(/\s+/g, ' ').trim(), cls: (td.querySelector('b') || {}).className || '' }));
   const wait = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#shortTable tr[data-c="005930"] .v-fr').textContent), re, { timeout: 5000 });
   {
-    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price });
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, doc: HOLD, price });
     await wait(page, '추정');
     let a = await cell(page, '005930'), b = await cell(page, '293490'), e = await cell(page, '069500');
     ok(a.t === '추정−439,144매수 26,215 · 매도 465,359' && a.cls === 'neg', `장중 추정 — 순매도 (${a.t})`);
@@ -721,7 +729,7 @@ console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매�
   }
   {
     mode = 'evening';
-    const { page, ctx } = await open({ time: Date.parse('2026-12-25T11:00:00+09:00'), routes, price });
+    const { page, ctx } = await open({ time: Date.parse('2026-12-25T11:00:00+09:00'), routes, doc: HOLD, price });
     await wait(page, '확정');
     const a = await cell(page, '005930');
     ok(a.t.startsWith('12-24 확정+918,557'), `휴장일이면 날짜를 단다 (${a.t})`);
@@ -729,7 +737,7 @@ console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매�
   }
   {
     mode = 'fail';
-    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price, width: 390, height: 844, mobile: true });
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, doc: HOLD, price, width: 390, height: 844, mobile: true });
     await page.waitForSelector('#shortTable tr[data-c="005930"]'); await page.waitForTimeout(300);
     ok((await cell(page, '005930')).t === '-' && errs.length === 0, '못 받으면 지어내지 않고 -');
     const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
@@ -749,7 +757,7 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
     await page.route('**/api/fxgold', (r) => { fxHits++; return fxOk ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ fx: { rows: [{ pair: 'USD/KRW', base: rate, at: '2026-12-18T16:19:00+09:00', stale: false }] }, gold: {} }) }) : r.fulfill({ status: 500, body: 'x' }); });
   };
   const { page, ctx, errs } = await open({ time: Date.parse('2026-12-18T16:20:00+09:00'), routes, login: true });
-  const saved = () => page.evaluate(() => JSON.parse(localStorage.getItem('dokkaebi.state.v1.u1') || 'null'));
+  const saved = () => cloudDoc(page);
   const row = () => page.$eval('#usHoldTable tbody tr[data-c="NVDA.O"]', (tr) => Object.fromEntries(['px', 'ret', 'val', 'day', 'sig'].map((k) => [k, tr.querySelector('.u-' + k).textContent.replace(/\s+/g, ' ').trim()])));
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   const W = (v) => Math.round(v).toLocaleString('ko-KR');
@@ -763,7 +771,7 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
   ok(await page.inputValue('#usHoldTable .uh-qty') === '2.5' && r.px === '$134.05데이마켓', `소수점 주수 · 지금 값 (${r.px})`);
   ok(r.ret === '+34.05%' && r.val === `${W(2.5 * 134.05 * 1400)}원$335.13` && r.day === '-2.70%' && r.sig === '익절 매도', `수익률·평가금액·전일 대비·판정 (${Object.values(r).join(' | ')})`);
   let st = await saved();
-  ok(st && st.usStocks[0].shares === 2.5 && st.usStocks[0].base === 100, '이 기기에 저장된다');
+  ok(st && st.usStocks[0].shares === 2.5 && st.usStocks[0].base === 100, '계정에 저장된다');
   const sum = await page.$eval('#usHoldSummary', (n) => n.textContent.replace(/\s+/g, ' '));
   ok(/총 평가금액/.test(sum) && /\+34\.05%/.test(sum) && /1,400\.00원/.test(sum), `요약 (${sum})`);
 
@@ -837,23 +845,15 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();
 
-  // 클라우드를 못 불러온 날 — 이 기기 사본이 빈 상태로 덮이지 않는다
-  const off = await open({ time: Date.parse('2026-12-18T16:20:00+09:00'), login: true, cloudFail: true, routes: async (p) => { await routes(p); await p.addInitScript(() => { if (!localStorage.getItem('dokkaebi.state.v1.u1')) localStorage.setItem('dokkaebi.state.v1.u1', JSON.stringify({ holdings: [], usStocks: [{ code: 'NVDA.O', name: '엔비디아', shares: 7, base: 99 }] })); }); } });
-  await off.page.click('[data-tab="us"]'); await off.page.waitForSelector('#usHoldTable tbody tr'); await off.page.waitForTimeout(300);
-  const os = await off.page.evaluate(() => [document.querySelector('#usHoldTable .uh-qty').value, JSON.parse(localStorage.getItem('dokkaebi.state.v1.u1')).usStocks[0].shares]);
-  ok(os.join() === '7,7', `클라우드를 못 불러와도 이 기기 사본을 쓰고 지우지 않는다 (${os.join()})`);
-  await off.ctx.close();
-
-  // 로그인하지 않은 기기 — 예전에 적어 둔 것이 있어도 보이지 않고, 지워지지도 않는다
-  const g = await open({ time: Date.parse('2026-12-18T16:20:00+09:00'), routes: async (p) => { quote = Q; await routes(p); await p.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [], usStocks: [{ code: 'NVDA.O', name: '엔비디아', shares: 10, base: 120.5 }] }))); } });
+  // 로그인하지 않은 화면
+  const g = await open({ time: Date.parse('2026-12-18T16:20:00+09:00'), routes: async (p) => { quote = Q; await routes(p); } });
   await g.page.click('[data-tab="us"]'); await g.page.waitForFunction(() => /134\.05/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
-  const gs = await g.page.evaluate(() => [document.querySelectorAll('#usHoldTable tbody tr').length, document.querySelector('#usHoldLogin').offsetParent !== null, JSON.parse(localStorage.getItem('dokkaebi.state.v1')).usStocks[0].shares]);
-  ok(gs[0] === 0 && gs[1] && gs[2] === 10, `로그인 전에는 안내만 · 적어 둔 것은 그대로 (${gs.join()})`);
-  await (await g.page.$('#usHoldCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-us-hold-out.png') });
+  const gs = await g.page.evaluate(() => [document.querySelectorAll('#usHoldTable tbody tr').length, document.querySelector('#usHoldLogin').offsetParent !== null]);
+  ok(gs[0] === 0 && gs[1], `로그인 전에는 안내만 (${gs.join()})`);
   await g.ctx.close();
 
-  const ph = await open({ width: 390, height: 844, mobile: true, login: true, time: Date.parse('2026-12-18T16:20:00+09:00'),
-    routes: async (p) => { quote = Q; await routes(p); await p.addInitScript(() => localStorage.setItem('dokkaebi.state.v1.u1', JSON.stringify({ holdings: [], usStocks: [{ code: 'NVDA.O', name: '엔비디아', shares: 10, base: 120.5 }] }))); } });
+  const ph = await open({ width: 390, height: 844, mobile: true, doc: { holdings: [], usStocks: [{ code: 'NVDA.O', name: '엔비디아', shares: 10, base: 120.5 }] }, time: Date.parse('2026-12-18T16:20:00+09:00'),
+    routes: async (p) => { quote = Q; await routes(p); } });
   await ph.page.click('[data-tab="us"]');
   await ph.page.waitForFunction(() => /134\.05/.test(document.querySelector('#usHoldTable tbody').textContent), null, { timeout: 5000 });
   const inView = await ph.page.$$eval('#usHoldTable tr[data-c] td', (t) => t.every((x) => { const b = x.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.width > 0; }));
@@ -871,15 +871,130 @@ console.log('\n[18] 단일 파일 버전(standalone.html) — 열리고 탭이 �
   const page = await ctx.newPage();
   const errs = []; page.on('pageerror', (e) => errs.push(String(e)));
   await page.route(/^https?:/, (r) => r.abort());
-  await page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [], shortLog: [{ at: '2026-12-24T02:00:00Z', code: 'NVDA.O', name: '엔비디아', signal: 'take', qty: 1, base: 120, price: 139.7, ret: 0.1642, gross: 26292, cost: 466, net: 25826, cur: 'USD', fx: 1334.6 }] })));
   await page.goto('file://' + path.join(ROOT, 'dokkaebi/standalone.html')); await page.waitForTimeout(1500);
   await page.click('[data-tab="shortlog"]');
   ok((await visibleSections(page)).join() === 'tab-shortlog' && errs.length === 0, '코드가 돌고 탭이 바뀐다', errs.join(' | '));
-  ok(/엔비디아/.test(await page.textContent('#shortLogTable tbody')), '저장된 매매기록이 보인다');
   ok(await page.$eval('#mainTabs .us-flag', (e) => /^url\("data:image\/png/.test(getComputedStyle(e).backgroundImage)), '국기 그림이 파일 안에 들어 있다');
   ok(await page.$eval('#mainTabs [data-tab="short"] .kr-flag', (e) => /^url\("data:image\/png/.test(getComputedStyle(e).backgroundImage) && e.getBoundingClientRect().width === 19), '한국 주식 탭에는 태극기');
   await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-standalone.png') });
   await ctx.close();
+}
+
+console.log('\n[19] 저장은 계정에만 — 이 기기에는 남기지 않는다');
+{
+  const T0 = Date.parse('2026-12-03T20:00:00+09:00');
+  const DOC = { holdings: [], short: { holdings: [{ code: '005930', shares: 10, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] };
+  const OLD = { holdings: [], short: { holdings: [{ code: '000660', shares: 5, base: 250000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] };
+  const codes = (page) => page.$$eval('#shortTable tbody tr[data-c]', (t) => t.map((x) => x.dataset.c).join());
+  const ls = (o) => async (p) => p.addInitScript((x) => { if (sessionStorage.getItem('ls')) return; sessionStorage.setItem('ls', '1'); for (const [k, v] of Object.entries(x)) localStorage.setItem(k, JSON.stringify(v)); }, o);
+  const dlg = (page, yes) => { const seen = []; page.on('dialog', (d) => { seen.push(d.message()); if (yes) d.accept(); else d.dismiss(); }); return seen; };
+  const syncText = (page) => page.textContent('#syncState');
+
+  // 로그인하지 않으면 — 쓸 수는 있지만 아무 데도 남지 않고, 그렇다고 말한다
+  {
+    const { page, ctx, errs } = await open({ time: T0 });
+    await page.fill('#shortPick', '005930'); await page.click('#shortAdd'); await page.waitForTimeout(500);
+    ok(await codes(page) === '005930' && await deviceKeys(page) === '', `이 기기에 아무것도 적지 않는다 (${await deviceKeys(page) || '없음'})`);
+    ok(/저장되지 않습니다/.test(await page.textContent('#guestBar')) && await page.$eval('#guestWipe', (b) => b.hidden), '저장되지 않는다고 알리고, 지울 것이 없으면 단추도 없다');
+    await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(400);
+    ok(await codes(page) === '', '새로고침하면 비어 있다');
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  // 로그인하면 계정에만 — 이 기기 자리는 비어 있다
+  {
+    const { page, ctx, errs } = await open({ time: T0, doc: DOC });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]');
+    await page.fill('#shortTable .ss-in', ''); await page.type('#shortTable .ss-in', '12');
+    const st = await cloudDoc(page);
+    ok(st.short.holdings[0].shares === 12 && await deviceKeys(page) === '', `계정에 저장되고 이 기기에는 없다 (${st.short.holdings[0].shares}주)`);
+    // 묶어 둔 1.2초가 지나기 전에 로그아웃해도 잃지 않는다
+    await page.fill('#shortTable .ss-in', ''); await page.type('#shortTable .ss-in', '15');
+    await page.click('#signOutBtn'); await page.waitForTimeout(300);
+    const after = await page.evaluate(() => JSON.parse(sessionStorage.getItem('doc')).state.short.holdings[0].shares);
+    ok(after === 15 && await codes(page) === '', `로그아웃 직전에 고친 것도 올리고 화면은 비운다 (${after}주)`);
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  // 다른 앱으로 넘어가거나 창을 닫을 때 바로 올린다
+  {
+    const { page, ctx } = await open({ time: T0, doc: DOC });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]');
+    await page.fill('#shortTable .ss-in', ''); await page.type('#shortTable .ss-in', '21');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await page.waitForTimeout(100);
+    ok(await page.evaluate(() => JSON.parse(sessionStorage.getItem('doc')).state.short.holdings[0].shares) === 21, '창을 닫는 순간 남은 변경을 올린다');
+    await ctx.close();
+  }
+  // 불러오기 실패 — 빈 화면이 계정을 덮지 않는다. 되면 저절로 이어진다
+  {
+    const { page, ctx, errs } = await open({ time: T0, doc: DOC, routes: async (p) => p.addInitScript(() => { if (!sessionStorage.getItem('f0')) { sessionStorage.setItem('f0', '1'); sessionStorage.setItem('fail', 'load'); } }) });
+    ok(/불러오지 못했습니다/.test(await syncText(page)) && await codes(page) === '', `불러오지 못하면 알린다 (${await syncText(page)})`);
+    await page.fill('#shortTake', '25'); await page.clock.runFor(5000); await page.waitForTimeout(100);
+    const kept = await page.evaluate(() => [JSON.parse(sessionStorage.getItem('doc')).state.short.holdings.length, sessionStorage.getItem('saves')]);
+    ok(kept[0] === 1 && kept[1] === null, `그동안은 올리지 않는다 — 계정 자료 그대로 (${kept.join()})`);
+    await page.evaluate(() => sessionStorage.setItem('fail', '')); await page.clock.runFor(10500); await page.waitForTimeout(400);
+    ok(await codes(page) === '005930', '연결이 돌아오면 저절로 다시 불러온다');
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  // 저장 실패 — 알리고 다시 올린다
+  {
+    const { page, ctx } = await open({ time: T0, doc: DOC });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]');
+    await page.evaluate(() => sessionStorage.setItem('fail', 'save'));
+    await page.fill('#shortTable .ss-in', ''); await page.type('#shortTable .ss-in', '33');
+    let st = await cloudDoc(page);
+    ok(st.short.holdings[0].shares === 10 && /저장 실패/.test(await syncText(page)), `저장이 막히면 알린다 (${await syncText(page)})`);
+    await page.evaluate(() => sessionStorage.setItem('fail', '')); await page.clock.runFor(10500); await page.waitForTimeout(100);
+    st = await cloudDoc(page);
+    ok(st.short.holdings[0].shares === 33 && /동기화됨/.test(await syncText(page)), '되면 저절로 다시 올린다');
+    await ctx.close();
+  }
+  // 예전 판이 이 기기에 남긴 것 — 계정이 비어 있으면 옮기고 지운다
+  {
+    const { page, ctx } = await open({ time: T0, login: true, routes: ls({ 'dokkaebi.state.v1': OLD }) });
+    await page.waitForSelector('#shortTable tr[data-c="000660"]');
+    const st = await cloudDoc(page);
+    ok(st.short.holdings[0].code === '000660' && await deviceKeys(page) === '', '예전 저장분은 빈 계정으로 옮기고 이 기기에서 지운다');
+    await ctx.close();
+  }
+  // 계정에 다른 것이 있으면 묻는다 — [취소] 계정 것을 쓰고 지운다 · [확인] 이 기기 것으로 바꾼다
+  for (const yes of [false, true]) {
+    let seen;
+    const { page, ctx } = await open({ time: T0, doc: DOC, routes: async (p) => { seen = dlg(p, yes); await ls({ 'dokkaebi.state.v1': OLD, 'dokkaebi.state.v1.u1': DOC })(p); } });
+    await page.waitForTimeout(300);
+    const st = await cloudDoc(page), want = yes ? '000660' : '005930';
+    ok(seen.length === 1 && /예전에 이 기기에만/.test(seen[0]) && await codes(page) === want && st.short.holdings[0].code === want && await deviceKeys(page) === '', `계정과 다르면 한 번 묻는다 — ${yes ? '확인: 이 기기 것으로' : '취소: 계정 것 그대로'} (${await codes(page)})`);
+    await ctx.close();
+  }
+  // 옮기기 전에는 지우지 않는다
+  {
+    const { page, ctx } = await open({ time: T0, login: true, routes: async (p) => { await ls({ 'dokkaebi.state.v1': OLD })(p); await p.addInitScript(() => { if (!sessionStorage.getItem('f0')) { sessionStorage.setItem('f0', '1'); sessionStorage.setItem('fail', 'save'); } }); } });
+    ok(await deviceKeys(page) === 'dokkaebi.state.v1', '계정에 올리지 못했으면 예전 저장분을 지우지 않는다');
+    await page.evaluate(() => sessionStorage.setItem('fail', '')); await page.clock.runFor(10500); await page.waitForTimeout(400);
+    const st = await cloudDoc(page);
+    ok(st && st.short.holdings[0].code === '000660' && await deviceKeys(page) === '', '올라가면 그때 지운다');
+    await ctx.close();
+  }
+  // 로그인하지 않은 기기의 예전 저장분 — 보여 주지는 않고, 있다고 알리며 지울 수 있다
+  {
+    let seen;
+    const { page, ctx } = await open({ time: T0, routes: async (p) => { seen = dlg(p, true); await ls({ 'dokkaebi.state.v1': OLD })(p); } });
+    ok(await codes(page) === '' && /예전 저장분/.test(await page.textContent('#guestBar')) && await page.isVisible('#guestWipe'), '예전 저장분이 있다고 알린다');
+    await page.click('#guestWipe'); await page.waitForTimeout(100);
+    ok(seen.length === 1 && await deviceKeys(page) === '' && await page.$eval('#guestWipe', (b) => b.hidden), '지우면 단추도 사라진다');
+    await ctx.close();
+  }
+  // 로그인 전에 화면에 적은 것이 계정과 다르면 — 지금처럼 묻는다
+  {
+    let seen;
+    const { page, ctx } = await open({ time: T0, doc: DOC, routes: async (p) => { seen = dlg(p, false); await p.addInitScript(() => { if (!sessionStorage.getItem('o0')) { sessionStorage.setItem('o0', '1'); sessionStorage.setItem('out', '1'); } }); } });
+    await page.fill('#shortPick', '000660'); await page.click('#shortAdd'); await page.waitForTimeout(400);
+    await page.click('#signInBtn'); await page.waitForTimeout(400);
+    const st = await cloudDoc(page);
+    ok(seen.length === 1 && /로그인하기 전에 적은 내용/.test(seen[0]) && st.short.holdings[0].code === '000660', '로그인 전에 적은 것과 다르면 고르게 한다');
+    await ctx.close();
+  }
 }
 
 console.log('\n[11] 폰 폭');

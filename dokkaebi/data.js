@@ -2,11 +2,10 @@
  * data.js — 시세 데이터 계층
  *
  * 우선순위:
- *   1) 사용자가 직접 붙여넣은 CSV (localStorage)
- *   2) data/prices/<code>.json  ← scripts/fetch-prices.mjs 또는 GitHub Actions가 생성
- *   3) 데모 데이터 (가상 시뮬레이션) — 실데이터가 없어도 앱을 바로 써볼 수 있게
+ *   1) data/prices/<code>.json  ← scripts/fetch-prices.mjs 또는 GitHub Actions가 생성
+ *   2) 데모 데이터 (가상 시뮬레이션) — 실데이터가 없어도 앱을 바로 써볼 수 있게
  *
- * 3번은 어디까지나 엔진 시연용 가짜 데이터이며, UI에서 항상 '데모'로 표시된다.
+ * 2번은 어디까지나 엔진 시연용 가짜 데이터이며, UI에서 항상 '데모'로 표시된다.
  */
 
 // 걷어낸 CSV 직접 입력이 쓰던 키. 남아 있으면 init 에서 지우기만 한다.
