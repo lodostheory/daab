@@ -112,7 +112,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 {
   const { page, ctx, errs } = await open();
   const top = await labels(page, '#mainTabs button');
-  ok(top.join(' | ') === '⭐관심종목 | 미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
+  ok(top.join(' | ') === '한국 주식 | 미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
   const sub = await labels(page, '#demonTabs button');
   ok(sub.join(' | ') === '① 포트폴리오 | ② 켈리 비중 | ③ 리밸런싱 | ④ 백테스트 | 📖이론 설명', `아랫줄은 ①~④·이론 설명 (${sub.join(' | ')})`);
 
@@ -124,11 +124,11 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
   ok(Math.abs(geo.navRight - geo.demonRight) <= 2, `새넌의 도깨비가 오른쪽 끝 (${geo.demonRight}/${geo.navRight})`);
   ok(geo.gap > 100, `앞 탭들과 벌어져 있다 (${geo.gap}px)`);
 
-  console.log('\n[2] 처음 열면 관심종목');
+  console.log('\n[2] 처음 열면 한국 주식');
   ok((await visibleSections(page)).join() === 'tab-short', `관심종목만 보인다 (${await visibleSections(page)})`);
   ok((await onTabs(page)).join() === 'short', '관심종목 탭이 켜져 있다');
   ok(await page.$eval('#demonTabs', (n) => n.hidden), '아랫줄은 접혀 있다');
-  ok((await page.textContent('#tab-short h2')).trim() === '관심종목과 매도 규칙', '제목도 관심종목');
+  ok((await page.textContent('#tab-short h2')).trim() === '한국 주식과 매도 규칙', '제목도 한국 주식');
   const svgW = await page.$$eval('#tab-short svg', (ss) => Math.max(0, ...ss.map((s) => s.getBoundingClientRect().width)));
   ok(svgW === 0 || svgW > 300, `추세 차트가 0폭으로 박히지 않는다 (${Math.round(svgW)}px)`);
 
@@ -167,7 +167,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
     return document.body.innerText;
   });
   ok(!/초단기/.test(text), '"초단기" 가 없다', (text.match(/.{0,30}초단기.{0,30}/) || [''])[0]);
-  ok(/관심종목 매매기록/.test(text) && /⭐ 관심종목 탭/.test(text), '도움말 속 탭 이름도 바뀌었다');
+  ok(/관심종목 매매기록/.test(text) && /한국 주식 탭/.test(text) && !/관심종목 탭/.test(text), '도움말 속 탭 이름도 바뀌었다');
 
   console.log('\n[7] 문서 차례가 눈에 보이는 차례와 같다');
   const order = await page.$$eval('section[id^="tab-"]', (ss) => ss.map((s) => s.id.slice(4)));
@@ -877,6 +877,7 @@ console.log('\n[18] 단일 파일 버전(standalone.html) — 열리고 탭이 �
   ok((await visibleSections(page)).join() === 'tab-shortlog' && errs.length === 0, '코드가 돌고 탭이 바뀐다', errs.join(' | '));
   ok(/엔비디아/.test(await page.textContent('#shortLogTable tbody')), '저장된 매매기록이 보인다');
   ok(await page.$eval('#mainTabs .us-flag', (e) => /^url\("data:image\/png/.test(getComputedStyle(e).backgroundImage)), '국기 그림이 파일 안에 들어 있다');
+  ok(await page.$eval('#mainTabs [data-tab="short"] .kr-flag', (e) => /^url\("data:image\/png/.test(getComputedStyle(e).backgroundImage) && e.getBoundingClientRect().width === 19), '한국 주식 탭에는 태극기');
   await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-standalone.png') });
   await ctx.close();
 }

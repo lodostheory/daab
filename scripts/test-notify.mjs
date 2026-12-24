@@ -41,7 +41,7 @@ console.log('\n[1] 설정 파싱 — 잘못된 입력을 조용히 넘기지 않
   ok('종목 없으면 거부', bad(JSON.stringify({ ...CFG, holdings: [] })));
   // 초단기 JSON 을 ③ 시크릿에 넣는 실수 — '비중 합계가 0' 이 아니라 어디가 바뀌었는지 말해야 한다
   const swapped = (() => { try { parseConfig(JSON.stringify({ kind: 'short', holdings: [{ code: '005930', shares: 10, base: 100000 }] })); return ''; } catch (e) { return e.message; } })();
-  ok('관심종목 JSON 이 들어오면 어디에 넣어야 하는지 말한다', /DOKKAEBI_SHORT/.test(swapped) && /관심종목/.test(swapped), swapped);
+  ok('관심종목 JSON 이 들어오면 어디에 넣어야 하는지 말한다', /DOKKAEBI_SHORT/.test(swapped) && /한국 주식/.test(swapped), swapped);
   const noweight = (() => { try { parseConfig(JSON.stringify({ holdings: [{ code: '005930' }], cashWeight: 0 })); return ''; } catch (e) { return e.message; } })();
   ok("목표비중이 없으면 '비중 합계가 0' 대신 설정을 확인하라고 말한다", /목표비중이 없습니다/.test(noweight), noweight);
   ok('6자리 아닌 코드는 걸러진다',
@@ -272,7 +272,7 @@ console.log('\n[6] 초단기 설정 — DOKKAEBI_SHORT');
   const res = computeShortOrders({ holdings: c.holdings, prices: { '005930': 125000, '000660': 176000 }, ...c.rule, costs: c.costs });
   const msg = buildShortMessage(res, c.rule, nameOf, { at: '테스트 시각', source: '네이버 실시간', configAt: c.exportedAt, configDays: 0 });
   console.log('   ' + msg.split('\n').join('\n   '));
-  ok('제목이 도깨비 알림과 다르다', /관심종목/.test(msg.split('\n')[0]) && !/리밸런싱 신호/.test(msg));
+  ok('제목이 도깨비 알림과 다르다', /한국 주식/.test(msg.split('\n')[0]) && !/리밸런싱 신호/.test(msg));
   ok('익절 매도 줄 — 전량 10주 @125,000', /매도\(익절\)\s+삼성전자\(005930\)\s+10주\s+@125,000원 = 1,250,000원/.test(msg));
   ok('손절 매도 줄 — 전량 5주 @176,000', /매도\(손절\)\s+SK하이닉스\(000660\)\s+5주\s+@176,000원 = 880,000원/.test(msg));
   ok('기준단가와 수익률을 같이 적는다', /기준 100,000원 → \+25\.0%/.test(msg) && /기준 200,000원 → -12\.0%/.test(msg));

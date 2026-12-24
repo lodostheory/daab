@@ -422,7 +422,7 @@ function scheduleCloudSave() {
  * 때문에, 앞 사용자의 보유 수량이 남아 있는 일이 없다.
  */
 /*
- * 시세 파일이 없는 관심종목(ETF 등)의 저장된 현재가는 버린다. 예전 판에서는 그 자리에
+ * 시세 파일이 없는 한국 주식(ETF 등)의 저장된 현재가는 버린다. 예전 판에서는 그 자리에
  * 가상(데모) 종가가 들어가 저장됐을 수 있고, 저장분은 계정에도 올라가 있어 로그인할
  * 때 되돌아온다. 지우면 곧바로 네이버 현재가나 워커의 일별 시세(실제 값)로 다시 채워진다.
  */
@@ -495,7 +495,7 @@ function describeState(st) {
   }
   // 초단기도 말해야 한다. 안 적으면 '종목 없음' 으로 보여 멀쩡한 자료를 버리게 된다.
   const sn = ((st.short || {}).holdings || []).length;
-  if (sn) parts.push(`관심종목 ${sn}종목`);
+  if (sn) parts.push(`한국 주식 ${sn}종목`);
   const ln = (st.shortLog || []).length;
   if (ln) parts.push(`관심종목 매매기록 ${ln}줄`);
   const un = (st.usStocks || []).filter((x) => x.shares > 0).length;
@@ -742,7 +742,7 @@ async function setupAuth() {
 /* ────────────────────────────── 탭 ────────────────────────────── */
 
 /*
- * 탭은 두 줄이다. 윗줄은 관심종목·관심종목 매매기록·거래량 정보·환율·금시세와
+ * 탭은 두 줄이다. 윗줄은 한국 주식·관심종목 매매기록·거래량 정보·환율·금시세와
  * 오른쪽 끝의 '새넌의 도깨비', 아랫줄은 새넌의 도깨비 안의 ①~④·이론 설명이다.
  * 새넌의 도깨비를 누르면 마지막으로 보던 ①~④ 탭(처음에는 ①)을 연다.
  */
@@ -797,7 +797,7 @@ function renderStockList() {
     dl.appendChild(o);
   }
   /*
-   * ⭐ 관심종목의 목록에는 ETF 도 넣는다. ① 포트폴리오는 백테스트에 오래된 일별 시세가
+   * 한국 주식의 목록에는 ETF 도 넣는다. ① 포트폴리오는 백테스트에 오래된 일별 시세가
    * 있어야 해서 그대로 주식만 둔다 — ETF 는 그 시세를 쌓아 두지 않는다.
    */
   const sl = $('shortList');
@@ -822,7 +822,7 @@ const SHORT_CODE_RE = /^\d[0-9A-Z]{5}$/;
 
 /**
  * 입력칸의 글자 → 종목코드.
- * etf: ⭐ 관심종목에서 부를 때. 영문 섞인 코드와 ETF 이름도 찾는다.
+ * etf: 한국 주식에서 부를 때. 영문 섞인 코드와 ETF 이름도 찾는다.
  */
 function resolveInput(text, { etf = false } = {}) {
   const t = (text || '').trim();
@@ -1442,10 +1442,10 @@ function refreshSignalCells(o = {}) {
 }
 
 /**
- * 저장된 종가로 현재가를 채워도 되는가. 현재가(state.live.prices)는 ③ 과 ⭐ 관심종목이
+ * 저장된 종가로 현재가를 채워도 되는가. 현재가(state.live.prices)는 ③ 과 한국 주식이
  * 함께 쓴다. ①~④ 는 시세 파일이 없는 종목을 데모(가상) 시세로 연습하게 두지만, 같은
- * 종목이 관심종목에도 담겨 있으면 그 가상 값이 관심종목의 현재가·기준단가로 새어 든다.
- * 그래서 관심종목에 있는 종목에는 데모 값을 채우지 않는다.
+ * 종목이 한국 주식에도 담겨 있으면 그 가상 값이 한국 주식의 현재가·기준단가로 새어 든다.
+ * 그래서 한국 주식에 있는 종목에는 데모 값을 채우지 않는다.
  */
 function mayFillPrice(code, s) {
   if (!s || !Array.isArray(s.close) || !s.close.length) return false;
@@ -1505,7 +1505,7 @@ async function renderTrendCard(p = 'trend') {
 
   trendLoadingBy[p] = true;
   try {
-    // ⭐ 관심종목의 추세는 실제 시세로만 그린다(없으면 '그릴 시세가 없습니다').
+    // 한국 주식의 추세는 실제 시세로만 그린다(없으면 '그릴 시세가 없습니다').
     const map = p === 'strend' ? await store.realSeriesMap(codes) : await store.seriesMap(codes);
     // 현재가를 아직 못 받았으면 저장된 최신 종가로 채운다 (renderSignal 과 같은 규칙)
     for (const c of codes) {
@@ -2349,7 +2349,7 @@ function refreshShortView() {
 /*
  * 워커의 /api/foreign (foreign.js). 장중에는 외국계 창구 추정, 저녁에 거래소 확정치다.
  * 저장하지 않는다 — 날이 바뀌면 뜻을 잃는 값이라, 저장분을 되살리면 어제 것을 오늘인 양
- * 보이게 된다. 관심종목 탭이 보일 때만, 1분에 한 번까지만 받는다.
+ * 보이게 된다. 한국 주식 탭이 보일 때만, 1분에 한 번까지만 받는다.
  */
 const FOREIGN_TTL_MS = 55 * 1000;
 const FOREIGN_CHUNK = 20;            // 워커가 한 번에 받는 종목 수
@@ -2441,7 +2441,7 @@ async function renderShort() {
         state.live.prices[c] = s.close[s.close.length - 1];
       }
     }
-  } catch (e) { console.warn('[관심종목] 저장된 시세를 읽지 못했습니다', e); }
+  } catch (e) { console.warn('[한국 주식] 저장된 시세를 읽지 못했습니다', e); }
 
   // 기준단가가 비어 있으면 지금 아는 현재가가 기준이다 — '담은 값에서 얼마나 움직였나'
   let filled = false;
@@ -2576,8 +2576,8 @@ function syncShortOrderRows(acts) {
     const btn = tr.querySelector('.so-apply');
     btn.disabled = !!why;
     btn.title = why || (v.qty < r.shares
-      ? `${v.qty.toLocaleString()}주만 기록하고 ${(r.shares - v.qty).toLocaleString()}주는 관심종목에 남깁니다`
-      : '전량 매도로 기록하고 관심종목에서 뺍니다');
+      ? `${v.qty.toLocaleString()}주만 기록하고 ${(r.shares - v.qty).toLocaleString()}주는 한국 주식에 남깁니다`
+      : '전량 매도로 기록하고 한국 주식에서 뺍니다');
     tr.querySelector('.so-err').textContent = why;
   }
 }
@@ -2672,7 +2672,7 @@ function renderShortOrders(res) {
 
 function shortOrderText() {
   const res = currentShortOrders();
-  const lines = [`[도깨비 관심종목] ${new Date().toLocaleString('ko-KR')}`,
+  const lines = [`[도깨비 한국 주식] ${new Date().toLocaleString('ko-KR')}`,
     `기준 +${state.short.rule.takePct}% 익절 / −${state.short.rule.stopPct}% 손절 · 전량 매도`, ''];
   const acts = res.rows.filter((r) => r.qty > 0);
   if (!acts.length) lines.push('매도 신호 없음');
@@ -3243,7 +3243,7 @@ function renderUs() {
 
 /* ── 미국 주식 보유 현황 · 매도 기록 ── */
 /*
- * 관심종목의 '현재 보유 현황' 과 같은 셈이다. 다른 점은 셋 — 값이 달러이고, 소수점 주식이
+ * 한국 주식의 '현재 보유 현황' 과 같은 셈이다. 다른 점은 셋 — 값이 달러이고, 소수점 주식이
  * 있고, 파는 신호를 기다리지 않고 아무 때나 기록할 수 있다. 기록은 🧾 관심종목 매매기록에
  * 원화로 들어간다. 환율은 **기록하는 순간** 다시 받아 그 값을 원장에 함께 적는다.
  */
@@ -3370,10 +3370,10 @@ function renderUsHold() {
       : `${rate ? won(shares * px * rate) + '원' : '-'}<span class="fx-sub dim">$${usd2(shares * px)}</span>`);
     const day = now && now.prev > 0 ? px / now.prev - 1 : null;
     cell('.u-day', pctHtml(day), day === null ? '' : `전일 종가 $${usd4(now.prev)} 대비`);
-    // 관심종목에 적어 둔 익절·손절선을 같이 쓴다
+    // 한국 주식에 적어 둔 익절·손절선을 같이 쓴다
     const sig = ret === null ? null : take > 0 && ret >= take - 1e-12 ? 'take' : stop > 0 && ret <= -stop + 1e-12 ? 'stop' : null;
     cell('.u-sig', sig === 'take' ? '<span class="pill up">익절 매도</span>' : sig === 'stop' ? '<span class="pill down">손절 매도</span>'
-      : `<span class="dim">${ret === null ? '-' : '보유'}</span>`, `기준 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}% (⭐ 관심종목의 규칙)`);
+      : `<span class="dim">${ret === null ? '-' : '보유'}</span>`, `기준 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}% (한국 주식 탭의 규칙)`);
     const sell = tr.querySelector('.uh-sell');
     sell.disabled = !(shares > 0);
     sell.title = shares > 0 ? '판 수량·단가를 넣어 관심종목 매매기록에 남깁니다' : '보유 주수를 먼저 넣으세요';
@@ -3553,7 +3553,7 @@ function setupVolume() {
 
 /** 지시서를 원장에 옮겨 적고, 전량 판 종목은 목록에서 뺀다. */
 /**
- * 지시서의 한 줄을 매매기록에 적는다 — 고친 수량·단가 그대로. 보유를 다 팔면 관심종목에서
+ * 지시서의 한 줄을 매매기록에 적는다 — 고친 수량·단가 그대로. 보유를 다 팔면 한국 주식에서
  * 빼고, 일부만 팔면 남은 주수로 줄인다(기준단가는 그대로 — 남은 것은 같은 값에 산 것이다).
  * 적었으면 그 결과를, 못 적으면 null 을 돌려준다. 저장·다시 그리기는 부른 쪽이 한다.
  */
@@ -4118,7 +4118,7 @@ async function init() {
   renderShort();
   renderShortLog();
   dropUnbackedShortPrices();
-  // 맨 왼쪽인 ⭐ 관심종목이 처음 보이는 탭이다. 추세 차트는 보이게 된 뒤에 그려야
+  // 맨 왼쪽인 한국 주식이 처음 보이는 탭이다. 추세 차트는 보이게 된 뒤에 그려야
   // 폭을 제대로 잰다 — showTab 이 renderShort·renderTrendCard('strend') 까지 한다.
   showTab('short');
   // 탭을 다시 보게 되면 기다리지 않고 즉시 한 번 갱신한다

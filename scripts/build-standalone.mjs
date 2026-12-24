@@ -97,7 +97,8 @@ async function main() {
    * 자연스럽게 넘어가지만, 그림은 깨진 아이콘이 그대로 보인다.)
    */
   const logo = await readFile(path.join(APP, 'logo.png'));
-  const flag = await readFile(path.join(APP, 'us-flag.png'));
+  const flagUri = async (f) => `url(data:image/png;base64,${(await readFile(path.join(APP, f))).toString('base64')})`;
+  const us = await flagUri('us-flag.png'), kr = await flagUri('kr-flag.png');
   const logoUri = 'data:image/png;base64,' + logo.toString('base64');
 
   const tag = '<script type="module" src="./app.js"></script>';
@@ -110,7 +111,8 @@ async function main() {
    * (아이콘까지 script 로 미루면 깨진 아이콘이 잠깐 보이는 일은 없다).
    */
   const withLogo = html
-    .replace('url(./us-flag.png)', `url(data:image/png;base64,${flag.toString('base64')})`)
+    .replace('url(./us-flag.png)', us)
+    .replace('url(./kr-flag.png)', kr)
     .replace('<img src="./logo.png"', `<img src="${logoUri}"`)
     .replace('<link rel="icon" type="image/png" href="./logo.png">', '<link rel="icon" type="image/png">')
     .replace('<link rel="apple-touch-icon" href="./logo.png">',
