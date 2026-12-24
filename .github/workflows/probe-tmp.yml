@@ -11,28 +11,16 @@ jobs:
       - shell: bash {0}
         run: |
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
-          for u in "https://finance.naver.com/item/main.naver?code=005930" "https://finance.naver.com/item/frgn.naver?code=005930"; do echo "LOC $u -> $(curl -s -m 8 -o /dev/null -A "$UA" -w '%{http_code} %{redirect_url}' "$u")"; done
-          mkdir -p /tmp/p && cd /tmp/p && npm i --silent playwright-core >/dev/null 2>&1
-          cat > p.mjs <<'JS'
-          import { chromium } from 'playwright-core';
-          const b = await chromium.launch({ channel: 'chrome' });
-          const seen = new Set();
-          const urls = ['https://finance.naver.com/item/main.naver?code=005930','https://finance.naver.com/item/frgn.naver?code=005930','https://m.stock.naver.com/domestic/stock/005930/trend','https://m.stock.naver.com/domestic/stock/005930/total','https://stock.naver.com/domestic/stock/005930/price','https://stock.naver.com/domestic/stock/005930/trend','https://stock.naver.com/domestic/stock/005930/investor'];
-          await Promise.all(urls.map(async (u) => {
-            const pg = await b.newPage();
-            pg.on('response', async (r) => {
-              const q = r.url(); const ct = r.headers()['content-type'] || '';
-              if (!/naver\.com/.test(q) || !/json/.test(ct) || seen.has(q)) return; seen.add(q);
-              let t = ''; try { t = await r.text(); } catch {}
-              const hit = /foreign|trader|외국|member|brok/i.test(q + t);
-              console.log(`${hit ? 'HIT' : 'api'} ${r.status()} ${q}` + (hit ? '\n    ' + t.slice(0, 700) : ''));
-            });
-            try { await pg.goto(u, { waitUntil: 'networkidle', timeout: 25000 }); } catch (e) { console.log('nav', u, e.message.slice(0, 80)); }
-            await pg.mouse.wheel(0, 5000).catch(() => {}); await pg.waitForTimeout(2500);
-            const txt = await pg.evaluate(() => document.body.innerText).catch(() => '');
-            const i = txt.search(/외국계|거래원/);
-            console.log(`PAGE ${u} -> ${pg.url()} len ${txt.length} 외국계/거래원@${i}\n    ` + (i >= 0 ? txt.slice(Math.max(0, i - 100), i + 500).replace(/\n+/g, ' / ') : ''));
-          }));
-          await b.close();
-          JS
-          timeout 80 node p.mjs
+          TZ=Asia/Seoul date
+          S=https://stock.naver.com
+          g() { echo "=== $1"; curl -s -m 10 -A "$UA" -e "$S/" -w ' [HTTP %{http_code} %{size_download}B]' "$1" > o; head -c "${2:-900}" o; echo; tail -c 30 o; echo; }
+          g "$S/api/domestic/detail/005930/detail?codeType=KRX" 3000
+          echo "=== RAW"; for c in 005930 069500 0167A0; do echo "RAW $c $(curl -s -A "$UA" -e $S/ "$S/api/stockSecurity/investor-trend/v2/domestic/$c?exchangeType=krx&size=2")"; done
+          g "$S/api/stockSecurity/investor-trend/v2/domestic/005930?size=1" 1500
+          g "$S/api/stockSecurity/investor-trend/v2/domestic/005930?exchangeType=nxt&size=1" 900
+          mkdir -p /tmp/j && cd /tmp/j
+          for p in price investmentinfo; do curl -s -A "$UA" "$S/domestic/stock/005930/$p" | grep -oE '/_next/static/[^"\\ ]+\.js|https?://[^"\\ ]+/_next/static/[^"\\ ]+\.js' ; done | sort -u > l.txt; wc -l l.txt
+          sed "s#^/_next#$S/_next#" l.txt | xargs -P 12 -I{} sh -c 'curl -s -m 15 -A Mozilla/5.0 "{}" -o "$(echo {} | md5sum | cut -c1-12).js"'
+          ls | wc -l
+          echo "=== 문구"; grep -ohE '.{60}(외국계|거래원|잠정).{80}' *.js | sort -u | head -20
+          echo "=== 주소"; grep -ohE '["`/][A-Za-z0-9_/${}.-]*(rader|roker|nvestor|oreign|rovisional|ecuritiesFirm)[A-Za-z0-9_/${}.-]*' *.js | grep / | sort -u | head -80
