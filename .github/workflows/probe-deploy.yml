@@ -1,0 +1,28 @@
+name: 진단 — 배포 확인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-deploy.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - shell: bash {0}
+        run: |
+          B=https://dokkaebi.lodostheory.workers.dev
+          mkdir -p /tmp/p && cd /tmp/p && (npm i --silent playwright-core >/dev/null 2>&1 &)
+          for i in $(seq 1 60); do n=$(curl -s "$B/?t=$RANDOM" | grep -c 'kr-flag" aria'); [ "$n" -ge 1 ] && break; sleep 4; done
+          echo "LIVE try $i: $n"; sleep 8
+          cat > p.mjs <<'JS'
+          import { chromium } from 'playwright-core';
+          const b = await chromium.launch({ channel: 'chrome' }); const p = await b.newPage({ viewport: { width: 1400, height: 900 } });
+          p.on('pageerror', (e) => console.log('LIVE PAGEERR', String(e).slice(0, 300)));
+          await p.goto('https://dokkaebi.lodostheory.workers.dev/', { waitUntil: 'load' }); await p.waitForTimeout(3000);
+          console.log('LIVE TABS', (await p.$$eval('#mainTabs button', (x) => x.map((e) => e.textContent.trim()))).join(' | '));
+          console.log('LIVE FLAGS', JSON.stringify(await p.evaluate(async () => Promise.all(['.kr-flag', '.us-flag'].map(async (s) => { const u = /url\("(.+)"\)/.exec(getComputedStyle(document.querySelector('#mainTabs ' + s)).backgroundImage)[1]; const i = new Image(); i.src = u; await i.decode(); return s + ' ' + i.naturalWidth + 'x' + i.naturalHeight; })))));
+          await p.click('[data-tab="us"]'); await p.waitForTimeout(2500);
+          console.log('LIVE US', await p.evaluate(() => JSON.stringify({ login: document.querySelector('#usHoldLogin').offsetParent !== null, rows: document.querySelectorAll('#usHoldTable tbody tr').length, quotes: document.querySelector('#usTable tbody').textContent.slice(0, 40) })));
+          await b.close();
+          JS
+          timeout 40 node p.mjs
