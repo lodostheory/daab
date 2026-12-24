@@ -2861,10 +2861,14 @@ function renderIndices(list) {
     const chg = x.change === null ? '' : `${arrow}${f2(Math.abs(x.change))}`;
     const pctTxt = x.ratio === null ? '' : ` ${x.ratio > 0 ? '+' : ''}${x.ratio.toFixed(2)}%`;
     const closed = x.marketStatus && x.marketStatus !== 'OPEN';
-    const at = x.at ? String(x.at).slice(0, 16).replace('T', ' ') : '';
-    return `<span class="ix" title="${x.name} · ${at} 기준${closed ? ' · 장 마감' : ''}">`
+    const pre = x.marketStatus === 'PREOPEN';
+    // 나라마다 현지 시각으로 온다 — 모두 한국 시각으로 바꿔 적는다
+    const ms = Date.parse(x.at || '');
+    const at = Number.isFinite(ms) ? `한국 ${new Date(ms + 9 * 3600e3).toISOString().slice(0, 16).replace('T', ' ')} 기준` : '';
+    const tip = [x.name, at, x.delay ? `${x.delay}분 지연 시세` : '', pre ? '개장 전' : closed ? '장 마감' : ''].filter(Boolean).join(' · ');
+    return `<span class="ix" title="${tip}">`
       + `<span class="r1"><span class="n">${x.name}</span><span class="p">${f2(x.price)}</span></span>`
-      + `<span class="c ${cls}">${chg}${pctTxt}${closed ? '<span class="s">마감</span>' : ''}</span></span>`;
+      + `<span class="c ${cls}">${chg}${pctTxt}${closed ? `<span class="s">${pre ? '개장 전' : '마감'}</span>` : ''}</span></span>`;
   }).join('');
   box.hidden = false;
 }
@@ -2872,14 +2876,17 @@ function renderIndices(list) {
 async function loadIndices() {
   clearTimeout(idxTimer);
   if (document.hidden) return;   // 다시 보일 때 visibilitychange 가 부른다
+  let worldOpen = false;         // 나스닥은 한국 밤에 열린다 — 그때도 1분마다
   try {
     const res = await fetch('./api/index', { cache: 'no-cache' });
     if (!res.ok) throw new Error(`서버 응답 ${res.status}`);
-    renderIndices((await res.json()).indices);
+    const list = (await res.json()).indices || [];
+    worldOpen = list.some((x) => x.world && x.marketStatus === 'OPEN');
+    renderIndices(list);
   } catch (e) {
     renderIndices(null);
   } finally {
-    idxTimer = setTimeout(loadIndices, shouldPoll() ? 60 * 1000 : 10 * 60 * 1000);
+    idxTimer = setTimeout(loadIndices, shouldPoll() || worldOpen ? 60 * 1000 : 10 * 60 * 1000);
   }
 }
 

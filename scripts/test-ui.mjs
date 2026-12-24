@@ -16,7 +16,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
+import { parseIndices, parseWorldIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 import { parseUsQuotes, parseUsSearch } from '../usstock.js';
 import { shortSell } from '../dokkaebi/engine.js';
@@ -40,7 +40,8 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}/`;
 
 const IDX_RAW = JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures/naver-index-KOSPI-KOSDAQ.json'), 'utf8'));
-const IDX = { asOf: '2026-12-03T06:21:40Z', indices: parseIndices(IDX_RAW) };
+const WORLD = parseWorldIndices(JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures/naver-worldindex-IXIC-VNI.json'), 'utf8')));
+const IDX = { asOf: '2026-12-03T06:21:40Z', indices: [...parseIndices(IDX_RAW), ...WORLD] };
 const IDX_DOWN = (() => {
   const j = JSON.parse(JSON.stringify(IDX_RAW));
   j.datas[1].compareToPreviousPrice = { code: '5' };
@@ -174,9 +175,13 @@ console.log('\n[8] 머리글 — 코스피·코스닥이 제목과 로그인 사
   const { page, ctx, errs } = await open({ time: Date.parse('2026-12-03T13:00:00+09:00') });
   await page.waitForSelector('#mktIdx:not([hidden])', { timeout: 3000 });
   const pills = await page.$$eval('#mktIdx .ix', (xs) => xs.map((x) => x.textContent.replace(/\s+/g, ' ').trim()));
-  ok(pills.length === 2, `두 개 (${pills.join(' / ')})`);
+  ok(pills.length === 4, `네 개 (${pills.join(' / ')})`);
   ok(pills[0] === '코스피5,493.76▲144.90 +2.71%', `코스피 (${pills[0]})`);
   ok(pills[1] === '코스닥753.97▲21.77 +2.97%', `코스닥 (${pills[1]})`);
+  ok(pills[2] === '나스닥25,028.96▲282.98 +1.14%마감', `나스닥 (${pills[2]})`);
+  ok(pills[3] === 'VN-Index1,605.590.00 0.00%개장 전', `VN-Index (${pills[3]})`);
+  const wt = await page.$$eval('#mktIdx .ix', (xs) => xs.slice(2).map((x) => x.title));
+  ok(wt[0] === '나스닥 · 한국 2026-12-24 07:15 기준 · 장 마감' && wt[1] === 'VN-Index · 한국 2026-12-24 10:48 기준 · 15분 지연 시세 · 개장 전', `짚으면 한국 시각·지연 (${wt.join(' / ')})`);
   const up = await page.$eval('#mktIdx .ix .c', (e) => e.className);
   ok(/\bup\b/.test(up), '오르면 up(빨강 계열)');
   const tip = await page.getAttribute('#mktIdx .ix', 'title');
@@ -221,6 +226,12 @@ console.log('\n[10] 장중에는 1분마다, 장 밖에서는 10분마다');
   await night.page.clock.runFor(10 * 60_000); await night.page.waitForTimeout(50);
   ok(night.hits.idx === 2, `10분 뒤에는 부른다 (${night.hits.idx})`);
   await night.ctx.close();
+
+  // 나스닥이 열려 있는 한국 밤
+  const us = await open({ time: Date.parse('2026-12-04T00:30:00+09:00'), idx: { indices: IDX.indices.map((x) => (x.code === '.IXIC' ? { ...x, marketStatus: 'OPEN' } : x)) } });
+  await us.page.clock.runFor(61_000); await us.page.waitForTimeout(50);
+  ok(us.hits.idx === 2, `미국 장중이면 밤에도 1분마다 (${us.hits.idx})`);
+  await us.ctx.close();
 }
 
 /* ─────────────────────────────────────────────────────────────── */

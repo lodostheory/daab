@@ -41,7 +41,7 @@ node scripts/build-standalone.mjs   # index.html + JS 모듈 전부 → standalo
 
 ### 화면 구성
 
-머리글 가운데에 **코스피·코스닥** 지수(전일 대비·등락률)가 뜹니다 — 장중 1분마다 갱신.
+머리글 가운데에 **코스피·코스닥·나스닥·VN-Index** 지수(전일 대비·등락률)가 뜹니다 — 한국 장중과 미국 장중에 1분마다 갱신. VN-Index 는 15분 지연입니다.
 
 탭은 두 줄입니다. 윗줄 왼쪽부터:
 
@@ -605,7 +605,7 @@ node scripts/fetch-sectors.mjs --dry-run  # 파일을 쓰지 않고 결과만 �
 > 스크립트의 계산 결과를 **같은 가격으로** 맞춰 봅니다. 밴드·거래비용이 시크릿으로
 > 그대로 건너가는지도 함께 봅니다.
 
-### 코스피·코스닥 — `/api/index`
+### 지수 (코스피·코스닥·나스닥·VN-Index) — `/api/index`
 
 머리글의 지수는 종목 시세와 같은 네이버 실시간 폴링 서비스에서 받습니다(워커가 대신 받고 엣지에 20초).
 
@@ -619,6 +619,10 @@ GET /api/index
 **전일 대비에 부호가 없고 방향은 `compareToPreviousPrice.code`(4·5 하락)로만** 압니다. 실제 응답은
 `scripts/fixtures/naver-index-KOSPI-KOSDAQ.json`. 장중(개장 5분 전 ~ 마감 10분 뒤)에는 1분마다,
 그 밖에는 10분마다 다시 받고, 창이 가려져 있으면 받지 않습니다. 받지 못하면 칸을 숨깁니다.
+
+해외는 같은 서비스의 `…/worldstock/index/.IXIC,.VNI` 입니다(`scripts/fixtures/naver-worldindex-IXIC-VNI.json`).
+국내와 따로 받아 한쪽이 막혀도 다른 쪽은 보여 주고, 해외 장이 열려 있으면(한국 밤의 나스닥) 그때도
+1분마다 받습니다. 시각은 현지 시각으로 오므로 화면에서는 한국 시각으로 바꿔 적습니다.
 
 ### 장중 현재가 — `/api/price`
 

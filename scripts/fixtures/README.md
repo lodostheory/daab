@@ -48,3 +48,9 @@
 |---|---|---|
 | `naver-broker-trades.json` | 거래원 매매 (`stock.naver.com/api/stockSecurity/items/v2/domestic/<코드>/broker-trades`) 네 종목. `foreignEstimate` 가 외국계 추정, ETF 는 `null` | 2026-12-24 10:59 KST 장중, 러너의 임시 진단 워크플로 로그. 종목코드로 묶었을 뿐 값은 원문 |
 | `naver-investor-trend.json` | 투자자별 매매 (`…/investor-trend/v2/domestic/<코드>?exchangeType=krx&size=2`) 세 종목. 장중이라 맨 위가 전 거래일(12-23) | 같은 날 10:58 KST, 같은 방식 |
+
+## 해외 지수
+
+| 파일 | 무엇 | 언제·어디서 |
+|---|---|---|
+| `naver-worldindex-IXIC-VNI.json` | 나스닥 종합·VN-Index (`polling.finance.naver.com/api/realtime/worldstock/index/.IXIC,.VNI`). 나스닥은 마감, VN-Index 는 개장 전(`PREOPEN`, 15분 지연) | 2026-12-24 11:03 KST, 러너의 임시 진단 워크플로 로그 원문 |

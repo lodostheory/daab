@@ -7,7 +7,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices, parseIndices, fetchIndices } from '../worker.js';
+import worker, { normalizeCodes, parseRealtime, parseSiseLast, collectPrices, parseIndices, fetchIndices, parseWorldIndices } from '../worker.js';
 
 let pass = 0, fail = 0;
 const ok = (n, c, d = '') => { if (c) { pass++; console.log('  ✅ ' + n); } else { fail++; console.log('  ❌ ' + n + ' ' + d); } };
@@ -218,6 +218,20 @@ console.log('\n[지수] 코스피·코스닥 — 실제로 받은 응답(2026-12
   const onlyKospi = { datas: [real.datas[0]] };
   ok('하나만 와도 그것만', parseIndices(onlyKospi).map((x) => x.code).join() === 'KOSPI');
 
+  // 해외 — 나스닥 종합 · VN-Index (2026-12-24 11:03 KST 원문)
+  const world = JSON.parse(readFileSync(new URL('./fixtures/naver-worldindex-IXIC-VNI.json', import.meta.url), 'utf8'));
+  const w = parseWorldIndices(world);
+  ok('나스닥 · VN-Index 순서와 이름', w.map((x) => x.name).join() === '나스닥,VN-Index', JSON.stringify(w.map((x) => x.name)));
+  ok('나스닥 25,028.96 · +282.98 · +1.14% · 마감', w[0].price === 25028.96 && w[0].change === 282.98 && w[0].ratio === 1.14 && w[0].marketStatus === 'CLOSE' && w[0].delay === 0, JSON.stringify(w[0]));
+  ok('VN-Index 1,605.59 · 개장 전 · 15분 지연', w[1].price === 1605.59 && w[1].change === 0 && w[1].marketStatus === 'PREOPEN' && w[1].delay === 15, JSON.stringify(w[1]));
+  const wd = JSON.parse(JSON.stringify(world)); wd.datas[0].compareToPreviousPrice.code = '5';
+  ok('해외도 하락이면 음수', parseWorldIndices(wd)[0].change === -282.98 && parseWorldIndices(wd)[0].ratio === -1.14);
+  ok('해외 빈 응답', parseWorldIndices({}).length === 0 && parseWorldIndices(null).length === 0);
+  const src = (u) => ({ ok: true, json: async () => (/worldstock/.test(u) ? world : real) });
+  ok('네 지수를 차례대로', (await fetchIndices(async (u) => src(u))).map((x) => x.name).join() === '코스피,코스닥,나스닥,VN-Index');
+  ok('해외가 막혀도 국내는 보여 준다', (await fetchIndices(async (u) => (/worldstock/.test(u) ? { ok: false, status: 500 } : src(u)))).length === 2);
+  ok('국내가 막혀도 해외는 보여 준다', (await fetchIndices(async (u) => { if (/domestic/.test(u)) throw new Error('x'); return src(u); })).map((x) => x.code).join() === '.IXIC,.VNI');
+
   let threw = null;
   try { await fetchIndices(async () => ({ ok: true, json: async () => ({ datas: [] }) })); } catch (e) { threw = e; }
   ok('하나도 못 찾으면 실패로 알린다', threw && /찾지 못했습니다/.test(threw.message));
@@ -227,13 +241,13 @@ console.log('\n[지수] 코스피·코스닥 — 실제로 받은 응답(2026-12
   globalThis.caches = { default: { match: async () => undefined, put: async () => { put++; } } };
   const waits = []; const ctx = { waitUntil: (p) => waits.push(p) };
   const orig = globalThis.fetch;
-  let asked = '';
-  globalThis.fetch = async (u) => { asked = u; return { ok: true, json: async () => real }; };
+  const asked = [];
+  globalThis.fetch = async (u) => { asked.push(u); return src(u); };
   let res = await worker.fetch(new Request('https://x/api/index'), env, ctx);
   await Promise.all(waits);
   const body = await res.json();
-  ok('GET /api/index 200', res.status === 200 && body.indices.length === 2);
-  ok('코스피·코스닥을 한 번에 청한다', /\/index\/KOSPI,KOSDAQ$/.test(asked), asked);
+  ok('GET /api/index 200', res.status === 200 && body.indices.length === 4);
+  ok('국내 한 번 · 해외 한 번만 청한다', asked.length === 2 && /domestic\/index\/KOSPI,KOSDAQ$/.test(asked[0]) && /worldstock\/index\/\.IXIC,\.VNI$/.test(asked[1]), asked.join(' '));
   ok('엣지 캐시에 둔다 · 짧게', put === 1 && /max-age=20/.test(res.headers.get('cache-control')), res.headers.get('cache-control'));
   globalThis.fetch = async () => ({ ok: false, status: 503 });
   res = await worker.fetch(new Request('https://x/api/index'), env, ctx);
