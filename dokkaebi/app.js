@@ -211,7 +211,7 @@ const state = {
    */
   shortLog: [],
   /*
-   * 🇺🇸 미국 주식 탭의 종목. shares(소수점 가능)·base(달러)는 보유할 때만 있다.
+   * 미국 주식 탭의 종목. shares(소수점 가능)·base(달러)는 보유할 때만 있다.
    * code 는 네이버(로이터) 코드라 대소문자가 뜻을 가진다(NVDA.O · KO · BRKb).
    */
   usStocks: [{ code: 'NVDA.O', name: '엔비디아' }],
@@ -293,7 +293,7 @@ function worthSaving(st = state) {
     || usStocksChanged(st);
 }
 
-/** 🇺🇸 미국 주식 목록을 처음(엔비디아 하나)에서 바꿨는가 — 지운 것도 바꾼 것이다 */
+/** 미국 주식 목록을 처음(엔비디아 하나)에서 바꿨는가 — 지운 것도 바꾼 것이다 */
 function usStocksChanged(st = state) {
   if (!Array.isArray(st.usStocks)) return false;
   return st.usStocks.map((x) => x.code).join() !== DEFAULT_US_CODES
@@ -741,7 +741,7 @@ async function setupAuth() {
  * 새넌의 도깨비를 누르면 마지막으로 보던 ①~④ 탭(처음에는 ①)을 연다.
  */
 const DEMON_TABS = ['port', 'kelly', 'signal', 'back', 'about'];
-const ALL_TABS = ['short', 'shortlog', 'vol', 'fx', 'us', ...DEMON_TABS];
+const ALL_TABS = ['short', 'us', 'shortlog', 'vol', 'fx', ...DEMON_TABS];
 let demonLast = 'port';
 
 /**
@@ -3100,7 +3100,7 @@ function renderFxGold(data) {
     : `<tr><td colspan="4" class="dim l">${escapeHtml(gold.dailyError || '최근 종가를 받지 못했습니다')}</td></tr>`;
 }
 
-/* ─────────────────────────── 🇺🇸 미국 주식 ─────────────────────────── */
+/* ─────────────────────────── 미국 주식 ─────────────────────────── */
 /*
  * 보기만 하는 탭. 워커의 /api/us 가 네이버 해외주식 실시간 시세(정규장 + 시간외)를,
  * /api/us-search 가 이름·티커 검색을 대신 받아 준다(usstock.js).
@@ -3644,7 +3644,7 @@ function renderShortLog() {
     const cls = (v) => (v > 0 ? 'pos' : v < 0 ? 'neg' : 'dim');
     return `<tr data-i="${i}">
       <td class="l dim num" style="font-size:12px">${when}</td>
-      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? '🇺🇸 ' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
+      <td class="l"><b>${escapeHtml(r.name || r.code)}</b> <span class="dim num" style="font-size:11.5px">${r.cur === 'USD' ? 'US ' + escapeHtml(String(r.code).split('.')[0]) : r.code}</span></td>
       <td class="l"><span class="pill ${r.signal === 'take' ? 'up' : 'down'}">${r.signal === 'take' ? '익절' : '손절'}</span></td>
       <td class="num">${qtyText(r.qty)}주</td>
       <td class="num">${logPx(r, r.base)}</td>
