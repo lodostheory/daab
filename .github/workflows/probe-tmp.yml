@@ -1,0 +1,33 @@
+name: 진단 — 장중 외국인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-tmp.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - shell: bash {0}
+        run: |
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
+          TZ=Asia/Seoul date
+          g() { echo "=== $1"; curl -s -m 10 -A "$UA" -e "$2" -w '\n[HTTP %{http_code} %{size_download}B]\n' "$1" > o; head -c "${3:-900}" o; echo; tail -1 o; }
+          M=https://m.stock.naver.com/
+          g "https://m.stock.naver.com/api/stock/005930/trend" $M 700
+          curl -s -A "$UA" https://m.stock.naver.com/api/stock/005930/integration > i.json
+          echo "=== integration keys"; python3 -c "
+          import json;d=json.load(open('i.json'));print(list(d.keys()));print(json.dumps(d.get('dealTrendInfos'),ensure_ascii=False)[:900])"
+          for p in tradingMember brokerage dealer member traders foreign tradeMember exchangeMember; do g "https://m.stock.naver.com/api/stock/005930/$p" $M 300; done
+          for c in 005930 069500 0167A0 293490; do
+            echo "=== PC main $c"
+            curl -s -m 10 -A "$UA" "https://finance.naver.com/item/main.naver?code=$c" > m.html; file m.html; wc -c m.html
+            (iconv -f euc-kr -t utf-8//IGNORE m.html 2>/dev/null | grep -q '거래원' && iconv -f euc-kr -t utf-8//IGNORE m.html || cat m.html) > u.html
+            grep -n '외국계\|거래원' u.html | head -10
+            n=$(grep -n '외국계추정합' u.html | head -1 | cut -d: -f1); [ -n "$n" ] && sed -n "$((n-3)),$((n+12))p" u.html
+          done
+          echo "=== frgn"; curl -s -A "$UA" "https://finance.naver.com/item/frgn.naver?code=005930" | iconv -f euc-kr -t utf-8//IGNORE > f.html; wc -c f.html; grep -n '외국계\|거래원' f.html | head; n=$(grep -n '외국계추정합' f.html | head -1 | cut -d: -f1); [ -n "$n" ] && sed -n "$((n-60)),$((n+14))p" f.html
+          D=https://finance.daum.net/quotes/A005930
+          g "https://finance.daum.net/api/quotes/A005930?summary=false&changeStatistics=true" $D 1500
+          g "https://finance.daum.net/api/investor/days?page=1&perPage=3&symbolCode=A005930&pagination=true" $D 900
+          g "https://finance.daum.net/api/trader/A005930" $D 600
