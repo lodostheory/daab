@@ -104,7 +104,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 {
   const { page, ctx, errs } = await open();
   const top = await labels(page, '#mainTabs button');
-  ok(top.join(' | ') === '⭐관심종목 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 🇺🇸미국 주식 | 👹새넌의 도깨비', top.join(' | '));
+  ok(top.join(' | ') === '⭐관심종목 | US미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
   const sub = await labels(page, '#demonTabs button');
   ok(sub.join(' | ') === '① 포트폴리오 | ② 켈리 비중 | ③ 리밸런싱 | ④ 백테스트 | 📖이론 설명', `아랫줄은 ①~④·이론 설명 (${sub.join(' | ')})`);
 
@@ -163,7 +163,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 
   console.log('\n[7] 문서 차례가 눈에 보이는 차례와 같다');
   const order = await page.$$eval('section[id^="tab-"]', (ss) => ss.map((s) => s.id.slice(4)));
-  ok(order.join() === 'short,shortlog,vol,fx,us,port,kelly,signal,back,about', order.join());
+  ok(order.join() === 'short,us,shortlog,vol,fx,port,kelly,signal,back,about', order.join());
 
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();
@@ -429,7 +429,7 @@ console.log('\n[14] 미국 주식 — 정규장·시간외, 원화 환산, 검�
   {
     const { page, ctx, errs } = await open({ time: NOW, fxgold: { fx: { rows: fxRows }, gold: {} }, routes: usRoutes() });
     await page.click('[data-tab="us"]');
-    ok((await visibleSections(page)).join() === 'tab-us', '🇺🇸 미국 주식 탭이 열린다');
+    ok((await visibleSections(page)).join() === 'tab-us', '미국 주식 탭이 열린다');
     await page.waitForFunction(() => /137\.77/.test(document.querySelector('#usTable tbody').textContent), null, { timeout: 5000 });
     let r = await rows(page);
     ok(r.length === 1 && /^엔비디아/.test(r[0][0]) && /NVDA · 나스닥/.test(r[0][0]), `처음에는 엔비디아 (${r[0][0]})`);
@@ -793,7 +793,7 @@ console.log('\n[17] 미국 주식 — 보유 현황, 매도를 그때 환율로 
 
   await page.click('[data-tab="shortlog"]');
   const log = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => [...x.children].map((d) => d.textContent.replace(/\s+/g, ' ').trim())));
-  ok(log.length === 2 && /엔비디아 🇺🇸 NVDA/.test(log[1][1]) && log[1][3] === '1.5주' && log[1][4] === '$100.00' && log[1][5] === '$140.50' && log[1][6] === `${W(1.5 * 140.5 * 1412.3)}환율 1,412.30`, `매매기록 한 줄 (${log[1].slice(1, 7).join(' | ')})`);
+  ok(log.length === 2 && /엔비디아 US NVDA/.test(log[1][1]) && log[1][3] === '1.5주' && log[1][4] === '$100.00' && log[1][5] === '$140.50' && log[1][6] === `${W(1.5 * 140.5 * 1412.3)}환율 1,412.30`, `매매기록 한 줄 (${log[1].slice(1, 7).join(' | ')})`);
   ok(log[1][10] === '+' + W(want.net), `순손익 칸 (${log[1][10]})`);
   const cap = (1.5 * 100 + 1 * 200) * 1412.3, net = st.shortLog.reduce((a, x) => a + x.net, 0);
   ok((await page.textContent('#shortLogSummary')).includes(`${net >= 0 ? '+' : ''}${((net / cap) * 100).toFixed(2)}%`), '투입 대비도 원화로 바꿔 센다');
