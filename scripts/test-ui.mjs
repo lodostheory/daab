@@ -607,17 +607,11 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   ok(hx && hx.qty === 5 && hx.price === 199000 && hx.signal === 'stop', `전체 반영도 줄마다 고친 값 (${hx && hx.qty}주 @${hx && hx.price})`);
   await page.click('[data-tab="shortlog"]');
   ok((await page.$$eval('#shortLogTable tbody tr', (t) => t.length)) === 4, '매매기록 탭에 네 줄');
-  // 매매 후 평가금액 = 남은 주수 × 기록한 순간의 현재가(고친 체결가가 아니라). 위가 최근
-  const after = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => x.children[10].textContent.replace(/\s+/g, ' ').trim()));
-  ok(after[3] === '603,000남은 6주' && after[2] === '502,500남은 5주' && after[1] === '0전량 매도' && after[0] === '0전량 매도', `매매 후 평가금액 (${after.join(' | ')})`);
-  ok((await page.$$eval('#shortLogTable thead th', (t) => t.map((x) => x.textContent)))[10] === '매매 후 평가금액', '머리글과 칸이 맞는다');
+  // 매도금액 = 판 수량 × 매도단가(고친 체결가). 위가 최근
+  const COL = (await page.$$eval('#shortLogTable thead th', (t) => t.map((x) => x.textContent))).indexOf('매도금액');
+  const amts = await page.$$eval('#shortLogTable tbody tr', (t, c) => t.map((x) => x.children[c].textContent.trim()), COL);
+  ok(COL === 6 && amts.join(' | ') === '995,000 | 502,500 | 100,500 | 404,000', `매도금액 (${amts.join(' | ')})`);
   await page.screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-shortlog.png') });
-  // 예전 기록(남은 주수 없음)은 지어내지 않는다
-  await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('dokkaebi.state.v1')); for (const r of s.shortLog) { delete r.left; delete r.leftValue; } localStorage.setItem('dokkaebi.state.v1', JSON.stringify(s)); });
-  await page.reload({ waitUntil: 'load' }); await page.waitForTimeout(500);
-  await page.click('[data-tab="shortlog"]');
-  const old = await page.$$eval('#shortLogTable tbody tr', (t) => t.map((x) => x.children[10].textContent.trim()));
-  ok(old.length === 4 && old.every((x) => x === '-'), `예전 기록은 '-' (${old.join()})`);
   ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
   await ctx.close();
   // 시세 파일이 없는 종목(ETF)의 일별 시세가 끝내 안 와도 기록한 줄은 곧바로 사라진다

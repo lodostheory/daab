@@ -3238,8 +3238,6 @@ function recordShortSale(r, at = new Date().toISOString()) {
     at, code: r.code, name: store.meta(r.code).name,
     signal: r.signal, qty: t.qty, base: r.base, price: t.price,
     ret: t.ret, gross: t.gross, cost: t.cost, net: t.net,
-    // 팔고 남은 주수와 그 평가금액. 남은 것은 고쳐 적은 체결가가 아니라 그때의 현재가로 친다.
-    left, leftValue: left * r.price,
   });
   if (!h || left <= 0) state.short.holdings = state.short.holdings.filter((x) => x.code !== r.code);
   else { h.shares = left; h.done = r.signal; }
@@ -3298,14 +3296,6 @@ function applyShortOrders() {
   afterShortRecord(done, skipped);
 }
 
-/** 매매 후 평가금액 칸. 이 칸이 생기기 전의 기록에는 남은 주수가 없다 — 지어내지 않고 '-' */
-function shortLeftCell(r) {
-  if (!Number.isFinite(r.left) || !Number.isFinite(r.leftValue)) {
-    return '<td class="num dim" title="이 항목이 생기기 전의 기록이라 남은 주수를 알 수 없습니다">-</td>';
-  }
-  return `<td class="num">${won(r.leftValue)}<span class="fx-sub dim">${r.left > 0 ? `남은 ${r.left.toLocaleString()}주` : '전량 매도'}</span></td>`;
-}
-
 function renderShortLog() {
   const log = state.shortLog;
   const card = $('shortLogCard');
@@ -3347,11 +3337,11 @@ function renderShortLog() {
       <td class="num">${(r.qty || 0).toLocaleString()}주</td>
       <td class="num">${won(r.base || 0)}</td>
       <td class="num">${won(r.price || 0)}</td>
+      <td class="num">${won((r.qty || 0) * (r.price || 0))}</td>
       <td class="num ${cls(r.ret)}">${r.ret >= 0 ? '+' : ''}${((r.ret || 0) * 100).toFixed(2)}%</td>
       <td class="num ${cls(r.gross)}">${r.gross >= 0 ? '+' : ''}${won(r.gross || 0)}</td>
       <td class="num dim">${won(r.cost || 0)}</td>
       <td class="num ${cls(r.net)}"><b>${r.net >= 0 ? '+' : ''}${won(r.net || 0)}</b></td>
-      ${shortLeftCell(r)}
       <td><button class="btn sm danger del" data-i="${i}" title="이 한 줄만 지웁니다">삭제</button></td>
     </tr>`;
   }).join('');
@@ -3369,9 +3359,7 @@ function shortLogText() {
     lines.push(`${String(r.at).slice(0, 16).replace('T', ' ')}  ${r.name || r.code}(${r.code})  `
       + `${r.signal === 'take' ? '익절' : '손절'} ${r.qty.toLocaleString()}주  `
       + `${won(r.base)} → ${won(r.price)} (${r.ret >= 0 ? '+' : ''}${(r.ret * 100).toFixed(2)}%)  `
-      + `순손익 ${r.net >= 0 ? '+' : ''}${won(r.net)}원`
-      + (Number.isFinite(r.left) && Number.isFinite(r.leftValue)
-        ? `  매매 후 평가금액 ${won(r.leftValue)}원 (남은 ${r.left.toLocaleString()}주)` : ''));
+      + `매도금액 ${won(r.qty * r.price)}원  순손익 ${r.net >= 0 ? '+' : ''}${won(r.net)}원`);
   }
   const net = state.shortLog.reduce((a, r) => a + (r.net || 0), 0);
   lines.push('', `${state.shortLog.length}건 · 누적 순손익 ${net >= 0 ? '+' : ''}${won(net)}원`);
