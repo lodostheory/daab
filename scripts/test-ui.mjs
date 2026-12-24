@@ -112,7 +112,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
 {
   const { page, ctx, errs } = await open();
   const top = await labels(page, '#mainTabs button');
-  ok(top.join(' | ') === '한국 주식 | 미국 주식 | 🧾관심종목 매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
+  ok(top.join(' | ') === '한국 주식 | 미국 주식 | 🧾매매기록 | 📊거래량 정보 | 💱환율·금시세 | 👹새넌의 도깨비', top.join(' | '));
   const sub = await labels(page, '#demonTabs button');
   ok(sub.join(' | ') === '① 포트폴리오 | ② 켈리 비중 | ③ 리밸런싱 | ④ 백테스트 | 📖이론 설명', `아랫줄은 ①~④·이론 설명 (${sub.join(' | ')})`);
 
@@ -159,7 +159,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
   console.log('\n[6] 이름이 바뀌었다 — 화면 어디에도 "초단기" 가 남지 않는다');
   for (const t of ['short', 'shortlog', 'vol', 'fx', 'demon']) await page.click(`[data-tab="${t}"]`);
   await page.click('[data-tab="shortlog"]');
-  ok((await page.textContent('#tab-shortlog h2')).trim() === '관심종목 매매기록', '매매기록 제목');
+  ok((await page.textContent('#tab-shortlog h2')).trim() === '매매기록', '매매기록 제목');
   const text = await page.evaluate(() => {
     // 접힌 도움말까지 펼쳐 놓고 모든 섹션 글자를 모은다
     document.querySelectorAll('details').forEach((d) => { d.open = true; });
@@ -167,7 +167,7 @@ console.log('\n[1] 윗줄 탭 — 관심종목 · 매매기록 · 거래량 · �
     return document.body.innerText;
   });
   ok(!/초단기/.test(text), '"초단기" 가 없다', (text.match(/.{0,30}초단기.{0,30}/) || [''])[0]);
-  ok(/관심종목 매매기록/.test(text) && /한국 주식 탭/.test(text) && !/관심종목 탭/.test(text), '도움말 속 탭 이름도 바뀌었다');
+  ok(/매매기록/.test(text) && /한국 주식 탭/.test(text) && !/관심종목 탭/.test(text), '도움말 속 탭 이름도 바뀌었다');
 
   console.log('\n[7] 문서 차례가 눈에 보이는 차례와 같다');
   const order = await page.$$eval('section[id^="tab-"]', (ss) => ss.map((s) => s.id.slice(4)));

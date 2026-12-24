@@ -465,7 +465,7 @@
   <nav class="tabs" id="mainTabs">
     <button data-tab="short" class="on"><span class="bk kr-flag" aria-hidden="true"></span>한국 주식</button>
     <button data-tab="us"><span class="bk us-flag" aria-hidden="true"></span>미국 주식</button>
-    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>관심종목 매매기록</button>
+    <button data-tab="shortlog"><span class="bk" aria-hidden="true">🧾</span>매매기록</button>
     <button data-tab="vol"><span class="bk" aria-hidden="true">📊</span>거래량 정보</button>
     <button data-tab="fx"><span class="bk" aria-hidden="true">💱</span>환율·금시세</button>
     <button data-tab="demon" class="push"><span class="bk" aria-hidden="true">👹</span>새넌의 도깨비</button>
@@ -561,7 +561,7 @@
             <p>매도 금액에는 <b>증권거래세·농어촌특별세</b>가 포함되어 예상 거래비용으로
             따로 보여 줍니다. ① 의 거래비용 설정(수수료·세금·슬리피지)을 그대로 씁니다.</p>
             <p>줄 끝의 <b>✅ 매매기록 반영</b>은 '이 종목을 이대로 실제로 팔았다'는 뜻입니다. 누르면 그 줄이
-            <b>🧾 관심종목 매매기록</b> 탭에 손익까지 계산되어 기록됩니다. 보유를 <b>다 팔았으면</b> 그 종목은
+            <b>🧾 매매기록</b> 탭에 손익까지 계산되어 기록됩니다. 보유를 <b>다 팔았으면</b> 그 종목은
             한국 주식 목록에서 빠지고, <b>일부만 팔았으면</b> 남은 주수로 줄어듭니다(기준단가는 그대로).
             어느 쪽이든 기록한 줄은 이 표에서 사라집니다. 남은 주수도 팔았다면 위 표의
             <b>지시서에 다시</b>를 누르세요. 가격이 익절선·손절선 안으로 돌아왔다가 다시 닿으면
@@ -729,7 +729,7 @@
         <div class="body">
           <p><b>현재가</b>는 지금 거래되는 쪽(정규장 또는 시간외)의 값입니다. <b>판정</b>은 한국 주식 탭에 적어 둔
           익절선·손절선을 같이 씁니다. 소수점 주식도 넣을 수 있습니다.</p>
-          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 관심종목 매매기록</b>에
+          <p><b>매도 기록</b>을 누르면 수량(처음엔 보유 전량)과 단가(처음엔 현재가)를 고쳐 <b>🧾 매매기록</b>에
           남길 수 있습니다. 매도 신호가 없어도 언제든 됩니다. 일부만 팔면 남은 주수로 줄고, 다 팔면 주수와
           기준단가가 비워집니다. 시세를 계속 볼 수 있게 종목은 목록에 남습니다.</p>
           <p><b>환율은 반영을 누르는 순간의 KEB하나은행 매매기준율</b>을 새로 받아 씁니다. 산 금액과 판 금액에 같은
@@ -742,10 +742,10 @@
     </div>
   </section>
 
-  <!-- ═══════════ 관심종목 매매기록 (예전 이름 '초단기 결과') ═══════════ -->
+  <!-- ═══════════ 매매기록 (예전 이름 '관심종목 매매기록'·'초단기 결과') ═══════════ -->
   <section id="tab-shortlog" class="hide">
     <div class="card">
-      <h2>관심종목 매매기록</h2>
+      <h2>매매기록</h2>
       <details class="help">
         <summary>이 표는 무엇인가</summary>
         <div class="body">
@@ -4659,7 +4659,7 @@ function describeState(st) {
   const sn = ((st.short || {}).holdings || []).length;
   if (sn) parts.push(`한국 주식 ${sn}종목`);
   const ln = (st.shortLog || []).length;
-  if (ln) parts.push(`관심종목 매매기록 ${ln}줄`);
+  if (ln) parts.push(`매매기록 ${ln}줄`);
   const un = (st.usStocks || []).filter((x) => x.shares > 0).length;
   if (un) parts.push(`미국 주식 보유 ${un}종목`);
   return parts.join(' · ') || '내용 없음';
@@ -4904,7 +4904,7 @@ async function setupAuth() {
 /* ────────────────────────────── 탭 ────────────────────────────── */
 
 /*
- * 탭은 두 줄이다. 윗줄은 한국 주식·관심종목 매매기록·거래량 정보·환율·금시세와
+ * 탭은 두 줄이다. 윗줄은 한국 주식·매매기록·거래량 정보·환율·금시세와
  * 오른쪽 끝의 '새넌의 도깨비', 아랫줄은 새넌의 도깨비 안의 ①~④·이론 설명이다.
  * 새넌의 도깨비를 누르면 마지막으로 보던 ①~④ 탭(처음에는 ①)을 연다.
  */
@@ -7406,7 +7406,7 @@ function renderUs() {
 /* ── 미국 주식 보유 현황 · 매도 기록 ── */
 /*
  * 한국 주식의 '현재 보유 현황' 과 같은 셈이다. 다른 점은 셋 — 값이 달러이고, 소수점 주식이
- * 있고, 파는 신호를 기다리지 않고 아무 때나 기록할 수 있다. 기록은 🧾 관심종목 매매기록에
+ * 있고, 파는 신호를 기다리지 않고 아무 때나 기록할 수 있다. 기록은 🧾 매매기록에
  * 원화로 들어간다. 환율은 **기록하는 순간** 다시 받아 그 값을 원장에 함께 적는다.
  */
 const usd4 = (v) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
@@ -7538,7 +7538,7 @@ function renderUsHold() {
       : `<span class="dim">${ret === null ? '-' : '보유'}</span>`, `기준 +${state.short.rule.takePct}% / −${state.short.rule.stopPct}% (한국 주식 탭의 규칙)`);
     const sell = tr.querySelector('.uh-sell');
     sell.disabled = !(shares > 0);
-    sell.title = shares > 0 ? '판 수량·단가를 넣어 관심종목 매매기록에 남깁니다' : '보유 주수를 먼저 넣으세요';
+    sell.title = shares > 0 ? '판 수량·단가를 넣어 매매기록에 남깁니다' : '보유 주수를 먼저 넣으세요';
   }
   const pl = valued - bought;
   $('usHoldSummary').innerHTML = !held ? '' : [
@@ -7620,7 +7620,7 @@ async function applyUsSell() {
     usSellForm = null;
     saveState();
     renderShortLog();
-    note(`${h.name} ${qtyText(qty)}주를 관심종목 매매기록에 적었습니다 — 환율 ${fxNum(fx)}원, 순손익 ${signWon(t.net)}원.`
+    note(`${h.name} ${qtyText(qty)}주를 매매기록에 적었습니다 — 환율 ${fxNum(fx)}원, 순손익 ${signWon(t.net)}원.`
       + (h.shares > 0 ? ` 남은 ${qtyText(h.shares)}주는 그대로 둡니다.` : ' 전량 매도라 보유 주수를 비웠습니다.'));
   } finally {
     usRecording = false;
@@ -7753,7 +7753,7 @@ function afterShortRecord(done, skipped = []) {
     + (sold ? `전량 매도 ${sold}종목은 목록에서 뺐습니다. ` : '')
     + (part ? `일부 매도 ${part}종목은 남은 주수로 줄이고 지시서에서 뺐습니다. ` : '')
     + (skipped.length ? `${skipped.join(', ')} 은(는) 값이 맞지 않아 건너뛰었습니다. ` : '')
-    + '🧾 관심종목 매매기록 탭에서 볼 수 있습니다.';
+    + '🧾 매매기록 탭에서 볼 수 있습니다.';
   setTimeout(() => { $('shortNote').textContent = ''; }, 8000);
 }
 
@@ -7850,7 +7850,7 @@ function renderShortLog() {
 }
 
 function shortLogText() {
-  const lines = [`[도깨비 관심종목 매매기록] ${new Date().toLocaleString('ko-KR')}`, ''];
+  const lines = [`[도깨비 매매기록] ${new Date().toLocaleString('ko-KR')}`, ''];
   for (const r of state.shortLog) {
     lines.push(`${String(r.at).slice(0, 16).replace('T', ' ')}  ${r.name || r.code}(${r.code})  `
       + `${r.signal === 'take' ? '익절' : '손절'} ${qtyText(r.qty)}주  `
@@ -7866,7 +7866,7 @@ function setupShortLog() {
   $('shortLogClear').addEventListener('click', () => {
     if (!state.shortLog.length) return;
     // 되돌릴 수 없는 일이라 반드시 묻는다.
-    if (!confirm(`관심종목 매매기록 ${state.shortLog.length}건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
+    if (!confirm(`매매기록 ${state.shortLog.length}건을 모두 지웁니다.\n되돌릴 수 없습니다. 계속할까요?`)) return;
     state.shortLog = [];
     saveState();
     renderShortLog();
