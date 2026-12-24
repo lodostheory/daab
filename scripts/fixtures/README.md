@@ -41,3 +41,10 @@
 | `naver-worldstock-NVDA.O-aftermarket.json` | 같은 곳, 애프터마켓(`AFTER_MARKET`) 거래 중 · 정규장은 막 끝난 12-18 장 종가 | 2026-12-19 07:11 KST, 배포 뒤 러너 로그 원문 |
 | `naver-ac-NVDA.json` | 네이버 증권 자동완성 `ac.stock.naver.com/ac?q=NVDA` | 같은 때, 원문 그대로 |
 | `naver-ac-berkshire.json` | 같은 곳 `q=버크셔` — 코드가 `BRKb`·`BRKa`(소문자)·`BHLB.K` 로 온다 | 같은 날 16:21 KST, 원문 그대로 |
+
+## 당일 외국인
+
+| 파일 | 무엇 | 언제·어디서 |
+|---|---|---|
+| `naver-broker-trades.json` | 거래원 매매 (`stock.naver.com/api/stockSecurity/items/v2/domestic/<코드>/broker-trades`) 네 종목. `foreignEstimate` 가 외국계 추정, ETF 는 `null` | 2026-12-24 10:59 KST 장중, 러너의 임시 진단 워크플로 로그. 종목코드로 묶었을 뿐 값은 원문 |
+| `naver-investor-trend.json` | 투자자별 매매 (`…/investor-trend/v2/domestic/<코드>?exchangeType=krx&size=2`) 세 종목. 장중이라 맨 위가 전 거래일(12-23) | 같은 날 10:58 KST, 같은 방식 |

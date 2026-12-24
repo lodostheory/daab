@@ -648,6 +648,29 @@ GET /api/history?code=0167A0
 
 종목코드가 아니면 400, 원천이 실패하면 502 와 `detail`.
 
+### 당일 외국인 매매 — `/api/foreign`
+
+⭐ 관심종목 '현재 보유 현황' 의 **당일 외국인(주)** 칸이 씁니다(`foreign.js`). 네이버 증권의 두 자료를
+합칩니다 — 당일 확정치가 있으면 그것을, 없으면 추정치를 '추정' 이라 밝혀 씁니다.
+
+| | 거래원 매매 `…/broker-trades` | 투자자별 매매 `…/investor-trend/v2` |
+|---|---|---|
+| 언제 | **장중에 당일 값** | 당일 줄은 저녁에야 |
+| 무엇 | 거래원 상위에 든 외국계 증권사 창구의 합 (**추정**) | 거래소 집계 (**확정**) |
+| ETF | 없음 | 있음 |
+
+```
+GET /api/foreign?codes=005930,069500
+→ { "items": {
+      "005930": { "today": { "kind": "estimate", "date": "2026-12-24", "buy": 26215, "sell": 465359, "net": -439144 },
+                  "last":  { "date": "2026-12-23", "buy": 4197189, "sell": 3278632, "net": 918557 } },
+      "069500": { "today": null, "last": { … } } }, "errors": {} }
+```
+
+당일 자료가 없으면(ETF 장중 등) '집계 전' 으로 두고 직전 확정치는 날짜를 달아 작게만 보여 줍니다.
+휴장일·개장 전에는 마지막 거래일 값에 날짜가 붙습니다. 종목마다 두 번 부르므로 한 번에 20종목까지,
+엣지에 1분 둡니다. 화면은 탭이 보일 때만 장중 1분·장 밖 5분마다 묻고, 이 값은 저장하지 않습니다.
+
 ### 미국 주식 — `/api/us` · `/api/us-search`
 
 🇺🇸 탭이 씁니다(`usstock.js`). 원천은 국내 시세와 같은 네이버 실시간 폴링의 해외 주소
@@ -943,11 +966,13 @@ scripts/
   test-fxgold.mjs       환율·금시세 파서와 /api/fxgold 검증
   test-ui.mjs           탭 구성·머리글 지수·관심종목 ETF·미국 주식을 실제 브라우저로 (Playwright)
   test-etf.mjs          영문 섞인 코드·ETF 실시간·일별 시세·/api/history·ETF 목록 검증
+  test-foreign.mjs      당일 외국인 추정·확정 파서와 /api/foreign 검증
   test-us.mjs           미국 주식 코드·정규장/시간외 파서·/api/us·/api/us-search 검증
   probe-index.mjs       코스피·코스닥 지수 원천 진단 (러너에서 수동 실행)
   fixtures/             실제로 받은 응답 원문 (테스트가 이 파일로 검증한다)
-worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/history + /api/fxgold + /api/gold-history + /api/index + /api/us + /api/us-search
+worker.js               정적 자산 + /api/price 네이버 시세 프록시 + /api/history + /api/fxgold + /api/gold-history + /api/index + /api/us + /api/us-search + /api/foreign
 fxgold.js               환율(무역보험공사 원천)·국제 금(네이버) 받아 읽기
+foreign.js              당일 외국인 매수·매도(네이버 거래원 추정·투자자별 확정) 받아 읽기
 usstock.js              미국 주식 정규장·시간외 시세와 종목 검색(네이버) 받아 읽기
 ```
 

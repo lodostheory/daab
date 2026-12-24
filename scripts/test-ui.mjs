@@ -20,6 +20,7 @@ import { parseIndices, parseRealtime, parseSiseSeries } from '../worker.js';
 import { parseFx, mergeGoldHistory, parseNaverGold, parseNaverGoldDaily } from '../fxgold.js';
 import { parseUsQuotes, parseUsSearch } from '../usstock.js';
 import { shortSell } from '../dokkaebi/engine.js';
+import { parseBrokerTrades, parseInvestorTrend, pickForeign } from '../foreign.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const APP = path.join(ROOT, 'dokkaebi');
@@ -539,9 +540,9 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent);
     const tr = document.querySelector('#shortTable tbody tr[data-c="005930"]');
     const at = (c) => [...tr.children].indexOf(tr.querySelector(c));
-    return { th: th.slice(3, 7), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
+    return { th: th.slice(3, 8), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
   });
-  ok(cols.th.join() === '현재가(원),수익률,평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
+  ok(cols.th.join() === '현재가(원),수익률,당일 외국인(주),평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
     `보유 현황 칸 순서 (${cols.th.join(' · ')})`);
   await (await page.$('#shortBody')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-hold.png') });
 
@@ -648,6 +649,72 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
     const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
     ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
     await (await page.$('#shortOrderCard')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-order-phone.png') });
+    await ctx.close();
+  }
+}
+
+console.log('\n[16] 관심종목 보유 현황 — 당일 외국인 매수·매도');
+{
+  const fix = async (f) => JSON.parse(await readFile(path.join(ROOT, 'scripts/fixtures', f), 'utf8'));
+  const B = await fix('naver-broker-trades.json'), T = await fix('naver-investor-trend.json');
+  const item = (c) => pickForeign(parseBrokerTrades(B[c]), T[c] ? parseInvestorTrend(T[c]) : null, '2026-12-24');
+  const final = { ...parseInvestorTrend(T['005930']), date: '2026-12-24' };
+  let mode = 'open', hits = 0, asked = '';
+  const routes = async (page) => {
+    await page.addInitScript(() => localStorage.setItem('dokkaebi.state.v1', JSON.stringify({ holdings: [],
+      short: { holdings: [{ code: '005930', shares: 10, base: 170000 }, { code: '293490', shares: 5, base: 12000 }, { code: '069500', shares: 3, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] })));
+    await page.route(/\/api\/foreign\?/, (r) => {
+      hits++; asked = new URL(r.request().url()).searchParams.get('codes');
+      if (mode === 'fail') return r.fulfill({ status: 502, contentType: 'application/json', body: '{"error":"x"}' });
+      const items = { '005930': mode === 'evening' ? { today: { kind: 'final', ...final }, last: final } : item('005930'), '293490': item('293490'), '069500': item('069500') };
+      return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items, errors: {} }) });
+    });
+  };
+  const PX = { '005930': { price: 183700, change: 2900, ratio: 1.6 }, '293490': { price: 12500, change: -100, ratio: -0.8 }, '069500': { price: 81200, change: 415, ratio: 0.5 } };
+  const price = (codes) => Object.fromEntries(codes.filter((c) => PX[c]).map((c) => [c, PX[c]]));
+  const cell = (page, c) => page.$eval(`#shortTable tr[data-c="${c}"] .v-fr`, (td) => ({ t: td.textContent.replace(/\s+/g, ' ').trim(), cls: (td.querySelector('b') || {}).className || '' }));
+  const wait = (page, re) => page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#shortTable tr[data-c="005930"] .v-fr').textContent), re, { timeout: 5000 });
+  {
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price });
+    await wait(page, '추정');
+    let a = await cell(page, '005930'), b = await cell(page, '293490'), e = await cell(page, '069500');
+    ok(a.t === '추정−439,144매수 26,215 · 매도 465,359' && a.cls === 'neg', `장중 추정 — 순매도 (${a.t})`);
+    ok(b.t === '추정+3,044매수 12,372 · 매도 9,328' && b.cls === 'pos', `순매수면 + (${b.t})`);
+    ok(e.t === '집계 전12-23 확정 +333,094', `ETF 장중 — 어제 확정을 당일인 척하지 않는다 (${e.t})`);
+    ok(asked === '005930,293490,069500' && hits === 1, `한 번에 묻는다 (${asked} · ${hits}회)`);
+    const at = await page.evaluate(() => { const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent); const td = [...document.querySelector('#shortTable tr[data-c="005930"]').children]; const i = td.findIndex((x) => x.classList.contains('v-fr')); return [th[i - 1], th[i], th.length === td.length]; });
+    ok(at.join() === '수익률,당일 외국인(주),true', `수익률 바로 오른쪽 (${at.join()})`);
+    const wrap = await page.$eval('#shortTable', (t) => [t.scrollWidth, t.parentElement.clientWidth]);
+    ok(wrap[0] <= wrap[1] + 1, `PC 폭에서 표가 옆으로 넘치지 않는다 (${wrap.join('/')})`);
+    await (await page.$('#shortBody .card')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-foreign.png') });
+    await page.clock.runFor(61 * 1000); await page.waitForTimeout(200);
+    ok(hits === 2, `장중에는 1분마다 (${hits}회)`);
+    mode = 'fail'; await page.clock.runFor(61 * 1000); await page.waitForTimeout(200);
+    a = await cell(page, '005930');
+    ok(/−439,144/.test(a.t), '한 번 실패해도 받아 둔 값은 남는다');
+    mode = 'evening'; await page.clock.runFor(61 * 1000); await wait(page, '확정');
+    a = await cell(page, '005930');
+    ok(a.t === '확정+918,557매수 4,197,189 · 매도 3,278,632' && a.cls === 'pos', `확정치가 오면 바뀐다 (${a.t})`);
+    const h = hits; await page.click('[data-tab="vol"]'); await page.clock.runFor(130 * 1000); await page.waitForTimeout(200);
+    ok(hits === h, '다른 탭에 있으면 묻지 않는다');
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  {
+    mode = 'evening';
+    const { page, ctx } = await open({ time: Date.parse('2026-12-25T11:00:00+09:00'), routes, price });
+    await wait(page, '확정');
+    const a = await cell(page, '005930');
+    ok(a.t.startsWith('12-24 확정+918,557'), `휴장일이면 날짜를 단다 (${a.t})`);
+    await ctx.close();
+  }
+  {
+    mode = 'fail';
+    const { page, ctx, errs } = await open({ time: Date.parse('2026-12-24T10:59:00+09:00'), routes, price, width: 390, height: 844, mobile: true });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]'); await page.waitForTimeout(300);
+    ok((await cell(page, '005930')).t === '-' && errs.length === 0, '못 받으면 지어내지 않고 -');
+    const doc = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
+    ok(doc[0] <= doc[1], `폰에서 페이지가 가로로 밀리지 않는다 (${doc.join('/')})`);
     await ctx.close();
   }
 }

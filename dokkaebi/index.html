@@ -191,6 +191,8 @@
     #shortOrderTable tbody tr[data-c] td:nth-child(7){grid-column:1 / -1}
     #shortOrderTable tbody tr[data-c] td:nth-child(7) .btn{width:100%}
   }
+  #shortTable .fr-tag{display:inline-block;font-size:10.5px;font-weight:650;color:var(--muted);
+    background:#f2f4f7;border-radius:4px;padding:0 4px;margin-right:4px;vertical-align:1px}
   /* 미국 주식 — 지금 값(정규장이 열려 있으면 정규장, 아니면 시간외)에 '지금' 표시 */
   #usTable td{vertical-align:top}
   #usTable .us-now{display:inline-block;font-size:10.5px;font-weight:700;color:var(--accent);
@@ -493,7 +495,7 @@
         <div class="tbl-wrap">
           <table id="shortTable">
             <thead>
-              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>수익률</th><th>평가금액</th><th>전일 대비</th><th class="l">판정</th><th></th></tr>
+              <tr><th class="l">종목</th><th>보유 주수</th><th>기준단가(원)</th><th>현재가(원)</th><th>수익률</th><th>당일 외국인(주)</th><th>평가금액</th><th>전일 대비</th><th class="l">판정</th><th></th></tr>
             </thead>
             <tbody></tbody>
           </table>
@@ -501,6 +503,9 @@
         <div class="row" style="margin-top:6px">
           <span class="dim" id="shortLiveNote" style="font-size:12.5px"></span>
         </div>
+        <p class="dim" style="font-size:12px;margin:6px 0 0">당일 외국인 — 큰 숫자는 순매수(＋)·순매도(−), 아래는 매수·매도량입니다.
+          장중 <b>추정</b>은 거래원 상위에 든 외국계 증권사 창구만 더한 값이라 실제와 다를 수 있고, 저녁에 거래소 <b>확정</b>치로 바뀝니다.
+          ETF 는 장중 추정이 없습니다.</p>
       </div>
 
       <div class="card" id="shortOrderCard">

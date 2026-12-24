@@ -19,6 +19,7 @@
  */
 
 import { fetchFx, fetchGold, fetchGoldHistory } from './fxgold.js';
+import { fetchForeign, FOREIGN_MAX_CODES } from './foreign.js';
 import { normalizeUsCodes, fetchUsQuotes, fetchUsSearch, US_MAX_CODES } from './usstock.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
@@ -421,6 +422,22 @@ export default {
       } catch (e) {
         return json({ error: '종목 검색 실패', detail: String(e.message || e) }, 502);
       }
+    }
+
+    // 당일 외국인 매수·매도·순매수 — 장중 추정, 저녁에 확정 (foreign.js)
+    if (url.pathname === '/api/foreign') {
+      if (request.method !== 'GET') return json({ error: 'GET 만 지원합니다' }, 405);
+      const codes = normalizeCodes(url.searchParams.get('codes')).slice(0, FOREIGN_MAX_CODES);
+      if (!codes.length) return json({ error: 'codes 파라미터에 6자리 종목코드를 넣으세요' }, 400);
+      const key = new Request(`${url.origin}/api/foreign?codes=${codes.join(',')}`, request);
+      const cache = caches.default;
+      const hit = await cache.match(key);
+      if (hit) return hit;
+      const { items, errors } = await fetchForeign(codes, withTimeout(fetch, FXGOLD_TIMEOUT_MS));
+      if (!Object.keys(items).length) return json({ error: '외국인 매매 조회 실패', errors }, 502);
+      const res = json({ asOf: new Date().toISOString(), source: 'naver-stock', items, errors }, 200, 60);
+      ctx.waitUntil(cache.put(key, res.clone()));
+      return res;
     }
 
     if (url.pathname === '/api/gold-history') {
