@@ -1,0 +1,20 @@
+name: 진단 — 배포 확인 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-deploy.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - shell: bash {0}
+        run: |
+          B=https://dokkaebi.lodostheory.workers.dev; S=https://stock.naver.com/api/stockSecurity; UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36'
+          echo "OUT $(TZ=Asia/Seoul date)"
+          echo "OUT FOREIGN $(curl -s "$B/api/foreign?codes=005930,293490,069500,0167A0")"
+          for c in 005930 293490 069500 0167A0; do
+            echo "OUT TREND $c $(curl -s -m 10 -A "$UA" -e https://stock.naver.com/ "$S/investor-trend/v2/domestic/$c?exchangeType=krx&size=1" | head -c 420)"
+            echo "OUT BROKER $c $(curl -s -m 10 -A "$UA" -e https://stock.naver.com/ "$S/items/v2/domestic/$c/broker-trades" | head -c 150)"
+          done
+          echo "OUT INDEX $(curl -s "$B/api/index")"
