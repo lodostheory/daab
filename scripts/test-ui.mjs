@@ -534,6 +534,17 @@ console.log('\n[15] 관심종목 — 종목별 매매기록 반영, 수량·단�
   const typeIn = async (sel, v) => { await page.fill(sel, ''); await page.type(sel, v); };
   await page.waitForSelector('#shortOrderTable tr[data-c="000660"]', { timeout: 8000 });
 
+  // 보유 현황 — 수익률은 현재가 바로 옆, 전일 대비는 평가금액 뒤. 머리글과 칸이 같은 자리인가
+  const cols = await page.evaluate(() => {
+    const th = [...document.querySelectorAll('#shortTable thead th')].map((x) => x.textContent);
+    const tr = document.querySelector('#shortTable tbody tr[data-c="005930"]');
+    const at = (c) => [...tr.children].indexOf(tr.querySelector(c));
+    return { th: th.slice(3, 7), ret: th[at('.v-ret')], val: th[at('.v-val')], day: th[at('.v-day')], retText: tr.querySelector('.v-ret').textContent };
+  });
+  ok(cols.th.join() === '현재가(원),수익률,평가금액,전일 대비' && cols.ret === '수익률' && cols.val === '평가금액' && cols.day === '전일 대비' && cols.retText === '+25.00%',
+    `보유 현황 칸 순서 (${cols.th.join(' · ')})`);
+  await (await page.$('#shortBody')).screenshot({ path: path.join(process.env.UI_SHOT_DIR || '/tmp', 'ui-short-hold.png') });
+
   let a = await orow('005930'), b = await orow('000660');
   ok(a && b && a.qty === '10' && a.px === '100,000' && b.qty === '5' && b.px === '200,000', `처음에는 보유 전량 · 현재가 (${a && a.qty}/${a && a.px} · ${b && b.qty}/${b && b.px})`);
   ok(a.btn === '✅ 매매기록 반영' && /보유 10주/.test(a.hold) && a.amt === '1,000,000' && a.ret === '+25.00%', `줄마다 반영 버튼 (${a.btn} · ${a.hold} · ${a.amt} · ${a.ret})`);

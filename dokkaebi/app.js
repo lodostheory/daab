@@ -2261,9 +2261,9 @@ function shortRowHtml(h) {
       <td><input type="text" class="ss-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:88px"></td>
       <td><input type="text" class="sb-in num-in" data-c="${h.code}" inputmode="numeric" autocomplete="off" value="0" style="width:108px"></td>
       <td class="num v-px">-</td>
-      <td class="num dim v-day">-</td>
-      <td class="num v-val">-</td>
       <td class="num dim v-ret">-</td>
+      <td class="num v-val">-</td>
+      <td class="num dim v-day">-</td>
       <td class="l v-sig"><span class="dim">-</span></td>
       <td style="white-space:nowrap">
         <button class="btn sm reset" data-c="${h.code}" title="기준단가를 지금 현재가로 다시 맞춥니다">기준 재설정</button>
