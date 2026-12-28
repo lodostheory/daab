@@ -23,6 +23,7 @@ import { fetchForeign, FOREIGN_MAX_CODES } from './foreign.js';
 import { normalizeUsCodes, fetchUsQuotes, fetchUsSearch, US_MAX_CODES } from './usstock.js';
 
 const CACHE_SECONDS = 20;      // 장중이라도 이 정도면 충분하고 네이버 부담도 적다
+const PRICE_CACHE_SECONDS = 5; // 종목 현재가 — 화면이 7초마다 받는다. 일봉으로 떨어졌으면 20초
 const MAX_CODES = 30;
 
 /**
@@ -408,7 +409,7 @@ export default {
         return json({ error: '시세 조회 실패', detail: String(e.message || e) }, 502);
       }
 
-      const res = json(payload);
+      const res = json(payload, 200, payload.source === 'naver-realtime' ? PRICE_CACHE_SECONDS : CACHE_SECONDS);
       if (Object.keys(payload.prices).length) ctx.waitUntil(cache.put(key, res.clone()));
       return res;
     }

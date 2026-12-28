@@ -193,7 +193,7 @@ console.log('\n[5] 라우팅 — /api 외에는 자산으로 넘기는가');
   ok('정상 조회 200', res.status === 200);
   ok('응답에 가격 포함', body.prices['005930'].price === 1234);
   ok('CORS 허용 헤더', res.headers.get('access-control-allow-origin') === '*');
-  ok('캐시 헤더', /max-age=\d+/.test(res.headers.get('cache-control') || ''));
+  ok('현재가는 5초만 다시 쓴다', /max-age=5$/.test(res.headers.get('cache-control') || ''), res.headers.get('cache-control'));
   ok('조회 시각 포함', typeof body.asOf === 'string' && body.asOf.includes('T'));
   globalThis.fetch = orig;
 }

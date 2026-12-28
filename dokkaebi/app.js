@@ -469,7 +469,7 @@ function replaceState(incoming = {}) {
   /*
    * 종목이 방금 들어왔으므로 곧바로 한 번 받아온다. 타이머는 화면이 뜰 때부터
    * 돌고 있지만, 그때는 아직 로그인 전이라 담긴 종목이 없어 그냥 지나갔다.
-   * 이걸 빼먹으면 로그인한 뒤 1분을(장 밖이라면 다음 개장까지) 기다려야
+   * 이걸 빼먹으면 로그인한 뒤 한 차례를(장 밖이라면 다음 개장까지) 기다려야
    * 첫 시세가 들어온다. 그래서 여기서는 장 시간을 따지지 않는다.
    */
   autoTick(true);
@@ -1419,7 +1419,8 @@ function mayFillPrice(code, s) {
   return !s.demo || !state.short.holdings.some((h) => h.code === code);
 }
 
-async function renderSignal() {
+/** @param {boolean} live 시세가 새로 들어와서 부르는 것인가 */
+async function renderSignal(live = false) {
   const codes = state.holdings.map((h) => h.code);
   $('signalEmpty').classList.toggle('hide', codes.length > 0);
   $('signalBody').classList.toggle('hide', codes.length === 0);
@@ -1453,7 +1454,7 @@ async function renderSignal() {
    * 추세 차트는 ① 로 옮겼지만, 여기서 갱신한 현재가가 차트의 마지막 점이다.
    * ① 이 열려 있는 동안 시세가 들어오면 그림도 따라가야 한다.
    */
-  drawTrendIfVisible();
+  if (live) drawTrendOnTick(); else drawTrendIfVisible();
 }
 
 /**
@@ -1500,6 +1501,14 @@ function drawTrendIfVisible(p = 'trend') {
   if (!tab || tab.classList.contains('hide')) return;
   syncTrendPick(p);
   drawTrendChart(p);
+}
+
+/** 시세가 들어올 때의 차트는 1분에 한 번만. 7초마다 다시 그리면 짚어 보던 설명이 사라진다 */
+const trendTickAt = {};
+function drawTrendOnTick(p = 'trend') {
+  if (Date.now() - (trendTickAt[p] || 0) < 55 * 1000) return;
+  trendTickAt[p] = Date.now();
+  drawTrendIfVisible(p);
 }
 
 /*
@@ -1930,6 +1939,8 @@ function orderText() {
 
 let autoTimer = null;
 let lastNotifyKey = '';
+let lastNotifyWho = '';      // 마지막 알림의 종목·방향 (수량은 빼고)
+let lastNotifyAt = 0;
 
 /*
  * 켜고 끄는 버튼은 없앴다. 주문 지시서가 만들어지면 무조건 알린다.
@@ -1956,7 +1967,7 @@ async function ensureNotifyPermission() {
  * 기준을 '밴드 이탈'이 아니라 '지시서의 내용'으로 잡았다. 사용자가 보는 것은
  * 이탈률이 아니라 '무엇을 몇 주 사고팔라'는 문장이고, 그 문장이 달라졌을
  * 때가 다시 알릴 때다. 이탈률이 소수점만 흔들려 지시가 그대로인 경우에는
- * 알리지 않는다 — 1분마다 같은 말을 반복하면 알림을 꺼 버리게 된다.
+ * 알리지 않는다 — 7초마다 같은 말을 반복하면 알림을 꺼 버리게 된다.
  */
 function notifyOrders(res) {
   const actionable = res.rows.filter((r) => r.side !== 'hold' && r.qty > 0);
@@ -1964,7 +1975,10 @@ function notifyOrders(res) {
 
   const key = actionable.map((r) => `${r.code}${r.side}${r.qty}`).join('|');
   if (key === lastNotifyKey) return;
-  lastNotifyKey = key;
+  // 같은 종목·같은 방향인데 수량만 한두 주 바뀐 것은 1분에 한 번까지만 알린다(시세가 7초마다 온다)
+  const who = actionable.map((r) => r.code + r.side).join('|');
+  if (who === lastNotifyWho && Date.now() - lastNotifyAt < 60 * 1000) return;
+  lastNotifyKey = key; lastNotifyWho = who; lastNotifyAt = Date.now();
 
   const worst = actionable.reduce((a, r) => (driftSeverity(r) > driftSeverity(a) ? r : a), null) || actionable[0];
   const breached = actionable;
@@ -1989,7 +2003,6 @@ function notifyOrders(res) {
  * 봐야 얻는 것이 없고, 남의 서버를 괴롭히는 일이기도 하다.
  */
 
-const AUTO_MAX_FAILS = 5;
 let autoFails = 0;
 let autoBusy = false;      // 응답이 주기보다 느릴 때 요청이 겹치지 않도록
 
@@ -2002,11 +2015,17 @@ function setAutoNote(text, kind = '') {
 }
 
 /*
- * 1분 고정. 예전에는 15/30초/1분/3분 중에 고르게 했는데, 고를 이유가 없었다 —
- * 짧게 두면 네이버를 그만큼 더 부를 뿐이고, 길게 두면 화면이 낡는다.
- * 타이머 자체는 장 밖에서도 돌지만 조회는 건너뛴다(autoTick 참고).
+ * 7초. 네이버 실시간 응답이 스스로 적어 보내는 간격(pollingInterval 7000)이다. 2026-12-28 장중에
+ * 재 보니 네이버 시세는 체결보다 5초 안쪽으로 늦을 뿐이고, 화면이 늦던 까닭은 1분마다만
+ * 받던 이쪽에 있었다. 워커도 같은 값을 5초까지만 다시 쓴다.
+ *
+ * 1분일 때와 달리 받을 때마다 하면 안 되는 일이 셋 있다 — 계정에 저장(무료 한도), 추세 차트
+ * 다시 그리기(짚어 보던 것이 사라진다), 알림. 앞의 둘은 아래에서, 알림은 notifyOrders 에서 막는다.
  */
-const AUTO_INTERVAL_MS = 60_000;
+const AUTO_INTERVAL_MS = 7_000;
+const AUTO_BACKOFF_FAILS = 3;         // 이만큼 이어서 실패하면
+const AUTO_BACKOFF_MS = 60_000;       // 1분에 한 번으로 늦춘다
+let autoSkipUntil = 0;
 
 /*
  * 시세 한 번 받아오기. 켜고 끄는 스위치는 없지만, 장이 열려 있을 때만 돈다 —
@@ -2023,15 +2042,16 @@ async function autoTick(force = false) {
   // 탭을 열어 둔 채 날이 바뀌는 경우를 여기서 잡는다.
   applyCashInterest();
   if (!force && typeof document !== 'undefined' && document.hidden) return;
+  if (!force && Date.now() < autoSkipUntil) return;
   if (!state.holdings.length && !shortCodes().length) {
-    setAutoNote('종목을 담으면 장중에 1분마다 자동으로 현재가를 갱신합니다.');
+    setAutoNote('종목을 담으면 장중에 7초마다 자동으로 현재가를 갱신합니다.');
     return;
   }
 
   const st = marketStatus();
   const open = shouldPoll();
   if (!open && !force) {
-    setAutoNote(`${st.label} — 장이 열리면 1분마다 자동으로 갱신합니다. (서울 ${kstClock()})`);
+    setAutoNote(`${st.label} — 장이 열리면 7초마다 자동으로 갱신합니다. (서울 ${kstClock()})`);
     return;
   }
 
@@ -2040,25 +2060,28 @@ async function autoTick(force = false) {
     const ok = await fillLivePrices();
     if (ok) {
       autoFails = 0;
+      autoSkipUntil = 0;
       setAutoNote(open
-        ? `${st.label} · 서울 ${kstClock()} · 1분마다 자동 갱신 중`
+        ? `${st.label} · 서울 ${kstClock()} · 7초마다 자동 갱신 중`
         : `${st.label} — 마지막 시세를 받아 왔습니다. 장이 열리면 다시 갱신합니다. (서울 ${kstClock()})`);
       return;
     }
     /*
      * 예전에는 연속 실패하면 자동 갱신을 껐다. 이제는 다시 켤 스위치가
      * 없으므로 끄면 그대로 막다른 길이다. 계속 재시도하되 몇 번째인지를
-     * 알려 준다 — 1분 간격이라 실패가 이어져도 부담이 크지 않다.
+     * 알려 준다. 실패가 이어지면 1분에 한 번으로 늦춘다 — 막힌 곳을 7초마다 두드리지 않는다.
      */
     autoFails++;
-    setAutoNote(`⚠️ 현재가를 받지 못했습니다 (${autoFails}회 연속) — 1분 뒤 다시 시도합니다.`, 'err');
+    const slow = autoFails >= AUTO_BACKOFF_FAILS;
+    autoSkipUntil = slow ? Date.now() + AUTO_BACKOFF_MS - 500 : 0;
+    setAutoNote(`⚠️ 현재가를 받지 못했습니다 (${autoFails}회 연속) — ${slow ? '1분' : '7초'} 뒤 다시 시도합니다.`, 'err');
   } finally {
     autoBusy = false;
   }
 }
 
 /**
- * 화면이 뜨는 순간부터 1분마다 돈다. 멈추는 경로는 없고, 장 밖에서는
+ * 화면이 뜨는 순간부터 7초마다 돈다. 멈추는 경로는 없고, 장 밖에서는
  * 타이머는 계속 돌되 조회를 건너뛴다 — 개장 시각을 따로 기다릴 필요가 없다.
  */
 function startAutoRefresh() {
@@ -2120,10 +2143,11 @@ async function fillLivePrices() {
     }
     if (!filled) throw new Error('가격을 하나도 받지 못했습니다');
 
-    saveState();
-    renderSignal();
+    // 시세만 바뀐 것은 계정에 저장하지 않는다. 열 때마다 다시 받는 값이고, 7초마다 쓰면
+    // 무료 한도만 축난다. 사람이 고친 것을 저장할 때 그때의 시세가 함께 올라간다.
+    renderSignal(true);
     refreshPortPrices();
-    refreshShortView();
+    refreshShortView(true);
 
     const t = new Date(data.asOf).toLocaleTimeString('ko-KR');
     const src = data.source === 'naver-realtime' ? '실시간'
@@ -2303,13 +2327,13 @@ function syncShortInputs(tb) {
 }
 
 /** 시세가 새로 들어왔을 때 — 표가 아직 없으면 조용히 지나간다 */
-function refreshShortView() {
+function refreshShortView(live = false) {
   const tb = $('shortTable') && $('shortTable').querySelector('tbody');
   if (!tb || !tb.children.length) return;
   syncShortInputs(tb);
   refreshShortCells();
   loadForeign();
-  drawTrendIfVisible('strend');
+  if (live) drawTrendOnTick('strend'); else drawTrendIfVisible('strend');
 }
 
 /* ── 당일 외국인 매수·매도 ── */
@@ -2584,7 +2608,7 @@ function renderShortOrders(res) {
 
   /*
    * 줄마다 수량·단가를 고쳐 넣고 그 줄만 기록할 수 있다. 이 함수는 시세가 들어올 때마다
-   * (장중 1분, 보유 수량을 칠 때마다) 불리므로, 줄 구성이 같으면 표를 다시 만들지 않고
+   * (장중 7초, 보유 수량을 칠 때마다) 불리므로, 줄 구성이 같으면 표를 다시 만들지 않고
    * 숫자 칸만 고친다 — 다시 만들면 치던 값이 날아간다.
    */
   for (const c of Object.keys(shortDraft)) if (!acts.some((r) => r.code === c)) delete shortDraft[c];

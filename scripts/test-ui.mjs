@@ -997,6 +997,63 @@ console.log('\n[19] 저장은 계정에만 — 이 기기에는 남기지 않는
   }
 }
 
+console.log('\n[20] 장중 현재가 — 7초마다, 저장·차트는 그때마다 하지 않는다');
+{
+  const DOC = { holdings: [], short: { holdings: [{ code: '005930', shares: 10, base: 80000 }], rule: { takePct: 20, stopPct: 10 } }, shortLog: [] };
+  let px = 90000, up = true;
+  const price = () => (up ? { '005930': { price: px, change: 0, ratio: 0 } } : null);
+  const cell = (page) => page.$eval('#shortTable tr[data-c="005930"] .v-px', (n) => n.textContent);
+  // 7초씩 끊어 돌린다 — 한 번에 돌리면 응답이 오기 전에 다음 차례가 지나가 버린다
+  const step = async (page, ms) => {
+    for (let left = ms; left > 0; left -= 7000) { await page.clock.runFor(Math.min(left, 7000)); await page.waitForTimeout(80); }
+  };
+  {
+    const { page, ctx, errs, hits } = await open({ time: Date.parse('2026-12-28T10:00:00+09:00'), doc: DOC, price });
+    await page.waitForSelector('#shortTable tr[data-c="005930"]'); await page.waitForTimeout(300); await step(page, 1500);
+    const h0 = hits.price, s0 = await page.evaluate(() => sessionStorage.getItem('saves'));
+    px = 90300; await step(page, 7000);
+    ok(hits.price === h0 + 1 && await cell(page) === '90,300', `7초 뒤 새 시세 (${await cell(page)} · ${hits.price - h0}회)`);
+    await page.evaluate(() => { const c = document.querySelector('#strendChart'); window.__n = 0; new MutationObserver(() => { window.__n++; }).observe(c, { childList: true }); });
+    for (let i = 0; i < 6; i++) { px += 100; await step(page, 7000); }
+    ok(hits.price === h0 + 7 && await cell(page) === '90,900', `이어서 7초마다 (${hits.price - h0}회 · ${await cell(page)})`);
+    ok(await page.evaluate(() => sessionStorage.getItem('saves')) === s0, '시세만 바뀐 것은 계정에 저장하지 않는다');
+    const draws = await page.evaluate(() => window.__n);
+    ok(draws <= 1, `그동안 추세 차트는 다시 그리지 않는다 (${draws}번)`);
+    await step(page, 21000);
+    ok(await page.evaluate(() => window.__n) >= 1, '1분에 한 번은 차트도 따라간다');
+    await page.fill('#shortTable .ss-in', '12'); await cloudDoc(page);
+    ok(await page.evaluate(() => sessionStorage.getItem('saves')) !== s0, '사람이 고치면 저장한다');
+
+    // 이어서 실패하면 1분에 한 번으로 늦춘다
+    up = false; await step(page, 21000);
+    const h1 = hits.price; await step(page, 42000);
+    ok(hits.price === h1, `세 번 이어서 실패하면 7초마다 두드리지 않는다 (${hits.price - h1}회)`);
+    up = true; px = 95000; await step(page, 28000);
+    ok(await cell(page) === '95,000', '되면 다시 이어진다');
+    const h2 = hits.price; await step(page, 14000);
+    ok(hits.price === h2 + 2, `7초 간격으로 돌아온다 (${hits.price - h2}회)`);
+    ok(errs.length === 0, '페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
+  {
+    const { page, ctx, hits } = await open({ time: Date.parse('2026-12-28T20:00:00+09:00'), doc: DOC, price });
+    await page.waitForTimeout(400); const h = hits.price; await step(page, 70000);
+    ok(hits.price === h, '장 밖에서는 부르지 않는다');
+    await ctx.close();
+  }
+  {
+    const { page, ctx, hits } = await open({ time: Date.parse('2026-12-28T10:00:00+09:00'), doc: DOC, price });
+    await page.waitForTimeout(400); await step(page, 7000);
+    await page.evaluate(() => { window.__hid = true; Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hid }); });
+    const h = hits.price; await step(page, 28000);
+    ok(hits.price === h, '화면을 가려 두면 부르지 않는다');
+    await page.evaluate(() => { window.__hid = false; });
+    await step(page, 7000);
+    ok(hits.price > h, '다시 보면 이어진다');
+    await ctx.close();
+  }
+}
+
 console.log('\n[11] 폰 폭');
 {
   const { page, ctx, errs } = await open({ width: 390, height: 844, mobile: true });
