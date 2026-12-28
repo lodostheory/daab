@@ -1,0 +1,30 @@
+name: 진단 — 시세 지연 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-tmp.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - shell: bash {0}
+        run: |
+          cat > m.py <<'PY'
+          import json,time,urllib.request as u,datetime as D
+          K=D.timezone(D.timedelta(hours=9)); C=['005930','000660','293490','069500']
+          def get(x):
+              t=time.time(); b=u.urlopen(u.Request(x,headers={'User-Agent':'Mozilla/5.0 Chrome/126.0'}),timeout=8); j=json.load(b); return j,time.time(),b.headers
+          print('OUT now',D.datetime.now(K).isoformat(),flush=True)
+          for n in range(8):
+              j,t,h=get('https://polling.finance.naver.com/api/realtime/domestic/stock/'+','.join(C))
+              o=[]
+              for r in j['datas']:
+                  a=D.datetime.fromisoformat(r['localTradedAt']).timestamp(); o.append(f"{r['itemCode']} {r['closePrice']} vol {r['accumulatedTradingVolume']} lag {t-a:.1f}s {r['marketStatus']} delay={r['stockExchangeType'].get('delayTime')}")
+              print('OUT NAVER',' | '.join(o),flush=True)
+              if n in(0,3,6):
+                  j,t,h=get('https://dokkaebi.lodostheory.workers.dev/api/price?codes='+','.join(C)); as_=D.datetime.fromisoformat(j['asOf'].replace('Z','+00:00')).timestamp()
+                  print('OUT APP',f"cache age {t-as_:.1f}s",' | '.join(f"{c} lag {t-D.datetime.fromisoformat(p['at']).timestamp():.1f}s" for c,p in j['prices'].items() if p.get('at')),h.get('cf-cache-status'),flush=True)
+              time.sleep(5)
+          PY
+          python3 m.py
