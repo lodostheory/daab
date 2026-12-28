@@ -1,0 +1,32 @@
+name: 진단 — 시세 지연 (임시)
+on:
+  push:
+    branches: ['claude/shannon-dokkaebi-korean-stock-app-vxe98z']
+    paths: ['.github/workflows/probe-tmp.yml']
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - shell: bash {0}
+        run: |
+          cat > m.py <<'PY'
+          import json,time,urllib.request as u,datetime as D
+          K=D.timezone(D.timedelta(hours=9)); now=lambda:D.datetime.now(K)
+          def get(x):
+              try:
+                  b=u.urlopen(u.Request(x,headers={'User-Agent':'Mozilla/5.0 Chrome/126.0','Referer':'https://finance.daum.net/quotes/A005930' if 'daum' in x else 'https://stock.naver.com/'}),timeout=8); return json.load(b)
+              except Exception as e: return {'err':str(e)}
+          S='https://stock.naver.com/api/stockSecurity/items/v2/domestic/005930/'
+          d=now().strftime('%Y-%m-%d')
+          for q in (f'intraday-prices/paged?tradedDate={d}&size=5',f'intraday-prices/paged?tradedDate={d.replace("-","")}&size=5'):
+              print('OUT INTRA',q,json.dumps(get(S+q),ensure_ascii=False)[:700],flush=True)
+          print('OUT DAUMT',json.dumps(get('https://finance.daum.net/api/quote/A005930/ticks?page=1&perPage=5&pagination=true'),ensure_ascii=False)[:500],flush=True)
+          for n in range(9):
+              t=now(); r=get('https://polling.finance.naver.com/api/realtime/domestic/stock/005930')['datas'][0]
+              dd=get('https://finance.daum.net/api/quotes/A005930?summary=false')
+              print('OUT CMP',t.strftime('%H:%M:%S.%f')[:12],'naver',r['closePrice'],r['accumulatedTradingVolume'],'| daum',dd.get('tradePrice'),dd.get('accTradeVolume'),dd.get('tradeTime'),dd.get('err',''),flush=True)
+              time.sleep(4)
+          x=get(S+f'intraday-prices/paged?tradedDate={d}&size=30'); print('OUT INTRA2',now().strftime('%H:%M:%S'),json.dumps(x,ensure_ascii=False)[:2500])
+          PY
+          python3 m.py
